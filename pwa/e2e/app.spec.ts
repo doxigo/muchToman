@@ -561,7 +561,7 @@ test('a bill has no count to ask and says this month\'s on its card', async ({ p
   await expect(card).not.toContainText('قسط مونده');
 });
 
-test('home\'s month says what is left once this month\'s bill is paid', async ({ page }) => {
+test('home\'s month splits the income into spent, the bill still due and what is left', async ({ page }) => {
   await onboard(page);
   await page.getByRole('button', { name: 'تراکنش دستی' }).click();
   const txn = page.getByRole('dialog', { name: 'تراکنش دستی' });
@@ -578,11 +578,27 @@ test('home\'s month says what is left once this month\'s bill is paid', async ({
   await sheet.getByRole('button', { name: 'ذخیره خرج ثابت' }).click();
   await expect(sheet).toHaveCount(0);
   await page.getByRole('tab', { name: 'خانه' }).click();
-  // No income and the rent due today: 250 thousand spent and 8 million to go, truncated.
-  const said = 'بعد از خرج تا امروز و خرج ثابتی که تا آخر ماه مونده، از درآمد این ماه ۸٫۲ میلیون تومان کم میاد.';
   const card = page.getByRole('button', { name: /^این ماه:/ });
-  await expect(card).toContainText(said);
-  expect(await card.getAttribute('aria-label')).toContain(said);
+  // No income yet: the amounts with no share of anything, no bar, and the words say why.
+  await expect(card).toContainText('این ماه هنوز درآمدی ثبت نشده.');
+  await expect(card.locator('.income-bar')).toHaveCount(0);
+  expect(await card.getAttribute('aria-label'))
+    .toContain('خرج تا امروز ۲۵۰ هزار تومان؛ خرج ثابت تا آخر ماه ۸ میلیون تومان. این ماه هنوز درآمدی ثبت نشده.');
+
+  // The salary comes in: 250 thousand spent, the 8 million rent due today, 1.75 million left (truncated).
+  await page.getByRole('button', { name: 'تراکنش دستی' }).click();
+  await txn.getByRole('radio', { name: 'دخل' }).click();
+  await txn.getByRole('textbox', { name: 'مبلغ به تومان' }).pressSequentially('10000000');
+  await txn.getByRole('button', { name: 'حقوق', exact: true }).click();
+  await txn.getByRole('button', { name: 'ثبت تراکنش' }).click();
+  await expect(txn).toHaveCount(0);
+  // Whole percents that add up to ۱۰۰: ۲٫۵ / ۸۰ / ۱۷٫۵, the tied half point to the smaller part.
+  await expect.poll(() => card.getAttribute('aria-label')).toContain('درآمد ۱۰ میلیون تومان؛ '
+    + 'خرج تا امروز ۲۵۰ هزار تومان، ۳ درصد؛ خرج ثابت تا آخر ماه ۸ میلیون تومان، ۸۰ درصد؛ می‌مونه ۱٫۷ میلیون تومان، ۱۷ درصد.');
+  await expect(card.locator('.income-parts > span')).toHaveCount(3);
+  await expect(card.locator('.income-ends')).toHaveCount(0);
+  await expect(card.locator('.income-row.left')).toContainText('۱۷٪');
+  await expect(card).not.toContainText('درآمدی ثبت نشده');
 });
 
 test('a bill in dollars is priced at today\'s rate and says both', async ({ page }) => {

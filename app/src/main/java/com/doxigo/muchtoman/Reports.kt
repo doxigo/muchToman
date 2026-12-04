@@ -1368,7 +1368,7 @@ data class HomeStory(
      * other two: a cheque the account cannot cover is a penalty on a date, not a reading of her month.
      */
     val attentionCheque: Goal? = null,
-    /** What the month leaves once its dues are paid — «این ماه»'s one sentence. See [monthLeft]. */
+    /** What the month leaves once its dues are paid — «این ماه»'s split. See [monthLeft], [monthSplit]. */
     val left: MonthLeft? = null,
 ) {
     /** The one line worth leading with, and never more than one. */
@@ -1448,18 +1448,22 @@ fun buildStory(
     )
 }
 
-/** What [monthLeft] worked out: the figure, and what the sentence has to name. */
+/** What [monthLeft] worked out: the figures [monthSplit] draws, and what its words have to name. */
 data class MonthLeft(
     /** Income so far − spent so far − the priced dues left. Negative when it comes up short. */
     val leftRial: Long,
     /** The dues in it: what is still unpaid of this Jalali month's payments and cheques. */
     val duesRial: Long,
-    /** «قسط», «خرج ثابت», «چک» — the kinds [duesRial] holds, in that order, for the sentence. */
+    /** «قسط», «خرج ثابت», «چک» — the kinds [duesRial] holds, in that order, for the words. */
     val kinds: List<String>,
     /** Dues with no rate today, by name: said in words, and in no figure. */
     val unpriced: List<String>,
     /** The figures are her own rows rather than the household's the card above them shows. */
     val own: Boolean,
+    /** The income it was worked from — the split's whole. */
+    val incomeRial: Long,
+    /** The spending it was worked from — the split's first part. */
+    val spentRial: Long,
 )
 
 /**
@@ -1469,16 +1473,15 @@ data class MonthLeft(
  * wrote dated this month and not yet passed. A due already gone by earlier this month still counts;
  * one paid does not. Arrears from months before are not this month's: the plan's own card says
  * those. A due with no rate is named in [MonthLeft.unpriced] and left out of the figure, never
- * counted as zero. Other spending is not predicted — the sentence names what it took off.
+ * counted as zero. Other spending is not predicted — the split names what it took off.
  *
- * Null when the month has neither income nor a due left: a figure that is only «you spent this»
- * negated is the card's own خرج said twice.
+ * Always an answer, even of nothing: with no income yet, [monthSplit] says so in words.
  *
  * **Whose.** Plans and cheques are private to the phone that made them, so the dues are always
  * hers. On a household's ledger the card shows everyone's income and خرج, and her dues against the
  * household's income would read what is left as more than it is — the others' dues are not on this
  * phone — and differently on every phone of one family. So [incomeRial] and [spentRial] are hers
- * there too ([scopedTo], the private cap's rule), and [own] makes the sentence say «خودت».
+ * there too ([scopedTo], the private cap's rule), and [own] makes the split say «خودت».
  *
  * A Toman plan's payment is what its links leave uncovered of it, as [billsLeftThisMonth] reads a
  * bill, so half a payment made is half off; a plan in another unit is paid one link a payment.
@@ -1490,7 +1493,7 @@ fun monthLeft(
     cheques: List<Goal>,
     today: Long,
     own: Boolean = false,
-): MonthLeft? {
+): MonthLeft {
     val month = reportMonthOf(today)
     var dues = 0L
     val kinds = linkedSetOf<String>()
@@ -1511,29 +1514,92 @@ fun monthLeft(
         dues += written.sumOf { it.targetRial }
         kinds += "چک"
     }
-    if (incomeRial <= 0L && dues <= 0L && unpriced.isEmpty()) return null
     val order = listOf("قسط", "خرج ثابت", "چک")
-    return MonthLeft(incomeRial - spentRial - dues, dues, order.filter { it in kinds }, unpriced, own)
+    return MonthLeft(incomeRial - spentRial - dues, dues, order.filter { it in kinds }, unpriced, own, incomeRial, spentRial)
+}
+
+/** One part of «این ماه»'s income split — see [monthSplit]. */
+data class IncomePart(
+    val kind: Kind,
+    /** What it is, in the card's words: «خرج تا امروز», «قسط و چک تا آخر ماه», «می‌مونه». */
+    val label: String,
+    val rial: Long,
+    /** Its share of the income ([faShare]); null with no income to take a share of. */
+    val share: String?,
+) {
+    enum class Kind { SPENT, DUES, LEFT }
+}
+
+/** «این ماه»'s income split: what its bar draws, the rows under the bar, and the words that close it. */
+data class MonthSplit(
+    /** The whole — income so far. Zero draws no bar: there is nothing to split. */
+    val incomeRial: Long,
+    /** «درآمد», or «درآمد خودت» on a household's ledger, beside the income — the card's title says «این ماه». */
+    val wholeLabel: String,
+    /** Start to end, as the bar draws them: spent, dues, left — each only when it is more than nothing. */
+    val parts: List<IncomePart>,
+    /** Where the income ends along the bar (0..1) when the parts run past it; null when they fit. */
+    val incomeEnds: Double?,
+    /** What the parts cannot say: short, nothing left, nothing spent, no income yet — and a due with no rate. */
+    val note: String?,
+)
+
+/**
+ * [left] as the income it splits: spent so far, the dues still to come, and what is left, each
+ * with its amount and its share of the income — the figures [monthLeft] worked out, divided by
+ * nothing but the income they came from.
+ *
+ * When the parts fit, their shares are [wholePercents], so the three add up to ۱۰۰ as the bar does.
+ * When they run past it, the bar is spent and dues together, [MonthSplit.incomeEnds] marks where the
+ * income stops, each share is its own percent of the income — past ۱۰۰ if that is what it is — and
+ * the shortfall is said in words, since it is no part of the income. With no income yet there is
+ * no share of anything: the amounts stand alone and the words say why. With nothing gone out and
+ * nothing due, the bar would be the income drawn again, so there is none.
+ */
+fun monthSplit(left: MonthLeft): MonthSplit {
+    val income = left.incomeRial
+    val short = left.leftRial < 0L
+    val ahead = left.kinds.isNotEmpty() || left.unpriced.isNotEmpty()
+    val moved = left.spentRial > 0L || left.duesRial > 0L
+    val dues = when (left.kinds.size) {
+        0 -> "سررسید"
+        1 -> left.kinds[0]
+        else -> left.kinds.dropLast(1).joinToString("، ") + " و " + left.kinds.last()
+    }
+    val raw = buildList {
+        if (left.spentRial > 0L) add(Triple(IncomePart.Kind.SPENT, if (left.own) "خرج خودت تا امروز" else "خرج تا امروز", left.spentRial))
+        if (left.duesRial > 0L) add(Triple(IncomePart.Kind.DUES, "$dues تا آخر ماه", left.duesRial))
+        if (income > 0L && left.leftRial > 0L && moved) add(Triple(IncomePart.Kind.LEFT, if (ahead) "می‌مونه" else "مونده", left.leftRial))
+    }
+    val whole = if (income > 0L && !short) wholePercents(raw.map { it.third }) else null
+    val parts = raw.mapIndexed { i, (kind, label, rial) ->
+        IncomePart(kind, label, rial, if (income > 0L) faShare(rial.toDouble() / income, whole?.get(i)) else null)
+    }
+    val from = if (left.own) "از درآمد خودت" else "از درآمد این ماه"
+    val said = when {
+        income <= 0L -> if (left.own) "این ماه هنوز درآمدی به اسم خودت ثبت نشده." else "این ماه هنوز درآمدی ثبت نشده."
+        !moved -> "هنوز چیزی ازش خرج نشده."
+        short -> "$from ${faCompact(tomanOf(-left.leftRial))} $moneyUnit ${if (left.duesRial > 0L) "کم میاد" else "کم اومده"}."
+        left.leftRial == 0L -> "$from چیزی ${if (ahead) "نمی‌مونه" else "نمونده"}."
+        else -> null
+    }
+    val note = listOfNotNull(said, left.unpriced.takeIf { it.isNotEmpty() }?.let(::installmentsUnpricedFa))
+    return MonthSplit(
+        incomeRial = income,
+        wholeLabel = if (left.own) "درآمد خودت" else "درآمد",
+        parts = parts,
+        incomeEnds = if (income > 0L && short) income.toDouble() / (left.spentRial + left.duesRial) else null,
+        note = note.joinToString(" ").ifEmpty { null },
+    )
 }
 
 /**
- * The card's sentence: «بعد از خرج تا امروز و قسط و چکی که تا آخر ماه مونده، از درآمد این ماه ۱۲
- * میلیون تومان می‌مونه.», or «… کم میاد.» when it comes up short. Truncated, as every figure is. A due
- * with no rate follows in [installmentsUnpricedFa]'s words.
+ * The split as one sentence, for the card's spoken description: «درآمد ۴۰ میلیون تومان؛ خرج تا امروز
+ * ۱۲ میلیون تومان، ۳۰٪؛ …». Through [spokenFa] before a screen reader hears it.
  */
-fun monthLeftFa(left: MonthLeft): String {
-    val spent = if (left.own) "خرج خودت" else "خرج"
-    val income = if (left.own) "درآمد خودت" else "درآمد این ماه"
-    val figure = "${faCompact(tomanOf(abs(left.leftRial)))} $moneyUnit"
-    val short = left.leftRial < 0L
-    val main = if (left.kinds.isEmpty()) {
-        "بعد از $spent تا امروز، از $income $figure ${if (short) "کم اومده" else "مونده"}."
-    } else {
-        val dues = when (left.kinds.size) {
-            1 -> left.kinds[0]
-            else -> left.kinds.dropLast(1).joinToString("، ") + " و " + left.kinds.last()
-        }
-        "بعد از $spent تا امروز و ${dues}ی که تا آخر ماه مونده، از $income $figure ${if (short) "کم میاد" else "می‌مونه"}."
-    }
-    return if (left.unpriced.isEmpty()) main else "$main ${installmentsUnpricedFa(left.unpriced)}"
+fun monthSplitFa(split: MonthSplit): String {
+    val head = if (split.incomeRial > 0L) "${split.wholeLabel} ${faCompact(tomanOf(split.incomeRial))} $moneyUnit" else null
+    val parts = split.parts.map { p -> "${p.label} ${faCompact(tomanOf(p.rial))} $moneyUnit" + (p.share?.let { "، $it" } ?: "") }
+    val figures = (listOfNotNull(head) + parts).joinToString("؛ ").ifEmpty { null }?.let { "$it." }
+    return listOfNotNull(figures, split.note).joinToString(" ")
 }

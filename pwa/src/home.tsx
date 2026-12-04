@@ -40,8 +40,8 @@ import type { DueItem } from './cheques';
 import { duesHomeFa, duesMonth } from './duesCalendar';
 import type { DuesMonth } from './duesCalendar';
 import { BankLogo } from './logos';
-import { buildStory, monthLeftFa, reportMonthOf } from './reports';
-import type { HomeStory } from './reports';
+import { buildStory, monthSplit, monthSplitFa, reportMonthOf } from './reports';
+import type { HomeStory, IncomePart, MonthSplit } from './reports';
 import { BAR_TINT, CategoryShareRow, InsightCard, QuietStart } from './report';
 import { dataVersion, pref, setPref, useData } from './state';
 import { ActionCircle, HeroPanel, PillToggle, Said, ScreenTitle, Section, TitleAddButton } from './ui';
@@ -490,34 +490,69 @@ function BudgetLine({ budget, custom }: { budget: BudgetProgress; custom: Record
   );
 }
 
-/** What came in against what went out, as one object: the bar is the comparison. */
+/**
+ * This month's income, split (Home.kt MonthFlow): spent so far, the dues still to come, and what
+ * that leaves — one bar and a row per part with its amount and share. A bar, not a ring: the parts can
+ * run past the income, which a bar shows as length beyond a mark; and «پولت کجاست» is the same make.
+ */
 export function MonthFlow({ story, onOpen }: { story: HomeStory; onOpen: () => void }) {
   const month = story.month;
-  const income = tomanOf(month.incomeRial);
-  const spent = tomanOf(month.spentRial);
   // Where the خرج went, three deep: the report's own category rows, the long list one tap away.
   const top = month.spentRial > 0 ? month.spendingByCategory.slice(0, 3) : [];
-  const left = story.left;
-  const leftWords = left ? monthLeftFa(left) : null;
+  const split = story.left ? monthSplit(story.left) : null;
+  // On a household's ledger the split is hers and the categories are everyone's; the caption says so.
+  const topLabel = story.left?.own ? 'بیشترین خرج‌های خانواده' : 'بیشترین خرج‌ها';
   return (
     <HomeCard title="این ماه" class="month-flow" onOpen={onOpen}
-      label={`این ماه: درآمد ${faCompact(income)} ${moneyUnit()}، خرج ${faCompact(spent)} ${moneyUnit()}`
-        + top.map(([name, rial]) => `، ${name} ${faCompact(tomanOf(rial))} ${moneyUnit()}`).join('')
-        + `. ${leftWords ? `${leftWords} ` : ''}برای گزارش کامل باز کن`}>
-      <span class="halves">
-        <FlowHalf label="درآمد" rial={month.incomeRial} tone="var(--tertiary)" />
-        <FlowHalf label="خرج" rial={month.spentRial} tone="var(--on-surface)" />
-      </span>
-      {(month.incomeRial > 0 || month.spentRial > 0) && <FlowBar incomeRial={month.incomeRial} spentRial={month.spentRial} />}
-      {/* What the month leaves once its dues are paid; short is said in ink, as آینده says a warning. */}
-      {left && leftWords && <span class={`month-left${left.leftRial < 0 ? ' short' : ''}`}>{leftWords}</span>}
+      label={['این ماه:', split ? spokenFa(monthSplitFa(split)) : null,
+        top.length > 0 ? `${topLabel}: ${top.map(([name, rial]) => `${name} ${faCompact(tomanOf(rial))} ${moneyUnit()}`).join('، ')}.` : null,
+        'برای گزارش کامل باز کن'].filter((x) => x != null).join(' ')}>
+      {split && <MonthSplitBody split={split} />}
       {top.length > 0 && (
         <span class="top-spend">
-          <span class="caption">بیشترین خرج‌ها</span>
+          <span class="caption">{topLabel}</span>
           {top.map(([name, rial]) => <CategoryShareRow key={name} name={name} rial={rial} total={month.spentRial} />)}
         </span>
       )}
     </HomeCard>
+  );
+}
+
+/** Each part's colour (Home.kt splitTint): spent in muted ink, the dues a lighter wash of it, what is left in gain. */
+const SPLIT_TINT: Record<IncomePart['kind'], string> = {
+  SPENT: 'var(--on-surface-variant)',
+  DUES: 'color-mix(in srgb, var(--on-surface-variant) 40%, transparent)',
+  LEFT: 'var(--tertiary)',
+};
+
+/** The income as the whole, the bar, a row per part, and the words the parts cannot say (Home.kt MonthSplitBody). */
+function MonthSplitBody({ split }: { split: MonthSplit }) {
+  const bar = split.incomeRial > 0 && split.parts.length > 0;
+  const total = split.parts.reduce((sum, p) => sum + p.rial, 0);
+  return (
+    <>
+      {split.incomeRial > 0 && <LeadFigure figure={bidi(faCompact(tomanOf(split.incomeRial)))} tone="var(--tertiary)" tail={split.wholeLabel} />}
+      {/* Floored like «پولت کجاست»: a sliver under the gap would be a part drawn as nothing. Past the
+          income, the bar is all the parts and a mark stands where the income ends. */}
+      {bar && (
+        <span class="income-bar">
+          <span class="income-parts">
+            {split.parts.map((p) => <span key={p.kind} style={{ flexGrow: Math.max(p.rial / total, 0.015), background: SPLIT_TINT[p.kind] }} />)}
+          </span>
+          {split.incomeEnds != null && <span class="income-ends" style={{ insetInlineStart: `${split.incomeEnds * 100}%` }} />}
+        </span>
+      )}
+      {split.parts.map((p) => (
+        <span key={p.kind} class={`income-row${p.kind === 'LEFT' ? ' left' : ''}`}>
+          {bar && <span class="dot" style={{ background: SPLIT_TINT[p.kind] }} />}
+          <span class="name">{p.label}</span>
+          <span class="figure amount">{bidi(faCompact(tomanOf(p.rial)))}</span>
+          {p.share != null && <span class="figure pct">{p.share}</span>}
+        </span>
+      ))}
+      {/* Short is said in ink, as آینده says a warning; the words carry it either way. */}
+      {split.note && <span class={`month-left${split.incomeEnds != null ? ' short' : ''}`}>{split.note}</span>}
+    </>
   );
 }
 
@@ -536,7 +571,7 @@ function HomeCard({ title, label, onOpen, class: cls = '', children }: {
   );
 }
 
-/** A card's answer before its evidence: the figure at FlowHalf's size, its sentence a step down. */
+/** A card's answer before its evidence: the figure at 26px, its sentence a step down. */
 function LeadFigure({ figure, tone, tail, up }: { figure: string; tone: string; tail: string; up?: boolean }) {
   return (
     <span class="lead">
@@ -545,32 +580,6 @@ function LeadFigure({ figure, tone, tail, up }: { figure: string; tone: string; 
         {figure}
       </span>
       <span class="lead-tail">{tail}</span>
-    </span>
-  );
-}
-
-/** The shortest a segment may be drawn while still reading as a bar rather than a dot. */
-const FLOW_FLOOR = 0.06;
-
-/** Two lengths off one baseline. The shares are floored: both exact figures are stated just above. */
-function FlowBar({ incomeRial, spentRial }: { incomeRial: number; spentRial: number }) {
-  const share = incomeRial <= 0 ? 0 : spentRial <= 0 ? 1
-    : Math.min(1 - FLOW_FLOOR, Math.max(FLOW_FLOOR, incomeRial / (incomeRial + spentRial)));
-  return (
-    <span class="flow-bar" aria-hidden="true">
-      {incomeRial > 0 && <span style={{ flex: share, background: 'var(--tertiary)' }} />}
-      {spentRial > 0 && <span style={{ flex: 1 - share, background: 'var(--on-surface-variant)' }} />}
-    </span>
-  );
-}
-
-function FlowHalf({ label, rial, tone }: { label: string; rial: number; tone: string }) {
-  const text = bidi(faCompact(tomanOf(rial)));
-  const ref = useAutoSize<HTMLDivElement>(26, 16, text);
-  return (
-    <span class="half">
-      <span>{label}</span>
-      <div ref={ref} class="figure" style={{ color: tone }}>{text}</div>
     </span>
   );
 }
