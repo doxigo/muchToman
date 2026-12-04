@@ -70,6 +70,7 @@ internal fun LazyListScope.wishlistItems(
             rate = effective[w.typeId],
             excluded = false,
             onClick = { onOpen(w) },
+            note = w.car?.let { carNoteFa(it, System.currentTimeMillis()) },
             shape = bandShape(i, rows),
             divided = i < wanted.size - 1,
             modifier = Modifier.animateItem(),
@@ -121,9 +122,13 @@ internal fun WantedSheet(
     var labelText by rememberSaveable(id) { mutableStateOf(item?.label.orEmpty()) }
     var submitted by remember { mutableStateOf(false) }
     var buying by rememberSaveable(id) { mutableStateOf(false) }
+    // A car she picked from the market's list: its price is then the amount — see `Cars.kt`.
+    var car by remember(id) { mutableStateOf(item?.car) }
+    var carToman by remember(id) { mutableStateOf(item?.takeIf { it.car != null }?.amount) }
+    var pickingCar by remember(id) { mutableStateOf(false) }
     val typed = parseAmount(text)
-    val amount = typed?.let { if (inMoney) tomanOfShown(it) else it }
-    val draft = amount?.let { Wanted(type.id, it, labelText.trim().take(32), id) }
+    val amount = if (car != null) carToman else typed?.let { if (inMoney) tomanOfShown(it) else it }
+    val draft = amount?.let { Wanted(type.id, it, labelText.trim().take(32), id, car) }
     val name = draft?.nameOr(type.fa) ?: item?.nameOr(type.fa) ?: type.fa
     val today = rememberTehranDay()
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
@@ -180,39 +185,61 @@ internal fun WantedSheet(
                 return@Column
             }
 
-            val prompt = if (inMoney) "قیمتش چند ${if (showRial) "ریال" else "تومن"}ه؟" else "چند ${bidi(type.unitFa)} می‌خوای؟"
-            SheetLabel(prompt)
-            val amountFocus = remember { FocusRequester() }
-            if (item == null) LaunchedEffect(Unit) {
-                delay(250) // let the sheet finish sliding in before the IME starts moving it
-                amountFocus.requestFocus()
-            }
-            AmountField(
-                value = text,
-                onValueChange = { text = it; submitted = false },
-                description = prompt,
-                error = when {
-                    typed != null || (text.isBlank() && !submitted) -> null
-                    text.isBlank() -> "مقدارش رو بنویس."
-                    else -> "این عدد قابل خوندن نیست. فقط عدد وارد کن."
-                },
-                textStyle = TextStyle(
-                    fontFamily = ModamFigures,
-                    fontSize = 26.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                ),
-                modifier = Modifier.focusRequester(amountFocus),
-            )
-            // The figure she just typed, in words — the guard against an extra zero.
-            if (typed != null && typed % 1.0 == 0.0 && typed >= 1000) {
-                Text(
-                    "${faWords(typed.toLong())} ${bidi(if (inMoney) moneyUnit else type.unitFa)}",
-                    fontSize = 14.sp,
-                    lineHeight = 22.sp,
-                    color = muted,
-                    modifier = Modifier.padding(top = Space.s, start = Space.xs, end = Space.xs),
+            if (pickingCar) {
+                CarPicker(
+                    onPick = { picked, toman -> car = picked; carToman = toman; pickingCar = false },
+                    onClose = { pickingCar = false },
                 )
+                Spacer(Modifier.height(Space.l))
+                return@Column
+            }
+            if (type.id == CAR_ID) {
+                CarSection(
+                    car, carToman,
+                    onPick = { focus.clearFocus(); pickingCar = true },
+                    onTypeOwn = {
+                        carToman?.let { text = fieldNumber(shownOf(it)) }
+                        car = null
+                        carToman = null
+                    },
+                )
+            }
+
+            if (car == null) {
+                val prompt = if (inMoney) "قیمتش چند ${if (showRial) "ریال" else "تومن"}ه؟" else "چند ${bidi(type.unitFa)} می‌خوای؟"
+                SheetLabel(prompt)
+                val amountFocus = remember { FocusRequester() }
+                if (item == null) LaunchedEffect(Unit) {
+                    delay(250) // let the sheet finish sliding in before the IME starts moving it
+                    amountFocus.requestFocus()
+                }
+                AmountField(
+                    value = text,
+                    onValueChange = { text = it; submitted = false },
+                    description = prompt,
+                    error = when {
+                        typed != null || (text.isBlank() && !submitted) -> null
+                        text.isBlank() -> "مقدارش رو بنویس."
+                        else -> "این عدد قابل خوندن نیست. فقط عدد وارد کن."
+                    },
+                    textStyle = TextStyle(
+                        fontFamily = ModamFigures,
+                        fontSize = 26.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    ),
+                    modifier = Modifier.focusRequester(amountFocus),
+                )
+                // The figure she just typed, in words — the guard against an extra zero.
+                if (typed != null && typed % 1.0 == 0.0 && typed >= 1000) {
+                    Text(
+                        "${faWords(typed.toLong())} ${bidi(if (inMoney) moneyUnit else type.unitFa)}",
+                        fontSize = 14.sp,
+                        lineHeight = 22.sp,
+                        color = muted,
+                        modifier = Modifier.padding(top = Space.s, start = Space.xs, end = Space.xs),
+                    )
+                }
             }
 
             if (!inMoney) {

@@ -66,6 +66,12 @@ data class Holding(
      * whatever the amount is, and always for a holding valued in Toman, whose amount is a valuation.
      */
     val paidFor: Double? = null,
+    /**
+     * Which car a «خودرو» is, when she picked it from the market's list: [amount] is then the market's
+     * price, rewritten by each refresh as a wallet's balance is (`Cars.kt`). Null on every holding saved
+     * before this existed and whenever she types the value herself.
+     */
+    val car: CarLink? = null,
 ) {
     /** What to print for this holding. Never blank: the asset's own name is the fallback. */
     fun nameOr(default: String): String = label.ifBlank { default }

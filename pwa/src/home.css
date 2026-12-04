@@ -199,6 +199,8 @@
 .pick-row .grow > span:first-child { font-size: calc(17px * var(--text)); font-weight: 600; }
 .pick-row .grow > span + span { font-size: calc(12px * var(--text)); color: var(--on-surface-variant); }
 .pick-row .held { flex: none; padding: 5px var(--m); border-radius: var(--r-pill); background: var(--surface-highest); color: var(--on-surface-variant); font-size: calc(12px * var(--text)); font-weight: 500; }
+/* A year's price at the end of the car picker's row (carsUi.tsx). */
+.pick-row .car-price { flex: none; font-size: calc(16px * var(--text)); font-weight: 700; }
 .pick-none { padding: var(--xxl) 0; font-size: calc(15px * var(--text)); line-height: calc(24px * var(--text)); color: var(--on-surface-variant); }
 .pick-more { padding: var(--s) var(--xs) 0; font-size: calc(13px * var(--text)); color: var(--on-surface-variant); }
 

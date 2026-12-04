@@ -230,13 +230,21 @@ export interface Holding {
   paidRial?: number | null;
   boughtOn?: number | null;
   paidFor?: number | null;
+  /**
+   * Which car a «خودرو» is, when she picked it from the market's list (Data.kt Holding.car): `amount`
+   * is then the market's price, rewritten by each refresh as a wallet's balance is (cars.ts). Absent
+   * on everything saved before it and whenever she types the value herself.
+   */
+  car?: CarLink | null;
 }
+/** Cars.kt CarLink: `/cars` ids, the year as the source writes it, and when the price in the amount was read. */
+export interface CarLink { brand: string; model: string; year: number; name: string; trim: string; pricedAt: number }
 export const holdingKey = (h: Holding): string => h.id || h.typeId;
 /**
  * «می‌خوام بخرم» (Wishlist.kt Wanted): an asset and how much, with her own name for it. Its own list
  * (the `wanted` pref), never a flag on Holding, so nothing that counts her money can read it.
  */
-export interface Wanted { typeId: string; amount: number; label: string; id: string }
+export interface Wanted { typeId: string; amount: number; label: string; id: string; car?: CarLink | null }
 
 export interface WalletOption { network: string; networkFa: string; contract: string }
 export interface Coin { id: string; name: string; en: string; icon: string; wallets: WalletOption[] }

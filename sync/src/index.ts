@@ -1065,8 +1065,9 @@ export default {
       // Served from here so the PWA is same-origin with its prices. The rates Worker sets no
       // CORS headers at all today, and proxying is both cheaper and safer than teaching a
       // public endpoint to answer cross-origin — its own edge cache still does the work.
-      // The dollar's daily history rides the same way: a GET the rates Worker caches for hours.
-      if (path === '/rates' || path === '/usd-history') {
+      // The dollar's daily history rides the same way: a GET the rates Worker caches for hours. So
+      // do used-car prices, a path per brand and model (`/cars/<brand>/<model>`, kept encoded).
+      if (path === '/rates' || path === '/usd-history' || path === '/cars' || path.startsWith('/cars/')) {
         if (request.method !== 'GET') return textResponse('GET only\n', 405, 'GET');
         const origin = env.RATES_ORIGIN ?? DEFAULT_RATES_ORIGIN;
         // Two request headers are passed on: the day's count (see "usage" in the rates Worker),

@@ -149,6 +149,49 @@ test('a wanted thing is priced under her holdings, then bought into them at toda
   await expect(page.getByRole('dialog', { name: 'سفر' }).getByRole('button', { name: 'حذف این دارایی' })).toBeVisible();
 });
 
+test('a car picked from the market\'s list is priced, and keeps that price when /cars stops answering', async ({ page, context }) => {
+  let down = false;
+  const cars: Record<string, unknown> = {
+    '/cars': { updatedAt: Date.now(), brands: [{ id: 'irankhodro', name: 'ایران خودرو' }, { id: 'saipa', name: 'سایپا' }] },
+    '/cars/irankhodro': { updatedAt: Date.now(), brand: 'ایران خودرو', models: [{ id: 'peugeot206', name: 'پژو 206', from: 1380, to: 1402 }] },
+    '/cars/irankhodro/peugeot206': { updatedAt: Date.now(), years: [{ year: 1402, trim: 'تیپ 3', toman: 2250000000 }, { year: 1401, trim: 'تیپ 3', toman: 2050000000 }] },
+  };
+  await context.route(/\/cars(\/|$)/, (route) => {
+    const body = cars[new URL(route.request().url()).pathname];
+    return down || !body ? route.fulfill({ status: 502, json: { code: 'unavailable' } }) : route.fulfill({ json: body });
+  });
+  await onboard(page);
+  await page.getByRole('tab', { name: 'دارایی' }).click();
+  await page.getByRole('button', { name: 'اضافه کردن دارایی' }).click();
+  await page.getByRole('dialog', { name: 'چی می‌خوای اضافه کنی؟' }).getByRole('button', { name: /^خودرو/ }).click();
+  const sheet = page.getByRole('dialog', { name: 'خودرو' });
+  await sheet.getByRole('button', { name: 'انتخاب از قیمت بازار' }).click();
+  await sheet.getByRole('textbox', { name: 'جستجو' }).fill('ایران');
+  await expect(sheet.getByRole('button', { name: 'سایپا' })).toHaveCount(0);
+  await sheet.getByRole('button', { name: 'ایران خودرو' }).click();
+  await sheet.getByRole('button', { name: /^پژو ۲۰۶/ }).click();
+  await sheet.getByRole('button', { name: /^۱۴۰۲/ }).click();
+  await expect(sheet.getByText('پژو ۲۰۶ مدل ۱۴۰۲')).toBeVisible();
+  await expect(sheet.getByText('قیمت بازار، همین الان')).toBeVisible();
+  await expect(sheet.getByText('قیمت برای تیپ ۳؛ اگه ماشینت تیپ بالاتریه، قیمت رو خودت بنویس.')).toBeVisible();
+  await sheet.getByRole('button', { name: 'ذخیره', exact: true }).click();
+  await expect(sheet).toHaveCount(0);
+  await expect(page.getByText('پژو ۲۰۶ مدل ۱۴۰۲، قیمت بازار')).toBeVisible();
+
+  // The source down for the next visit: the price stays, never «نرخش پیدا نشد».
+  down = true;
+  await page.reload();
+  await page.getByRole('tab', { name: 'دارایی' }).click();
+  await expect(page.getByText('پژو ۲۰۶ مدل ۱۴۰۲، قیمت بازار')).toBeVisible();
+  await expect(page.getByText('نرخش پیدا نشد')).toHaveCount(0);
+
+  // Typed over, it is hers again.
+  await page.getByRole('button', { name: /^خودرو/ }).click();
+  await sheet.getByRole('button', { name: 'قیمت رو خودم می‌نویسم' }).click();
+  await sheet.getByRole('button', { name: 'ذخیره', exact: true }).click();
+  await expect(page.getByText('دستی وارد شده')).toBeVisible();
+});
+
 test('the launcher shortcuts land on the sheet, the deck\'s tab and دارایی, once each', async ({ page }) => {
   await onboard(page);
   await page.goto('/?open=txn');

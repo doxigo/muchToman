@@ -49,6 +49,20 @@ describe('rates proxies', () => {
     expect(upstream.mock.calls[0][0]).toBe('https://rates.muchtoman.com/usd-history');
   });
 
+  it('passes /cars and its paths through to the rates Worker, encoded as sent, GET only', async () => {
+    const upstream = vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+      new Response('{"code":"unknown"}', { status: 404, headers: { 'cache-control': 'public, max-age=43200' } }));
+    const res = await SELF.fetch('https://sync.test/cars/max%20motor/x1');
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ code: 'unknown' });
+    expect(res.headers.get('cache-control')).toBe('public, max-age=43200');
+    expect(upstream.mock.calls[0][0]).toBe('https://rates.muchtoman.com/cars/max%20motor/x1');
+    await SELF.fetch('https://sync.test/cars');
+    expect(upstream.mock.calls[1][0]).toBe('https://rates.muchtoman.com/cars');
+    expect((await SELF.fetch('https://sync.test/cars/irankhodro', { method: 'POST' })).status).toBe(405);
+    expect(upstream).toHaveBeenCalledTimes(2);
+  });
+
   it('carries a /rates revalidation through both ways, so the browser can get a 304', async () => {
     const upstream = vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
       new Response(null, { status: 304, headers: { etag: '"abc"', 'cache-control': 'public, max-age=600' } }));

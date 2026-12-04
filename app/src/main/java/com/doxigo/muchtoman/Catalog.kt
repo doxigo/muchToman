@@ -119,6 +119,8 @@ val STATIC_CATALOG: List<AssetType> = listOf(
     // in "عدد" at a hand-typed نرخ, because a house is worth what she says it is worth and asking
     // for that in two fields is asking the same question twice. A second car or a second ملک is
     // another holding of the same row with a name of her own on it, the way a second تتر already is.
+    // A car can also name which car it is (brand, model, year) and take the market's used-car price
+    // instead (`Cars.kt`) — still in Toman, still rate 1, the price written into the amount.
     AssetType("car", "خودرو", Kind.PROPERTY, "تومان", en = "Car Vehicle"),
     AssetType("house", "خانه و ویلا", Kind.PROPERTY, "تومان", en = "House Villa Home"),
     AssetType("land", "زمین", Kind.PROPERTY, "تومان", en = "Land Plot"),
@@ -213,7 +215,7 @@ fun resolveType(id: String, dynamic: Map<String, AssetType>): AssetType =
  */
 fun faLetters(s: String) = s.replace('\u064a', '\u06cc').replace('\u0643', '\u06a9')
 
-private fun searchKey(s: String) =
+internal fun searchKey(s: String) =
     faLetters(s).replace("\u200c", "").replace(" ", "").lowercase()
 
 /**

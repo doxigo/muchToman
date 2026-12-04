@@ -16,6 +16,7 @@ import type { ComponentChildren } from 'preact';
 import { useMemo } from 'preact/hooks';
 import { ActIcon, CategoryIcon, categoryHue, customGlyphs, glyphOf } from './categoryIcon';
 import type { CategoryGlyph } from './categoryIcon';
+import { carNoteFa } from './cars';
 import { BANK_ID, KIND_FA, compositionByKind, holdingsByKind, resolveType, valuedInToman } from './catalog';
 import type { AssetType, Kind } from './catalog';
 import { changeOver, computeTotals, backupReminderDue, currentEffective, currentList, dollarLens, heldTomanCostUsd, nameOr, refreshAll, useWealthStatus } from './data';
@@ -568,7 +569,7 @@ function Holdings({ list, effective, coins, view, refreshing, errors }: {
                     rate={rateIn(effective, h.typeId)} excluded={h.excluded}
                     // The bank row is not hers to edit — its amount comes from the messages.
                     onClick={() => (bank ? openSheet('bank') : openSheet('editHolding', { typeId: h.typeId, holdingKey: holdingKey(h) }))}
-                    note={bank ? bankNote(view) : null} wallet={h.wallet}
+                    note={bank ? bankNote(view) : h.car ? carNoteFa(h.car, Date.now()) : null} wallet={h.wallet}
                     walletRefreshing={refreshing.has(holdingKey(h))} walletError={errors.get(holdingKey(h)) ?? null} />
                 );
               })}
@@ -599,7 +600,7 @@ function Wishlist({ effective, coins }: { effective: Record<string, number>; coi
           return (
             <HoldingRow key={w.id} type={type} name={wantedName(w, type.fa)} amount={w.amount} rate={rateIn(effective, w.typeId)}
               excluded={false} onClick={() => openSheet('wanted', { typeId: w.typeId, id: w.id })}
-              note={null} wallet={null} walletRefreshing={false} walletError={null} />
+              note={w.car ? carNoteFa(w.car, Date.now()) : null} wallet={null} walletRefreshing={false} walletError={null} />
           );
         })}
         <button type="button" class="band-row add-row" onClick={() => openSheet('pickType', { wish: true })}>

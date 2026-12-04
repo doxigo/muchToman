@@ -1455,7 +1455,8 @@ private fun AppScreens(
                                 if (h.typeId == BANK_ID) banks = true
                                 else editing = Editing(h.typeId, h.key)
                             },
-                            note = if (h.typeId == BANK_ID) bankNote(state) else null,
+                            note = if (h.typeId == BANK_ID) bankNote(state)
+                            else h.car?.let { carNoteFa(it, System.currentTimeMillis()) },
                             wallet = h.wallet,
                             walletRefreshing = h.key in state.refreshingWallets,
                             walletError = state.walletErrors[h.key],
@@ -1621,6 +1622,7 @@ private fun AppScreens(
             onWalletEdit = { vm.clearWalletError(key) },
             onExcluded = { on -> vm.setExcluded(key, on) },
             onSaveManual = { amount -> vm.setHolding(key, typeId, amount); editing = null },
+            onSaveCar = { car, toman -> vm.setCar(key, typeId, car, toman); editing = null },
             onSaveWallet = { option, address, onSuccess ->
                 vm.connectWallet(key, typeId, option, address, onSuccess)
             },
