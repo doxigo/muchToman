@@ -10,6 +10,7 @@
  *   crypto                bitpin -> nobitex -> tetherland (Toman, real Tehran price)
  *                         -> coingecko -> kucoin -> okx (USD, x the dollar rate)
  *                         (each fallback starts with the source ahead of it, not after)
+ *   cars (GET /cars only) hamrah-mechanic.com (Toman), one page per level, on demand
  *
  * Two independent chains, because they fail independently — and they referee each other
  * before anything is published: the dollar against the USDT-Toman market, gold against the
@@ -782,6 +783,123 @@ async function fetchTetherland(): Promise<TomanCrypto> {
 }
 
 const hasPrices = (v: TomanCrypto) => Object.keys(v.prices).length > 0;
+
+// ───────────────────────── cars ─────────────────────────
+
+/**
+ * What a car she owns is worth, by brand, model and year. It has its own path rather than riding
+ * /rates, so a phone with no car never downloads a byte of it:
+ *
+ *   GET /cars                   { brands: [{ id, name }] }
+ *   GET /cars/<brand>           { brand, models: [{ id, name, from, to }] }
+ *   GET /cars/<brand>/<model>   { brand, model, years: [{ year, trim, toman }] }
+ *
+ * The source is hamrah-mechanic.com's /carprice pages, the one public source found (2026-12-04)
+ * that prices used cars by year: bama.ir, iranjib and hamrah-mechanic's own front page price only
+ * this year's new cars, and Divar and khodro45 value one car at a time through a form. Each level
+ * is one of its pages, read out of the Next.js data it ships, fetched the first time it is asked
+ * for and kept at the edge — the whole catalogue is ~100 brands and ~500 models, far too many
+ * pages to walk per request. A path is checked against the level above it before anything is
+ * fetched, so this cannot be pointed at arbitrary pages of their site.
+ *
+ * One price per model and year, in Toman, for the trim the source names (usually the base one;
+ * an automatic or a full option costs more, so `trim` is passed on). Years are as it writes them:
+ * 1402 for an Iranian-made car, 2025 for an import. A year without a positive whole price is left
+ * out, never zeroed.
+ */
+// It reprices daily; half a day keeps a colo within a day of it at two fetches per page.
+const CARS_TTL_SECONDS = 12 * 3_600;
+const CARS_CACHE_VERSION = 'cars-v1';
+/** Every brand page carries the whole brand list; this brand's page is never going away. */
+const CARS_BRAND_LIST_PAGE = 'irankhodro';
+
+class UnknownCarError extends Error {}
+
+/** Their names carry stray spaces ("کی ام سی ", " Q4  e-tron"); ids only lose the ends. */
+const carName = (v: unknown) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : '');
+const carId = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+const wholePositive = (v: unknown) => (Number.isSafeInteger(v) && (v as number) > 0 ? v as number : null);
+
+const carsResponse = (payload: unknown) =>
+  jsonResponse(payload, 200, `public, max-age=${CARS_TTL_SECONDS}`);
+
+async function carPage(path: string): Promise<JsonRecord> {
+  const res = await fetchWithTimeout(`https://www.hamrah-mechanic.com/carprice/${path}/`, {
+    headers: { 'user-agent': UA },
+  });
+  // Their brand list names a few brands they have no page for (škoda, lynk-&-co on 2026-12-04):
+  // that is "no prices for this", not "try again later".
+  if (res.status === 404) {
+    await cancelBody(res.body);
+    throw new UnknownCarError();
+  }
+  if (!res.ok) {
+    await cancelBody(res.body);
+    throw new Error(`HTTP ${res.status}`);
+  }
+  const html = await readTextLimited(res.body, res.headers, MAX_HTML_BYTES);
+  const data = html.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/)?.[1];
+  if (data == null) throw new Error(`no page data on /carprice/${path}/`);
+  return asRecord(asRecord(asRecord(JSON.parse(data)).props).pageProps);
+}
+
+/** One level of the catalogue, from this colo's cache or built and put there. */
+async function cachedCars<T>(key: string, ctx: ExecutionContext, build: () => Promise<T>): Promise<T> {
+  const request = new Request(`${PUBLIC_ORIGIN}/__cache/cars/${CARS_CACHE_VERSION}/${key}`);
+  const hit = await caches.default.match(request);
+  if (hit) return await hit.json() as T;
+  const value = await build();
+  ctx.waitUntil(caches.default.put(request, carsResponse(value)));
+  return value;
+}
+
+const carBrands = (ctx: ExecutionContext) => cachedCars('', ctx, async () => {
+  const brands = asArray((await carPage(CARS_BRAND_LIST_PAGE)).brands).flatMap((b) => {
+    const r = asRecord(b);
+    const id = carId(r.brandEnglishName);
+    const name = carName(r.brandName);
+    return id !== '' && name !== '' ? [{ id, name }] : [];
+  });
+  if (brands.length === 0) throw new Error('no brands');
+  return { updatedAt: Date.now(), brands };
+});
+
+// A brand page lists every model sold under that name, some made by another brand (پراید's are
+// سایپا's); the model page answers under either, so the brand asked for is the one fetched.
+async function carModels(brand: string, ctx: ExecutionContext) {
+  const known = (await carBrands(ctx)).brands.find((b) => b.id === brand);
+  if (known == null) throw new UnknownCarError();
+  return cachedCars(encodeURIComponent(brand), ctx, async () => {
+    const page = await carPage(encodeURIComponent(brand));
+    const models = asArray(page.modelsCardList).flatMap((m) => {
+      const r = asRecord(m);
+      const id = carId(r.modelEnglishName);
+      const name = carName(r.carName);
+      if (id === '' || name === '') return [];
+      return [{ id, name, from: wholePositive(r.minYear) ?? undefined, to: wholePositive(r.maxYear) ?? undefined }];
+    });
+    if (models.length === 0) throw new Error(`no models on /carprice/${brand}/`);
+    return { updatedAt: Date.now(), brand: known.name, models };
+  });
+}
+
+async function carYears(brand: string, model: string, ctx: ExecutionContext) {
+  const parent = await carModels(brand, ctx);
+  const known = parent.models.find((m) => m.id === model);
+  if (known == null) throw new UnknownCarError();
+  const path = `${encodeURIComponent(brand)}/${encodeURIComponent(model)}`;
+  return cachedCars(path, ctx, async () => {
+    const page = await carPage(path);
+    const years = asArray(asRecord(page.yearsPriceList).carPriceOtherYearsDetails).flatMap((row) => {
+      const r = asRecord(row);
+      const year = wholePositive(r.carYear);
+      const toman = wholePositive(r.marketPrice);
+      return year != null && toman != null ? [{ year, trim: carName(r.carTypeName), toman }] : [];
+    });
+    if (years.length === 0) throw new Error(`no prices on /carprice/${path}/`);
+    return { updatedAt: Date.now(), brand: parent.brand, model: known.name, years };
+  });
+}
 
 // ───────────────────────── wallet balances ─────────────────────────
 
@@ -2039,6 +2157,28 @@ export default {
       }
     }
 
+    if (url.pathname === '/cars' || url.pathname.startsWith('/cars/')) {
+      if (request.method !== 'GET') {
+        return textResponse('Method not allowed', 405, 'GET');
+      }
+      try {
+        const parts = url.pathname.split('/').slice(2).map(decodeURIComponent);
+        if (parts.length > 2) throw new UnknownCarError();
+        const [brand, model] = parts;
+        return carsResponse(
+          brand == null ? await carBrands(ctx)
+            : model == null ? await carModels(brand, ctx)
+            : await carYears(brand, model, ctx),
+        );
+      } catch (error) {
+        if (error instanceof UnknownCarError || error instanceof URIError) {
+          return jsonResponse({ code: 'unknown' }, 404);
+        }
+        console.error(JSON.stringify({ message: 'car prices failed', error: errorMessage(error) }));
+        return jsonResponse({ code: 'unavailable' }, 502);
+      }
+    }
+
     if (url.pathname === '/crash') {
       if (request.method !== 'POST') {
         return textResponse('Method not allowed', 405, 'POST');
@@ -2104,7 +2244,7 @@ export default {
         return await landingPage(request, env);
       }
       return textResponse(
-        'muchtoman: GET /rates, GET /usd-history, GET /coin-icon, GET /download, POST /wallet-balance, POST /crash, or POST /feedback\n',
+        'muchtoman: GET /rates, GET /usd-history, GET /cars, GET /coin-icon, GET /download, POST /wallet-balance, POST /crash, or POST /feedback\n',
         404,
       );
     }
