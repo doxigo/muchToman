@@ -4,13 +4,16 @@
  */
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { BANK_ID, TOMAN_ID, resolveType } from '../src/catalog';
+import { BANK_ID, STATIC_CATALOG, TOMAN_ID, resolveType } from '../src/catalog';
+import { QUIET_AFTER_DAYS } from '../src/quips';
+import { BANKS, bankFa } from '../src/sms';
 import {
   EMPTY_RATES, HISTORY_KEEP_DAYS, assetShareItems, backfillRates, backupReminderDue, undoubledBankName, changeOver, computeTotals, configureWealth,
   effectiveRates, fetchRates, fetchWalletBalance, isWalletAddressFormatValid, isWalletBalanceValid,
   isWalletContractFormatValid, listHoldings, mergeRates, nameOr, rebaseHistory, recordDay, refreshWallets,
   reinstateHolding, removeHolding, sanitizeRates, setExcluded, setHolding, setLabel, setOverride, snapshotDay,
   snapshotHistory, walletErrorMessage, wealthStatus, timeoutSignal, usdHistory, changeAcross, dollarLens, heldTomanCostUsd,
+  sharedAgoFa, sharedBankOf, sharedStale, sharedTypeOf,
   DAILY_RATE_DAYS, rateMoveFa, rateSeries, rateSpokenFa, rateWindow, recordRates,
 } from '../src/data';
 import type { Totals } from '../src/data';
@@ -452,6 +455,36 @@ describe('family share', () => {
     expect(undoubledBankName('بانک بلو بانک')).toBe('بلو بانک');
     expect(undoubledBankName('بانک سامان')).toBe('بانک سامان');
     expect(undoubledBankName('بانک من')).toBe('بانک من');
+  });
+  // AssetGlyphTest's twins: the row's mark is read back off the name a member's phone really sends.
+  it('a shared line finds its bank by the name the sender gave it', () => {
+    expect(sharedBankOf('بانک پاسارگاد')?.name).toBe('PASARGAD');
+    expect(sharedBankOf('بلو بانک')?.name).toBe('BLU');
+    expect(sharedBankOf('بانک اقتصاد نوین')?.name).toBe('EGHTESAD_NOVIN');
+    expect(sharedBankOf('بانک قرض الحسنه مهر ايران')?.name).toBe('MEHR_IRAN');
+    for (const b of BANKS) expect(sharedBankOf(bankFa(b.name))?.name).toBe(b.name);
+    expect(sharedBankOf('تتر')).toBeNull();
+    expect(sharedBankOf('پس‌انداز سفر')).toBeNull();
+  });
+  it('a shared line finds its asset by the catalogue name, and a label of her own finds nothing', () => {
+    const coins = [{ id: 'usdt', name: 'تتر', en: 'Tether', icon: 'https://x/usdt.png', wallets: [] }];
+    expect(sharedTypeOf('تتر', coins)?.id).toBe('usdt');
+    expect(sharedTypeOf('سکه امامی', coins)?.id).toBe('coin_emami');
+    expect(sharedTypeOf('طلای ۱۸ عیار', coins)?.id).toBe('gold18');
+    expect(sharedTypeOf('نیم سکه', coins)?.id).toBe('coin_nim');
+    expect(sharedTypeOf('پول نقد', coins)?.id).toBe(TOMAN_ID);
+    expect(sharedTypeOf('پس‌انداز سفر', coins)).toBeNull();
+    expect(sharedTypeOf('طلای مامان', coins)).toBeNull();
+    for (const t of STATIC_CATALOG) expect(sharedTypeOf(t.fa, [])?.id).toBe(t.id);
+  });
+  it("a member's share says when it was sent, amber from the bank note's five days", () => {
+    const now = 100 * DAY_MS;
+    expect(sharedAgoFa(now - 2 * 3_600_000, now)).toBe('۲ ساعت پیش فرستاده');
+    expect(sharedAgoFa(now + 60_000, now)).toBe('همین الان فرستاده');
+    expect(sharedAgoFa(0, now)).toBeNull();
+    expect(sharedStale(now - 4 * DAY_MS, now)).toBe(false);
+    expect(sharedStale(now - QUIET_AFTER_DAYS * DAY_MS, now)).toBe(true);
+    expect(sharedStale(0, now)).toBe(false);
   });
   it('never shares a negative, an overflow, or more than 64 lines', () => {
     const many = Array.from({ length: 70 }, (_, i) => H(`c${i}`, 1));

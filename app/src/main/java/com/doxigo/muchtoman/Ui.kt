@@ -1548,14 +1548,10 @@ private fun AppScreens(
             if (portfolio && state.familyAssets.isNotEmpty()) {
                 state.familyAssets.forEach { shared ->
                     item(key = "family_asset_head_${shared.memberId}") {
-                        SectionHead(
-                            title = "دارایی ${shared.name}",
-                            subtotal = shared.totalToman.takeIf { shared.items.size > 1 },
-                            modifier = Modifier.animateItem(),
-                        )
+                        FamilyAssetHead(shared, System.currentTimeMillis(), Modifier.animateItem())
                     }
                     item(key = "family_asset_${shared.memberId}") {
-                        FamilyAssetBand(shared, Modifier.animateItem())
+                        FamilyAssetBand(shared, dynamicTypes, Modifier.animateItem())
                     }
                 }
             }

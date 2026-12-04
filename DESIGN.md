@@ -192,6 +192,16 @@ Radius scale: field 14 · card 18 · group 22 · sheet 28 · hero 34 · pill ∞
   leftover points to the largest remainders). While the report reads Toman, the sheet's total
   and each part carry their dollars under them (`UsdAside`, at the window's own rate), and
   nothing at all where no rate is on file.
+- **A member's shared دارایی is read-only, and looks it.** Under her own bands and «می‌خوام بخرم»,
+  each member who shares gets a head — their face (`MemberFace`, 32dp), «دارایی فاطمه» with their
+  total, and under it when they sent it («۲ ساعت پیش فرستاده», amber from `QUIET_AFTER_DAYS`) — then
+  a band **outlined, not filled**: a hairline `outlineVariant`, the note suggestions' mark for «not a
+  button» (`FamilyAssetHead`/`FamilyAssetBand`, `.member-assets-head`/`.band.family`). Rows keep her
+  rows' columns (44dp mark; text and hairline from the same start) on one line. The share is a name
+  and a figure, so the mark is read off the name: a bank's own name gives its logo, its white plate
+  ringed because the band has no fill (`sharedBankOf`); a catalogue name gives the asset's mark
+  (`sharedTypeOf`); a name she chose herself gets the دارایی tab's two coins on `surfaceVariant`.
+  Largest first; an empty line last, its mark at 55% and its words muted.
 - **A row on آینده leads with what it is**: a budget with its category's disc, a cheque with
   the logo of the bank it draws on (`BankLogo`, 36dp, the disc's slot). Goals and installments
   have no such mark and lead with their name. A cheque's caution follows the budget's: the
