@@ -41,6 +41,7 @@ import { BANKS, PICKABLE_BANKS } from './sms';
 import type { Bank } from './sms';
 import { StepButton } from './report';
 import { pref, setPref, textSize, useData } from './state';
+import { DAILY_SUMMARY_CAPTION, DAILY_SUMMARY_HOURS, dailySummaryFa } from './summary';
 import { AmountField, ArmedButton, Live, PillButton, Screen, SegmentedChoice, Sheet, SheetLabel, SheetTitle, TextField, useChangedSinceOpen } from './ui';
 
 type Room = 'INDEX' | 'SMS' | 'SECURITY' | 'BACKUP' | 'CACHE' | 'HEALTH' | 'FEEDBACK';
@@ -225,6 +226,9 @@ function SettingsIndex() {
         <IndexRow title="قفل و امنیت" value={pref('lockEnabled') ? 'روشن' : 'خاموش'} onClick={() => openRoom('SECURITY')} mark={<LockGlyph />} />
         <IndexRow title="یادآوری قسط و چک" value={installmentReminderFa(pref('installmentReminder'))} onClick={() => openSheet('installmentReminder')}
           mark={<Glyph glyph="INSTALMENT" />} />
+        {/* Beside the reminders, whose window it lists (Settings.kt). */}
+        <IndexRow title="خلاصهٔ روزانه" value={dailySummaryFa(pref('dailySummary'))} onClick={() => openSheet('dailySummary')}
+          mark={<Glyph glyph="NOTE" />} />
         <IndexRow title="لحن اعلان‌ها" value={QUIP_TONE_FA[quipToneOf(pref('quipTone'))]} onClick={() => openSheet('quipTone')}
           mark={<Glyph glyph="MUSIC" />} />
       </Band>
@@ -323,6 +327,27 @@ function InstallmentReminderSheet() {
       <p class="sheet-body">قسطی که پرداختش رو ثبت کرده باشی، یادآوری نمی‌شه. اگه موجودی حساب یه چک کم باشه، از همین روز روی کارتش می‌گیم.</p>
       <div style={{ height: 'var(--l)' }} />
       <SegmentedChoice options={INSTALLMENT_REMINDER_DAYS} selected={pref('installmentReminder')} label={installmentReminderFa} fontSize={15} onSelect={pick} />
+    </Sheet>
+  );
+}
+
+/**
+ * A note per thing, or one a day at an hour (Settings.kt DailySummarySheet): «خاموش» is the separate
+ * notes. Picking an hour is asking to be told, so the moment to ask for notifications.
+ */
+function DailySummarySheet() {
+  useData();
+  const pick = (hour: number) => {
+    setPref('dailySummary', hour);
+    if (hour >= 0 && typeof Notification !== 'undefined' && Notification.permission === 'default') void Notification.requestPermission().catch(() => {});
+    closeSheet();
+  };
+  return (
+    <Sheet label="خلاصهٔ روزانه">
+      <SheetTitle>خلاصهٔ روزانه</SheetTitle>
+      <p class="sheet-body">{DAILY_SUMMARY_CAPTION}</p>
+      <div style={{ height: 'var(--l)' }} />
+      <SegmentedChoice options={DAILY_SUMMARY_HOURS} selected={pref('dailySummary')} label={dailySummaryFa} fontSize={15} onSelect={pick} />
     </Sheet>
   );
 }
@@ -899,6 +924,7 @@ registerSheet('name', NameSheet);
 registerSheet('theme', ThemeSheet);
 registerSheet('moneyUnit', MoneyUnitSheet);
 registerSheet('installmentReminder', InstallmentReminderSheet);
+registerSheet('dailySummary', DailySummarySheet);
 registerSheet('quipTone', QuipToneSheet);
 registerSheet('exportPass', ExportPassSheet);
 registerSheet('restore', RestoreSheet);

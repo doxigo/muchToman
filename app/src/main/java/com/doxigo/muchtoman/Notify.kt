@@ -136,6 +136,12 @@ private const val FAMILY_SUMMARY_ID = 7
 /** Their own bundle: under hers, the summary's «تا یادته» would be asking her about their spends. */
 private const val FAMILY_GROUP = "com.doxigo.muchtoman.FAMILY"
 
+/** «خلاصهٔ روزانه» — the one note a day she asked for in place of the rest. See `Summary.kt`. */
+private const val SUMMARY_CHANNEL = "summary"
+
+/** One summary at most, untagged: today's replaces yesterday's. */
+private const val SUMMARY_NOTE_ID = 8
+
 /** Read by [MainActivity] to open on the screen a notification was about. */
 const val EXTRA_OPEN_TAB = "com.doxigo.muchtoman.OPEN_TAB"
 
@@ -171,6 +177,8 @@ internal fun chequePublicTitle(): String = "یادآوری چک"
 internal fun quietPublicTitle(): String = "احوال‌پرسی"
 
 internal fun familyPublicTitle(): String = "خبری از خانواده"
+
+internal fun summaryPublicTitle(): String = "خلاصهٔ روزانه"
 
 internal fun publicBody(): String = "جزئیات توی برنامه"
 
@@ -285,6 +293,26 @@ internal fun ensureFamilyChannel(context: Context) {
             NotificationManager.IMPORTANCE_LOW,
         ).apply {
             description = "تراکنش‌های بقیه‌ی اعضای خانواده؛ ممکنه چند ساعت دیر برسن."
+            setShowBadge(true)
+        },
+    )
+}
+
+/**
+ * The summary's channel, made as soon as she picks an hour so its switch is in Android's settings
+ * when she goes looking. IMPORTANCE_DEFAULT: it comes at the hour she chose to hear it.
+ */
+internal fun ensureSummaryChannel(context: Context) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+    val manager = context.getSystemService(NotificationManager::class.java) ?: return
+    if (manager.getNotificationChannel(SUMMARY_CHANNEL) != null) return
+    manager.createNotificationChannel(
+        NotificationChannel(
+            SUMMARY_CHANNEL,
+            "خلاصهٔ روزانه",
+            NotificationManager.IMPORTANCE_DEFAULT,
+        ).apply {
+            description = "روزی یه بار، قسط‌ها و چک‌ها و بودجه‌هایی که باید حواست بهشون باشه."
             setShowBadge(true)
         },
     )
@@ -741,6 +769,72 @@ fun notifyCheque(context: Context, cheque: Goal, body: String, now: Long) {
 }
 
 /**
+ * The daily summary: one line per thing, in Android's inbox style, under «خلاصهٔ امروز: ۳ مورد».
+ * [quip] is the first line and, collapsed, the only one — the rule every voiced note keeps (`Quips.kt`);
+ * without one, the soonest thing is. Opens «آینده», where every one of them has its card, and is
+ * gone at midnight, when its «فرداست» stops being true.
+ *
+ * ponytail: the platform draws seven lines and drops the rest; the title's count is the whole.
+ */
+internal fun summaryNote(context: Context, lines: List<String>, quip: String?, now: Long): Notification {
+    val title = dailySummaryTitle(lines.size)
+    val style = NotificationCompat.InboxStyle().setBigContentTitle(title)
+    for (line in listOfNotNull(quip) + lines) style.addLine(line)
+    return NotificationCompat.Builder(context, SUMMARY_CHANNEL)
+        .setSmallIcon(R.drawable.ic_toman)
+        .setColor(0xFF0A423B.toInt())
+        .setContentTitle(title)
+        .setContentText(quip ?: lines.first())
+        .setStyle(style)
+        // She chose the hour — the platform's reminder.
+        .setCategory(NotificationCompat.CATEGORY_REMINDER)
+        .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+        .setAutoCancel(true)
+        .setTimeoutAfter(tehranDayStart(tehranDay(now) + 1) - now)
+        .setContentIntent(openBudgets(context))
+        .setTicker("$title. ${lines.joinToString("، ")}")
+        // Kept off the lock screen — see [withLockFace]. Names and figures are hers.
+        .withLockFace(context, SUMMARY_CHANNEL, NotificationCompat.CATEGORY_REMINDER, summaryPublicTitle(), openBudgets(context))
+}
+
+/**
+ * The daily summary, once a day at her hour — [DailySummaryWorker]'s whole say. What it lists is
+ * [dailySummaryLines]; the budgets in it are [budgetNews]'s alerts, so it moves the marks that
+ * [announceBudgets] leaves alone while the summary is on. Nothing to list is silence, and the day
+ * still counts as said, so the summary does not ring again the same day for something that came after.
+ *
+ * Nothing is marked while nothing can be shown — [announceInstallments]' rule. Runs under
+ * [ledgerGate], held by the worker: the marks and the lines said are get-then-set.
+ */
+// [canNotify] checked in the body — see [notifyBudget].
+@SuppressLint("MissingPermission")
+fun announceSummary(
+    context: Context,
+    store: Store,
+    installments: List<InstallmentProgress>,
+    cheques: List<Goal>,
+    budgets: List<BudgetProgress>,
+    now: Long,
+) {
+    val today = tehranDay(now)
+    if (store.dailySummary < 0 || store.summaryDay == today || !canNotify(context)) return
+    ensureSummaryChannel(context)
+    val news = budgetNews(budgets, store.budgetMarks)
+    store.budgetMarks = news.marks
+    store.summaryDay = today
+    val days = store.installmentReminder
+    val lines = dailySummaryLines(installments, cheques, news.alerts, store.bankAccounts, days, today)
+    if (lines.isEmpty()) return
+    // The voice of whatever has one, as on the separate notes: a debt's payment, else a budget.
+    // No line for a bill or a cheque, which have none there either.
+    val quip = installments.firstOrNull { !it.plan.isBill && summaryDue(it, days, today) != null }
+        ?.let { store.takeQuip("installment", vars = mapOf("plan" to it.plan.nameFa)) }
+        ?: news.alerts.firstOrNull()?.let { store.budgetQuip(it) }
+    runCatching { NotificationManagerCompat.from(context).notify(SUMMARY_NOTE_ID, summaryNote(context, lines, quip, now)) }
+        .onFailure { logFailure("summary notify failed", it) }
+}
+
+/**
  * Takes back whatever was said about one budget.
  *
  * Called for every budget that is no longer near its cap, which is how a new month clears last
@@ -775,9 +869,12 @@ fun announceBudgets(context: Context, store: Store, budgets: List<BudgetProgress
     // lazily on the first post does not exist in Android's own settings until then, so the switch
     // that silences these is missing at exactly the moment she might go looking for it.
     if (budgets.isNotEmpty()) ensureChannel(context)
-    val news = budgetNews(budgets, store.budgetMarks)
-    store.budgetMarks = news.marks
-    for (budget in news.alerts) notifyBudget(context, budget, store.budgetQuip(budget))
+    // With the daily summary on, a crossing waits for it, and the marks are the summary's to move.
+    if (store.dailySummary < 0) {
+        val news = budgetNews(budgets, store.budgetMarks)
+        store.budgetMarks = news.marks
+        for (budget in news.alerts) notifyBudget(context, budget, store.budgetQuip(budget))
+    }
     // Anything back under the first threshold — a new window, or a receipt she refiled — has no
     // note to keep standing.
     for (budget in budgets) if (!budget.loud) clearBudgetNote(context, budget.goal.id)
@@ -789,21 +886,34 @@ fun announceBudgets(context: Context, store: Store, budgets: List<BudgetProgress
  * Nothing is marked while the app cannot post — unlike a budget crossing, a reminder is worth
  * nothing a day late, and one written down as said and never shown is a payment she was not told of.
  * Runs under [ledgerGate], held by both callers, for [announceBudgets]'s reason.
+ *
+ * With the daily summary on, only a cheque its account cannot cover still speaks on its own — see
+ * `Summary.kt` for why — and only it is marked: the payments' marks stay as they were, so switching
+ * the summary off says at worst one thing twice, never nothing.
  */
 fun announceInstallments(
     context: Context,
     store: Store,
     installments: List<InstallmentProgress>,
     cheques: List<Goal> = emptyList(),
+    now: Long = System.currentTimeMillis(),
 ) {
     val days = store.installmentReminder
     if (days < 0 || (installments.isEmpty() && cheques.isEmpty()) || !canNotify(context)) return
     ensureInstallmentChannel(context)
-    val now = System.currentTimeMillis()
     val said = store.installmentMarks
-    val news = installmentNews(installments, days, said, now)
     // One map for both: each news keeps only its own ids, so the union is exactly what was said.
     val (chequesDue, chequeMarks) = chequeNews(cheques, days, said, now)
+    if (store.dailySummary >= 0) {
+        val accounts = store.bankAccounts
+        val today = tehranDay(now)
+        val bounces = chequesDue.filter { chequeWarningFa(it, cheques, accounts, today, days) != null }
+        if (bounces.isEmpty()) return
+        store.installmentMarks = said + bounces.associate { it.id to it.startsOn }
+        for (cheque in bounces) notifyCheque(context, cheque, chequeReminderBody(cheque, cheques, accounts, today, days), now)
+        return
+    }
+    val news = installmentNews(installments, days, said, now)
     store.installmentMarks = news.marks + chequeMarks
     for ((progress, due) in news.due) {
         // No line on a bill: the moment's jokes are about a debt ending («یه قدم نزدیک‌تر به آزادی»),

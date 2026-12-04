@@ -268,7 +268,9 @@ an installment or a cheque falls due; five days have passed without a spend of y
 you switch it on, another family member has shared a transaction. None of them leaves the device or
 reaches the family sync — not the category, not the cap, not the merchant, not the fact that one was
 posted. Each sits on its own channel, so you can silence any of them and keep the rest in Android's
-own settings.
+own settings. If you'd rather have one note a day, pick an hour under Daily summary in Settings: the
+installment, cheque and budget notes then arrive together at that hour, and a cheque your account
+cannot cover still notifies at once.
 
 The first time the app opens, one screen says what each permission is for and asks for them
 together: reading bank SMS and, on Android 13 and later, notifications. Refuse or skip it and it

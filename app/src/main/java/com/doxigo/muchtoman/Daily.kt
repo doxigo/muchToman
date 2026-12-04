@@ -215,25 +215,11 @@ class LedgerWatchWorker(context: Context, params: WorkerParameters) :
             // worker interleaving with a foreground publish was an alert said twice or a mark
             // lost. The gate is not reentrant; nothing under this lock takes it again.
             ledgerGate.withLock {
-                val added = ingestBankSms(app, durable, extra)
-                if (added > 0 || needsDerive(derived, durable)) derive(durable, derived, extra)
+                refreshLedger(app, durable, derived, extra)
                 if (announce) {
                     // One read of the ledger for both. Two would be two walks over four thousand rows
                     // and, worse, two answers to «what is in the ledger right now».
-                    // The same exclusion set the screen reads, or this worker would announce a
-                    // roof over money دخل و خرج leaves out — see [budgetRows]. And the same start,
-                    // or it would count a backlog out of months she has set aside.
-                    val view = ledgerView(
-                        derived, durable,
-                        excluded = store.reportExcluded,
-                        startsOn = store.ledgerStartsOn,
-                        disabledBanks = store.disabledBanks,
-                        // The rates the app last cached, so a plan in dollars is reminded of at
-                        // the figure its card shows — see [installmentPaymentRial].
-                        rates = effectiveRates(store.cachedRates, store.overrides, store.cachedStocks),
-                        rateHistory = store.rateHistory,
-                        assetRates = store.assetRates,
-                    )
+                    val view = watchedView(store, derived, durable)
                     announceBudgets(app, store, view.budgets)
                     announceInstallments(app, store, view.installments, view.cheques)
                     announceFiling(app, store, view)
@@ -282,6 +268,91 @@ class LedgerWatchWorker(context: Context, params: WorkerParameters) :
         }
         return watched
     }
+}
+
+/** Every bank message since the last look into the ledger, and the ledger rebuilt if that or a parser fix calls for it. */
+private suspend fun refreshLedger(context: Context, durable: DurableDb, derived: DerivedDb, extra: Map<String, Bank>) {
+    val added = ingestBankSms(context, durable, extra)
+    if (added > 0 || needsDerive(derived, durable)) derive(durable, derived, extra)
+}
+
+/**
+ * The ledger as the screen reads it, for what the workers say about it. The same exclusion set the
+ * screen reads, or a worker would announce a roof over money دخل و خرج leaves out — see
+ * [budgetRows]. And the same start, or it would count a backlog out of months she has set aside.
+ */
+private suspend fun watchedView(store: Store, derived: DerivedDb, durable: DurableDb): LedgerView = ledgerView(
+    derived, durable,
+    excluded = store.reportExcluded,
+    startsOn = store.ledgerStartsOn,
+    disabledBanks = store.disabledBanks,
+    // The rates the app last cached, so a plan in dollars is reminded of at the figure its card
+    // shows — see [installmentPaymentRial].
+    rates = effectiveRates(store.cachedRates, store.overrides, store.cachedStocks),
+    rateHistory = store.rateHistory,
+    assetRates = store.assetRates,
+)
+
+private const val DAILY_SUMMARY_WORK = "daily-summary"
+
+/**
+ * The daily summary's run: at her hour, read the ledger as the watch does and say what needs her —
+ * see [announceSummary] and `Summary.kt`.
+ *
+ * A one-time run that books tomorrow's rather than a 24-hour periodic one: WorkManager counts a
+ * period from when the last run finished, so a summary Doze held back ten minutes a day would have
+ * crept to ten at night within a week. No exact alarm either — a summary a few minutes late is the
+ * same summary, and the permission is one more thing to ask her for.
+ *
+ * Always succeeds. Tomorrow's run is appended behind this one, and a chain whose link fails takes
+ * every link after it down with it.
+ */
+class DailySummaryWorker(context: Context, params: WorkerParameters) :
+    CoroutineWorker(context, params) {
+
+    override suspend fun doWork(): Result {
+        val app = applicationContext
+        val store = Store(app)
+        val hour = store.dailySummary
+        if (hour < 0) return Result.success()
+        // Tomorrow's first, so a failure below costs one summary and not every one after it.
+        scheduleDailySummary(app, hour, ExistingWorkPolicy.APPEND_OR_REPLACE)
+        val now = System.currentTimeMillis()
+        if (store.summaryDay == tehranDay(now) || !canNotify(app)) return Result.success()
+        runCatching {
+            val durable = DurableDb.get(app)
+            val derived = DerivedDb.get(app)
+            // Under [ledgerGate] for the watch's reason: the marks are get-then-set on prefs.
+            ledgerGate.withLock {
+                refreshLedger(app, durable, derived, extraLookup(store.extraBankNumbers))
+                val view = watchedView(store, derived, durable)
+                announceSummary(app, store, view.installments, view.cheques, view.budgets, now)
+            }
+            ledgerLanded.tryEmit(Unit)
+        }.onFailure { logFailure("daily summary failed", it) }
+        return Result.success()
+    }
+}
+
+/**
+ * Books the next summary at [hour] in Tehran, or takes it off the books at -1. [policy] is KEEP on
+ * app start, so opening the app never moves a run already booked; REPLACE when she changes the hour;
+ * APPEND_OR_REPLACE from the run itself — KEEP would see the running run and book nothing, REPLACE
+ * would cancel it.
+ */
+fun scheduleDailySummary(context: Context, hour: Int, policy: ExistingWorkPolicy = ExistingWorkPolicy.KEEP) {
+    val work = WorkManager.getInstance(context)
+    if (hour < 0) {
+        work.cancelUniqueWork(DAILY_SUMMARY_WORK)
+        return
+    }
+    work.enqueueUniqueWork(
+        DAILY_SUMMARY_WORK,
+        policy,
+        OneTimeWorkRequestBuilder<DailySummaryWorker>()
+            .setInitialDelay(dailySummaryDelay(hour, System.currentTimeMillis()), TimeUnit.MILLISECONDS)
+            .build(),
+    )
 }
 
 /**

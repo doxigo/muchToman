@@ -1510,6 +1510,16 @@ class Store(context: Context) {
         get() = prefs.getInt("installmentReminder", INSTALLMENT_REMINDER_DEFAULT)
         set(v) { prefs.edit().putInt("installmentReminder", v).apply() }
 
+    /** The Tehran hour of the daily summary, -1 for a note per thing — see `Summary.kt`. Hers, so exported. */
+    var dailySummary: Int
+        get() = prefs.getInt("dailySummary", DAILY_SUMMARY_DEFAULT)
+        set(v) { prefs.edit().putInt("dailySummary", v).apply() }
+
+    /** The Tehran day this phone last said its summary on. [budgetMarks]'s kind, kept off the backup. */
+    var summaryDay: Long
+        get() = prefs.getLong("summaryDay", 0L)
+        set(v) { prefs.edit().putLong("summaryDay", v).apply() }
+
     /** Plan id → the due day this phone last reminded her of. [budgetMarks]'s kind, kept off the backup for its reason. */
     var installmentMarks: Map<String, Long>
         get() = read("installmentMarks", emptyMap())
@@ -1613,14 +1623,14 @@ val EXPORTED_PREFS: List<String> = listOf(
     "seenSms", "smsScannedTo", "smsSchema", "smsFoldNeedsRefresh", "extraBankNumbers",
     "name", "themeMode", "lockEnabled", "widgetLock", "onboarded", "smsEnabled",
     "dismissedUpdate", "reportExcluded", "ledgerStartsOn", "installmentReminder", "loans", "notifyScannedTo",
-    "quipTone", "showRial", "textSize", "wanted",
+    "quipTone", "showRial", "textSize", "wanted", "dailySummary",
 )
 
 /**
  * Deliberately left out, and pinned by ExportTest so nobody quietly adds one back:
  *
  * - `rates`, `stocks` — caches of public prices; the restored phone refetches them in seconds.
- * - `budgetMarks`, `filingMark`, `installmentMarks`, `quipsSeen`, `quietMark` — what *this phone* has already announced. Imported onto another
+ * - `budgetMarks`, `filingMark`, `installmentMarks`, `quipsSeen`, `quietMark`, `summaryDay` — what *this phone* has already announced. Imported onto another
  *   phone they would silence alerts it never said, or say ones it already had.
  *
  * The family-sync token and keys are not on either list because they never lived in prefs — they
@@ -1628,7 +1638,7 @@ val EXPORTED_PREFS: List<String> = listOf(
  * in Ledger.kt): a restored phone is a new device and must re-pair, or two phones would write to
  * the household as one.
  */
-val EXCLUDED_PREFS: List<String> = listOf("rates", "stocks", "budgetMarks", "filingMark", "installmentMarks", "quipsSeen", "quietMark")
+val EXCLUDED_PREFS: List<String> = listOf("rates", "stocks", "budgetMarks", "filingMark", "installmentMarks", "quipsSeen", "quietMark", "summaryDay")
 
 /**
  * One preference as the backup stores it, or null for a shape [Store] never writes. Pure, so the
