@@ -121,6 +121,20 @@ export interface Goal {
   shared: boolean;
   ownerMemberId: string;
   editedByMemberId: string;
+  /**
+   * What a plan's payment is stated in — a catalog id («usd», «usdt», «gold18»…); absent or blank
+   * for Toman, which is every row written before it (Goals.kt `unit_id`). On a plan in a unit,
+   * `targetRial` is only what a payment cost the day it was saved: read it through
+   * installmentPaymentRial.
+   */
+  unitId?: string;
+  /** One payment in [unitId]'s unit — the «۲۰» of «۲۰ دلار». Absent or 0 on a Toman plan. */
+  unitAmount?: number;
+  /**
+   * An installment's yearly interest in basis points — ۲۳٫۵٪ is 2350, 0 a قرض‌الحسنه (Goals.kt
+   * `rate_bp`). Absent when she gave none: every row written before it, every bill, every other kind.
+   */
+  rateBp?: number;
 }
 
 export interface BalanceAnchor {

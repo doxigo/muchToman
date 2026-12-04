@@ -709,11 +709,21 @@ private fun DueRow(item: DueItem, today: Long, onOpen: () -> Unit) {
         }
         Spacer(Modifier.width(Space.s))
         Column(horizontalAlignment = Alignment.End) {
+            // A plan in dollars with no rate today has no Toman to show: its own amount stands in.
             Text(
-                bidi(faCompact(tomanOf(item.rial))),
+                bidi(item.rial?.let { faCompact(tomanOf(it)) } ?: item.units.orEmpty()),
                 style = figureStyle(MaterialTheme.colorScheme.onSurface, FontWeight.Bold),
                 fontSize = 15.sp,
             )
+            // …and says why, or under a Toman figure says what it is of.
+            item.units?.let { units ->
+                Text(
+                    if (item.rial == null) "نرخش رو نداریم" else units,
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+            }
             // With a warning on the line under the name, the day still has to be said somewhere.
             if (item.warning != null) {
                 Text(

@@ -1351,7 +1351,7 @@ fun TransactionScreen(
      */
     onInstallmentPayment: ((LedgerEntry, String?) -> Unit)? = null,
     /** A plan made from this payment, which becomes its first installment. */
-    onCreateInstallment: ((LedgerEntry, String, Long, Int) -> Unit)? = null,
+    onCreateInstallment: ((LedgerEntry, String, Long, Int, Int?) -> Unit)? = null,
     /** Everyone in طلب و بدهی, for the «قرض» section and [LoanLinkSheet]. */
     loanViews: List<LoanView> = emptyList(),
     loanLinks: Map<String, LoanLink> = emptyMap(),
@@ -1582,7 +1582,7 @@ fun TransactionScreen(
             entry = entry,
             installments = installments,
             onLink = { onInstallmentPayment(entry, it) },
-            onCreate = { name, payment, count -> onCreateInstallment(entry, name, payment, count) },
+            onCreate = { name, payment, count, rate -> onCreateInstallment(entry, name, payment, count, rate) },
             onDismiss = { linking = false },
         )
     }
@@ -2246,7 +2246,7 @@ fun ReviewDeck(
     onNote: ((LedgerEntry, String) -> Unit)? = null,
     /** The two ends of the link a قسط و وام filing offers — see [InstallmentLinkSheet]. */
     onInstallmentPayment: ((LedgerEntry, String?) -> Unit)? = null,
-    onCreateInstallment: ((LedgerEntry, String, Long, Int) -> Unit)? = null,
+    onCreateInstallment: ((LedgerEntry, String, Long, Int, Int?) -> Unit)? = null,
     /** The «به کی دادی؟» a قرض filing raises — see [LoanLinkSheet]. */
     loanViews: List<LoanView> = emptyList(),
     loanType: (String) -> AssetType = { resolveType(it, emptyList()) },
@@ -2515,7 +2515,7 @@ fun ReviewDeck(
             entry = paid,
             installments = ledger.installments,
             onLink = { onInstallmentPayment(paid, it) },
-            onCreate = { name, payment, count -> onCreateInstallment(paid, name, payment, count) },
+            onCreate = { name, payment, count, rate -> onCreateInstallment(paid, name, payment, count, rate) },
             onDismiss = { linking = null },
         )
     }

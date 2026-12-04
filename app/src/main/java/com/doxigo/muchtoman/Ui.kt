@@ -1016,6 +1016,8 @@ private fun AppScreens(
               onEditGoal = vm::editGoal,
               installments = state.ledger.installments,
               onAddInstallment = vm::addInstallment,
+              installmentUnits = remember(state.coins, state.effective) { installmentUnits(catalog(state.coins), state.effective) },
+              rates = state.effective,
               onInstallmentPayment = vm::setInstallmentPayment,
               cheques = state.ledger.cheques,
               bankAccounts = state.bankAccounts,

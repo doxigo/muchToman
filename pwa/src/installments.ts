@@ -9,13 +9,25 @@
  * A bill (rent, the internet, the phone) is the same kind with `endsOn` null: due on `startsOn`'s
  * day every month until she deletes it, with no count and no total. Installments.kt says why it is
  * not a kind of its own, and what an older build makes of one.
+ *
+ * A plan may be stated in another unit — «۲۰ دلار» — (`unitId`, `unitAmount`): its Toman is
+ * [installmentPaymentRial] at today's rate on every read, the one door every figure goes through;
+ * no rate is said in words and left out of every sum. Its progress counts payments, one per link.
+ *
+ * An installment (never a bill) may carry a yearly rate, `rateBp`; 0 is a قرض‌الحسنه, none leaves it
+ * exactly as it was. The payment stays the figure; the loan under it is derived by the annuity
+ * formula at a twelfth of the yearly rate a month, counted in payments of the plan's own size so
+ * Toman and every other unit share one arithmetic, priced through installmentPaymentRial last.
  */
-import { faCompact, faDate, faNumber, faOrdinal, parseAmount, showRial, today as tehranToday, tomanOf, tomanOfShown, moneyUnit } from './format';
+import { BANK_ID, matchesSearch, resolveType, valuedInToman } from './catalog';
+import type { AssetType } from './catalog';
+import { faCompact, faDate, faHeld, faNumber, faOrdinal, parseAmount, showRial, today as tehranToday, tomanOf, tomanOfShown, moneyUnit } from './format';
 import { GoalKind, GoalPeriod } from './goals';
 import {
   DAY_MS, TEHRAN_OFFSET_MS, jalaliDay, jalaliMonthLength, jalaliMonthsAfter, jalaliMonthsAheadEnd, jalaliOf, tehranDay,
 } from './jalali';
 import type { Decision, Goal, LedgerEntry } from './model';
+import { loanAmountFa } from './loans';
 import type { Insight } from './reports';
 import { DecisionKind } from './rules';
 import { MAX_PLAUSIBLE_RIAL } from './sms';
@@ -57,6 +69,101 @@ export const NO_END = -1;
  * a rent is not a قبض, and the sheet called it one.
  */
 export const isBill = (plan: Goal): boolean => plan.kind === GoalKind.INSTALLMENT && plan.endsOn == null;
+
+/** A plan stated in dollars, Tether, gold… rather than Toman. An old row has no unit: Toman. */
+export const inUnit = (plan: Goal): boolean => !!plan.unitId;
+
+/**
+ * What one payment of [plan] costs in Rial today: `targetRial` for a plan in Toman, and for one in
+ * another unit its `unitAmount` at today's rate in [rates] (Toman per unit, `effectiveRates`),
+ * truncated. Null when that unit has no rate — never zero, never the price it had when saved.
+ *
+ * **The one door to a plan's Toman figure** (Installments.kt): card, payments sheet, reminder,
+ * home and every sum read a plan through this, never through `targetRial`. A new reader does too.
+ */
+export function installmentPaymentRial(plan: Goal, rates: Readonly<Record<string, number>>): number | null {
+  if (!inUnit(plan)) return plan.targetRial;
+  return rialAt(plan.unitAmount ?? 0, rates[plan.unitId!]);
+}
+
+/**
+ * [units] at [toman] a unit, in whole Rial — shared with the sheet's «حدود» line. Null for no rate
+ * or no amount. ponytail: a millionth of a Rial added back before truncating, so 2.3 × 100,000 is
+ * 230,000 and not one Rial short to binary noise; capped at the plausibility bound.
+ */
+export function rialAt(units: number, toman: number | null | undefined): number | null {
+  if (toman == null || !(toman > 0) || !(units > 0) || !Number.isFinite(toman) || !Number.isFinite(units)) return null;
+  const rial = Math.floor(units * toman * 10 + 1e-6);
+  return rial < 1 ? null : Math.min(rial, MAX_PLAUSIBLE_RIAL);
+}
+
+/**
+ * Units worth stating a plan in: what the catalog prices right now, less what is valued in Toman
+ * already and the shares and funds nobody pays a bill in. In catalog order.
+ */
+export function installmentUnits(catalog: AssetType[], rates: Readonly<Record<string, number>>): AssetType[] {
+  return catalog.filter((t) => t.id !== BANK_ID && !valuedInToman(t) && t.kind !== 'STOCK' && t.kind !== 'FUND' &&
+    (rates[t.id] ?? 0) > 0 && Number.isFinite(rates[t.id]));
+}
+
+/** The units the sheet offers as chips before any search, in this order: the ones bills are paid in. */
+export const INSTALLMENT_UNIT_CHIPS = ['usd', 'usdt', 'eur', 'try', 'aed', 'gold18', 'coin_emami'];
+
+/** How many units a search under «واحد دیگه» shows at once. */
+const INSTALLMENT_UNIT_RESULTS = 12;
+
+/** The chips the sheet shows: the priced [INSTALLMENT_UNIT_CHIPS] in order, and the chosen unit if none of them. */
+export function installmentUnitChips(units: AssetType[], selected: string): AssetType[] {
+  const byId = new Map(units.map((t) => [t.id, t]));
+  const chips = INSTALLMENT_UNIT_CHIPS.flatMap((id) => byId.get(id) ?? []);
+  const chosen = byId.get(selected);
+  return chosen && !chips.includes(chosen) ? [...chips, chosen] : chips;
+}
+
+/** «واحد دیگه»: what [query] finds (the asset picker's own match), or with nothing typed the fixed units the chips leave out. */
+export function installmentUnitSearch(units: AssetType[], query: string): AssetType[] {
+  const found = query.trim() === ''
+    ? units.filter((t) => !INSTALLMENT_UNIT_CHIPS.includes(t.id) && t.kind !== 'CRYPTO')
+    : units.filter((t) => matchesSearch(t, query));
+  return found.slice(0, INSTALLMENT_UNIT_RESULTS);
+}
+
+/** What the amount field is «به»: the unit, or for a thing counted whole its own name. */
+export const installmentUnitWordFa = (type: AssetType): string => (type.unitFa === 'عدد' ? type.fa : type.unitFa);
+
+/** The line under an amount in another unit: today's Toman, and that it moves. */
+export const installmentUnitTodayFa = (rial: number): string =>
+  `الان حدود ${faCompact(tomanOf(rial))} ${moneyUnit()}؛ با نرخ هر روز دوباره حساب می‌شه.`;
+
+/**
+ * [n] payments of a plan in another unit, in that unit's words — «۲۰ دلار آمریکا». ponytail: named
+ * from the fixed catalog only, so a coin reads by its ticker («۲۰ USDT»), as a held coin does.
+ */
+export const installmentUnitsFa = (plan: Goal, n: number): string =>
+  loanAmountFa(resolveType(plan.unitId ?? '', new Map()), (plan.unitAmount ?? 0) * n);
+
+/**
+ * [rial] said for [plan]: Toman as ever; on a plan in another unit its own amount first ([n]
+ * payments) then today's Toman, «۲۰ دلار آمریکا، حدود ۱٫۸ میلیون تومان», or with no rate
+ * «۲۰ دلار آمریکا (نرخش رو نداریم)».
+ */
+export function installmentAmountFa(plan: Goal, n: number, rial: number | null): string {
+  const toman = rial == null ? null : `${faCompact(tomanOf(rial))} ${moneyUnit()}`;
+  if (!inUnit(plan)) return toman ?? '—';
+  return installmentUnitsFa(plan, n) + (toman != null ? `، حدود ${toman}` : ' (نرخش رو نداریم)');
+}
+
+/** «ماهی ۲۰ دلار آمریکا، حدود ۱٫۸ میلیون تومان» — one payment, as the card and the lists say it. */
+export const installmentMonthlyFa = (progress: InstallmentProgress): string =>
+  `ماهی ${installmentAmountFa(progress.plan, 1, progress.paymentRial)}`;
+
+/** The plans with no Toman figure today, by name — what a sum says it left out. Paid-off ones are in no sum. */
+export const installmentsUnpriced = (installments: InstallmentProgress[]): string[] =>
+  installments.filter((p) => p.paymentRial == null && !p.done).map((p) => p.plan.nameFa);
+
+/** «نرخ «چت‌جی‌پی‌تی» رو نداریم، برای همین توی جمع‌ها نیست.» */
+export const installmentsUnpricedFa = (names: string[]): string =>
+  `نرخ ${names.map((n) => `«${n}»`).join('، ')} رو نداریم، برای همین توی جمع‌ها نیست.`;
 
 /**
  * What most fixed costs are called, one tap each under the sheet's name field, less any that what she
@@ -117,9 +224,16 @@ export function newInstallment(
   now: number,
   mineId = '',
   firstDue: number | null = null,
+  /** Blank for Toman; otherwise the unit [unitAmount] is in, and [paymentRial] its price today. */
+  unitId = '',
+  unitAmount = 0,
+  /** The yearly rate in basis points, or null for none. A bill has no loan under it and drops it. */
+  rateBp: number | null = null,
 ): Goal | null {
   const name = nameFa.trim().slice(0, 40);
   if (!name || !(paymentRial > 0) || paymentRial > MAX_PLAUSIBLE_RIAL) return null;
+  if (unitId.trim() && !(unitAmount > 0 && Number.isFinite(unitAmount))) return null;
+  if (rateBp != null && (!Number.isInteger(rateBp) || rateBp < 0 || rateBp > MAX_RATE_BP)) return null;
   if (count !== NO_END && (!Number.isInteger(count) || count < 1 || count > MAX_INSTALLMENTS)) return null;
   if (!Number.isInteger(dayOfMonth) || dayOfMonth < 1 || dayOfMonth > 31) return null;
   const first = firstDue ?? firstInstallmentDue(dayOfMonth, tehranDay(now));
@@ -138,6 +252,10 @@ export function newInstallment(
     shared: false,
     ownerMemberId: mineId,
     editedByMemberId: mineId,
+    // Only a plan in a unit carries the fields, so a Toman plan's row is what it always was.
+    ...(unitId.trim() ? { unitId: unitId.trim(), unitAmount } : {}),
+    // Likewise the rate: a plan with none has no field, and a bill never has one.
+    ...(rateBp != null && count !== NO_END ? { rateBp } : {}),
   };
 }
 
@@ -194,13 +312,20 @@ export interface InstallmentProgress {
   plan: Goal;
   /** Null for a bill, which has no last payment — and so no [totalRial] either. */
   count: number | null;
+  /** Every payment's Toman together. Null for a bill, and for a plan in another unit (no one price). */
   totalRial: number | null;
   /** What her links add up to, never past [totalRial]. */
   paidRial: number;
-  /** Payments covered in full — the «۳» of «۳ از ۱۲». */
+  /** Payments covered in full — the «۳» of «۳ از ۱۲». In another unit, one per link. */
   paidCount: number;
-  /** What fell due before today and is unpaid; zero on a due day itself. */
-  overdueRial: number;
+  /** What fell due before today and is unpaid; zero on a due day itself. Null in a unit with no rate. */
+  overdueRial: number | null;
+  /** Payments due before today not covered in full. */
+  overdueCount: number;
+  /** A due day went by without its payment — [overdueCount] above 0. */
+  behind: boolean;
+  /** One payment at today's rate — [installmentPaymentRial], read once. Null with no rate. */
+  paymentRial: number | null;
   /** When the first payment not yet covered falls due. Null once paid off. */
   nextDue: number | null;
   /** Never, for a bill. */
@@ -211,7 +336,7 @@ export interface InstallmentProgress {
   payments: LedgerEntry[];
   /** What links to forgotten transactions still count for. */
   olderRial: number;
-  /** Her outgoing rows that could pay this plan, its exact amount first then newest. */
+  /** Her outgoing rows that could pay this plan, nearest [paymentRial] first then newest; newest alone with no price. */
   candidates: LedgerEntry[];
 }
 
@@ -222,20 +347,28 @@ export function installmentProgress(
   today: number,
   /** This device's member id — a payment she can link is one of her own rows. */
   mineId = '',
+  /** Toman per unit (`effectiveRates`) for a plan in another unit; empty reads it as unpriced. */
+  rates: Readonly<Record<string, number>> = {},
 ): InstallmentProgress {
   const count = installmentCount(plan);
+  const unit = inUnit(plan);
+  const payment = installmentPaymentRial(plan, rates);
   // ponytail: a Number, exact to 2^53 — past it only for a payment near the plausibility cap × 120.
-  const total = count == null ? null : plan.targetRial * count;
+  const total = count == null || unit ? null : plan.targetRial * count;
   const mine = new Map([...links].filter(([, link]) => link.planId === plan.id));
   // Clamped as it goes, so a link too large reads as «paid off» and never wraps. A bill has no total.
   let paid = 0;
   for (const link of mine.values()) paid = Math.min(total ?? Infinity, paid + link.rial);
-  const done = total != null && paid >= total;
   // Every due day before today: up to the last for a plan, every month so far for a bill.
   let lateCount = 0;
   while ((count == null || lateCount < count) && installmentDueOn(plan, lateCount) < today) lateCount++;
-  // A bill is never counted paid more than ten years ahead of the calendar: past that, a typo.
-  const paidCount = plan.targetRial > 0 ? Math.min(Math.trunc(paid / plan.targetRial), lateCount + MAX_INSTALLMENTS) : 0;
+  // A bill is never counted paid more than ten years ahead of the calendar: past that, a typo. In
+  // another unit a link is one payment.
+  const ceiling = lateCount + MAX_INSTALLMENTS;
+  const paidCount = unit ? Math.min(mine.size, count ?? ceiling)
+    : plan.targetRial > 0 ? Math.min(Math.trunc(paid / plan.targetRial), ceiling) : 0;
+  const done = unit ? count != null && paidCount >= count : total != null && paid >= total;
+  const overdueCount = Math.max(lateCount - paidCount, 0);
   const payments = entries.filter((e) => mine.has(e.txn.ref)).sort((a, b) => b.txn.day - a.txn.day);
   const held = new Set(payments.map((e) => e.txn.ref));
   let older = 0;
@@ -248,18 +381,163 @@ export function installmentProgress(
     totalRial: total,
     paidRial: paid,
     paidCount,
-    overdueRial: Math.max(plan.targetRial * lateCount - paid, 0),
+    overdueRial: unit ? (payment == null ? null : payment * overdueCount) : Math.max(plan.targetRial * lateCount - paid, 0),
+    overdueCount,
+    behind: overdueCount > 0,
+    paymentRial: payment,
     nextDue: done ? null : installmentDueOn(plan, paidCount),
     done,
-    share: total != null && total > 0 ? Math.min(Math.max(paid / total, 0), 1) : 0,
+    share: unit ? (count == null ? 0 : Math.min(Math.max(paidCount / count, 0), 1))
+      : total != null && total > 0 ? Math.min(Math.max(paid / total, 0), 1) : 0,
     payments,
     olderRial: Math.min(total ?? Infinity, older),
     candidates: done ? [] : entries
       .filter((e) => installmentPayable(e, mineId) && !links.has(e.txn.ref) && e.txn.day > after)
-      .sort((a, b) => Number(a.txn.amountRial !== plan.targetRial) - Number(b.txn.amountRial !== plan.targetRial) ||
+      .sort((a, b) => (payment == null ? 0 : Math.abs((a.txn.amountRial ?? 0) - payment) - Math.abs((b.txn.amountRial ?? 0) - payment)) ||
         b.txn.day - a.txn.day)
       .slice(0, INSTALLMENT_CANDIDATES),
   };
+}
+
+/**
+ * The card's figure: her links out of the whole — «۱۲ میلیون از ۴۸ میلیون» in Toman, or in the plan's
+ * own unit «۶۰ از ۲۴۰ دلار آمریکا», since a whole in dollars has no one Toman price. Null for a bill.
+ */
+export function installmentPaidOfFa(progress: InstallmentProgress): string | null {
+  const { count, plan } = progress;
+  if (count == null) return null;
+  if (!inUnit(plan)) {
+    return progress.totalRial == null ? null : `${faCompact(tomanOf(progress.paidRial))} از ${faCompact(tomanOf(progress.totalRial))}`;
+  }
+  const type = resolveType(plan.unitId ?? '', new Map());
+  return `${faHeld((plan.unitAmount ?? 0) * progress.paidCount, type.dec)} از ${installmentUnitsFa(plan, count)}`;
+}
+
+/** What is left to pay of a running installment at today's rate; null for a bill and with no rate. */
+export function installmentLeftRial(progress: InstallmentProgress): number | null {
+  const { count } = progress;
+  if (count == null) return null;
+  if (!inUnit(progress.plan)) return (progress.totalRial ?? progress.paidRial) - progress.paidRial;
+  return progress.paymentRial == null ? null : progress.paymentRial * Math.max(count - progress.paidCount, 0);
+}
+
+// ─────────────────────────── interest ───────────────────────────
+
+/** The highest yearly rate a plan takes, in basis points: ۱۰۰٪. Past that it is a typo. */
+export const MAX_RATE_BP = 10_000;
+
+/**
+ * What she typed as a yearly percent, in basis points — «۲۳٫۵» is 2350, «۰» a قرض‌الحسنه. Null when
+ * it is not a rate: not a number, more than two decimals, or past MAX_RATE_BP. Blank is the sheet's
+ * to read as «no rate».
+ */
+export function rateBpOf(text: string): number | null {
+  const percent = parseAmount(text);
+  if (percent == null) return null;
+  const bp = Math.round(percent * 100);
+  return Math.abs(percent * 100 - bp) < 1e-6 && bp >= 0 && bp <= MAX_RATE_BP ? bp : null;
+}
+
+/** «۲۳٫۵٪». */
+export const ratePercentFa = (rateBp: number): string => `${faHeld(rateBp / 100, 2)}٪`;
+
+/** A month's rate from a yearly one: a twelfth, as the banks' formula takes it. */
+const monthlyRateOf = (rateBp: number): number => rateBp / 120_000;
+
+/**
+ * What [k] payments of one are worth a month before the first of them at [rate] a month — the
+ * annuity factor, (1 − (1 + r)^−k) ÷ r — and plain [k] with no interest.
+ */
+export function annuityFactor(k: number, rate: number): number {
+  return rate === 0 ? k : (1 - (1 + rate) ** -k) / rate;
+}
+
+/** The loan under a plan with a rate, in payments of the plan's own size (Installments.kt InstallmentLoan). */
+export interface InstallmentLoan {
+  /** What she borrowed: every payment, discounted to a month before the first. */
+  principal: number;
+  /** Every payment together, less principal. */
+  interest: number;
+  /** Principal still owed once the payments made so far are in — roughly what settling now costs. */
+  owed: number;
+}
+
+/** [plan]'s loan with [paid] of its [count] payments made. Null with no rate, and for a bill. */
+export function installmentLoan(plan: Goal, count: number, paid: number): InstallmentLoan | null {
+  if (plan.rateBp == null || isBill(plan)) return null;
+  const rate = monthlyRateOf(plan.rateBp);
+  const principal = annuityFactor(count, rate);
+  return { principal, interest: count - principal, owed: annuityFactor(Math.max(count - paid, 0), rate) };
+}
+
+/**
+ * Payment [index]'s (from 0) part that pays the loan down, in payments: (1 + r)^−k, k the payments
+ * from it to the last. The rest of it is interest. Null with no rate, and for a bill.
+ */
+export function installmentPrincipalShare(plan: Goal, count: number, index: number): number | null {
+  if (plan.rateBp == null || isBill(plan)) return null;
+  return (1 + monthlyRateOf(plan.rateBp)) ** -(count - index);
+}
+
+/** [payments] at [paymentRial] each, in whole Rial, truncated. Null with no price. */
+export const rialOfPayments = (paymentRial: number | null, payments: number): number | null =>
+  paymentRial == null ? null : Math.floor(paymentRial * payments);
+
+/** «اصل بدهیِ مونده: ۸٫۱ میلیون تومان». Null with no rate, for a bill, and once it is paid off. */
+export function installmentOwedFa(progress: InstallmentProgress): string | null {
+  const { count } = progress;
+  if (count == null || progress.done) return null;
+  const loan = installmentLoan(progress.plan, count, progress.paidCount);
+  if (!loan) return null;
+  return `اصل بدهیِ مونده: ${installmentAmountFa(progress.plan, loan.owed, rialOfPayments(progress.paymentRial, loan.owed))}`;
+}
+
+/** Under installmentOwedFa: that it is rough, and the decision it is for. */
+export const INSTALLMENT_OWED_NOTE = 'تقریبی: برای تسویه‌ی زودتر حدود همین‌قدر لازمه، ولی حساب هر بانک یه کم فرق داره.';
+
+/** «سود کل قسط‌ها با سالی ۲۴٪: ۱٫۴ میلیون تومان»; a قرض‌الحسنه says it has none. Null with no rate. */
+export function installmentInterestFa(progress: InstallmentProgress): string | null {
+  const { count } = progress;
+  if (count == null) return null;
+  const loan = installmentLoan(progress.plan, count, progress.paidCount);
+  const bp = progress.plan.rateBp;
+  if (!loan || bp == null) return null;
+  if (bp === 0) return 'قرض‌الحسنه‌ست، سودی روش نیست.';
+  return `سود کل قسط‌ها با سالی ${ratePercentFa(bp)}: ` +
+    installmentAmountFa(progress.plan, loan.interest, rialOfPayments(progress.paymentRial, loan.interest));
+}
+
+/**
+ * Payment [index]'s split, in the plan's own unit as its card says it: «اصل ۷۸۸٫۴ هزار، سود ۲۱۱٫۵ هزار
+ * تومان», or «اصل ۱۵٫۷۶، سود ۴٫۲۳ دلار آمریکا». Null with no rate, and at zero, where every payment
+ * is all principal and the row would only repeat it.
+ */
+export function installmentSplitFa(progress: InstallmentProgress, index: number): string | null {
+  const { count, plan } = progress;
+  if (count == null || plan.rateBp === 0) return null;
+  const share = installmentPrincipalShare(plan, count, index);
+  if (share == null) return null;
+  if (inUnit(plan)) {
+    const type = resolveType(plan.unitId ?? '', new Map());
+    const units = plan.unitAmount ?? 0;
+    return `اصل ${faHeld(units * share, type.dec)}، سود ${loanAmountFa(type, units * (1 - share))}`;
+  }
+  const principal = rialOfPayments(progress.paymentRial, share);
+  const interest = rialOfPayments(progress.paymentRial, 1 - share);
+  if (principal == null || interest == null) return null;
+  return `اصل ${faCompact(tomanOf(principal))}، سود ${faCompact(tomanOf(interest))} ${moneyUnit()}`;
+}
+
+/**
+ * Under the sheet's rate field, once the payment and the count are in: the loan they imply, so a
+ * mistyped rate is caught before it is saved. In another unit, at today's price.
+ */
+export function installmentImpliedFa(paymentRial: number, count: number, rateBp: number): string {
+  if (rateBp === 0) return 'قرض‌الحسنه: جمع قسط‌ها همون وامه، بدون سود.';
+  const principal = annuityFactor(count, monthlyRateOf(rateBp));
+  const loan = Math.floor(paymentRial * principal);
+  const interest = Math.floor(paymentRial * (count - principal));
+  return `یعنی وامی حدود ${faCompact(tomanOf(loan))} ${moneyUnit()}، با ${faCompact(tomanOf(interest))} ${moneyUnit()} سود.`;
 }
 
 /**
@@ -281,10 +559,10 @@ export function installmentLeftFa(progress: InstallmentProgress): string | null 
 
 /** The section's installments in one place: what leaves each month, what is left, and this month's. Bills: [billsLeftThisMonth]. */
 export interface InstallmentSummary {
-  /** One payment of every plan still running. */
-  monthlyRial: number;
-  /** What the running plans have left between them. */
-  leftRial: number;
+  /** One payment of every running plan at today's rate; one with no rate left out. Null when none has one. */
+  monthlyRial: number | null;
+  /** What the running plans have left between them, on the same terms. */
+  leftRial: number | null;
   /** The last payment of the last plan to finish. */
   lastDue: number;
   /** Plans with a payment that falls due this Jalali month, paid off or not. */
@@ -306,9 +584,10 @@ export function installmentSummary(installments: InstallmentProgress[], today: n
     due++;
     if (p.paidCount > index) paid++;
   }
+  const priced = running.filter((p) => p.paymentRial != null);
   return {
-    monthlyRial: running.reduce((sum, p) => sum + p.plan.targetRial, 0),
-    leftRial: running.reduce((sum, p) => sum + (p.totalRial ?? p.paidRial) - p.paidRial, 0),
+    monthlyRial: priced.length ? priced.reduce((sum, p) => sum + (p.paymentRial ?? 0), 0) : null,
+    leftRial: priced.length ? priced.reduce((sum, p) => sum + (installmentLeftRial(p) ?? 0), 0) : null,
     lastDue: Math.max(...running.map((p) => p.plan.endsOn ?? p.plan.startsOn)),
     dueThisMonth: due,
     paidThisMonth: paid,
@@ -326,7 +605,10 @@ export function billsLeftThisMonth(installments: InstallmentProgress[], today: n
   let left = 0;
   for (const p of bills) {
     const index = installmentIndexIn(p.plan, today);
-    if (index >= 0) left += Math.min(Math.max(p.plan.targetRial * (index + 1) - p.paidRial, 0), p.plan.targetRial);
+    if (index < 0) continue;
+    // A bill in another unit counts at today's rate, and one with no rate not at all.
+    if (inUnit(p.plan)) left += p.paidCount > index ? 0 : p.paymentRial ?? 0;
+    else left += Math.min(Math.max(p.plan.targetRial * (index + 1) - p.paidRial, 0), p.plan.targetRial);
   }
   return left > 0 ? left : null;
 }
@@ -348,7 +630,7 @@ export function pressingInstallment(
   today: number,
   daysBefore: number,
 ): [progress: InstallmentProgress, index: number] | null {
-  const late = installments.filter((p) => p.overdueRial > 0)
+  const late = installments.filter((p) => p.behind)
     .sort((a, b) => (a.nextDue ?? Number.MAX_SAFE_INTEGER) - (b.nextDue ?? Number.MAX_SAFE_INTEGER))[0];
   if (late) return [late, late.paidCount];
   const window = Math.max(daysBefore, 0);
@@ -364,7 +646,7 @@ export function pressingInstallment(
 /** «سررسید قسط «گوشی» فرداست.» — the reminder's words, on home, with the linked payments as evidence. */
 export function installmentInsight(progress: InstallmentProgress, index: number, today: number): Insight {
   const due = installmentDueOn(progress.plan, index);
-  const monthly = `ماهی ${faCompact(tomanOf(progress.plan.targetRial))} ${moneyUnit()}`;
+  const monthly = installmentMonthlyFa(progress);
   const { count } = progress;
   return {
     // A bill is named on its own, «سررسید «اجاره» فرداست.», and never as a قسط.
@@ -454,9 +736,9 @@ export function installmentReminderTitle(plan: Goal, due: number, today: number)
   return `${plan.nameFa}: ${isBill(plan) ? 'سررسیدش' : 'سررسید قسط'} ${installmentWhenFa(due - today)}`;
 }
 
-/** How much, and on which date — what she needs in the banking app. */
-export function installmentReminderBody(plan: Goal, due: number): string {
-  return `${faCompact(tomanOf(plan.targetRial))} ${moneyUnit()} • ${faDate(due)}`;
+/** How much, and on which date — what she needs in the banking app. A plan in dollars says both. */
+export function installmentReminderBody(progress: InstallmentProgress, due: number): string {
+  return `${installmentAmountFa(progress.plan, 1, progress.paymentRial)} • ${faDate(due)}`;
 }
 
 /** The setting's answer, on the تنظیمات row and in its sheet. */
@@ -477,8 +759,8 @@ export function installmentNoteFa(progress: InstallmentProgress, today: number =
   if (isBill(progress.plan)) {
     const index = installmentIndexIn(progress.plan, today);
     const next = progress.nextDue ?? progress.plan.startsOn;
-    if (progress.overdueRial > 0) {
-      return [`${faCompact(tomanOf(progress.overdueRial))} ${moneyUnit()} از ماه‌هایی که سررسیدشون گذشته، ` +
+    if (progress.behind) {
+      return [`${installmentAmountFa(progress.plan, progress.overdueCount, progress.overdueRial)} از ماه‌هایی که سررسیدشون گذشته، ` +
         'هنوز پرداخت نشده.', true];
     }
     if (index < 0) return [`اولین سررسید: ${faDate(progress.plan.startsOn)}`, false];
@@ -487,8 +769,8 @@ export function installmentNoteFa(progress: InstallmentProgress, today: number =
     return [`این ماه هنوز پرداخت نشده، سررسید ${faDate(next)}.`, false];
   }
   if (progress.done) return ['همه‌ی قسط‌ها پرداخت شد.', true];
-  if (progress.overdueRial > 0) {
-    return [`${faCompact(tomanOf(progress.overdueRial))} ${moneyUnit()} از قسط‌هایی که سررسیدشون گذشته، ` +
+  if (progress.behind) {
+    return [`${installmentAmountFa(progress.plan, progress.overdueCount, progress.overdueRial)} از قسط‌هایی که سررسیدشون گذشته، ` +
       'هنوز پرداخت نشده.', true];
   }
   const next = faOrdinal(progress.paidCount + 1);
@@ -499,7 +781,7 @@ export function installmentNoteFa(progress: InstallmentProgress, today: number =
 
 /** «ماهی ۴٫۵ میلیون تومان • ۳ از ۲۴ قسط» — a plan in one line; a bill, its day: «… • پنجم هر ماه». */
 export function installmentLineFa(plan: InstallmentProgress): string {
-  return `ماهی ${faCompact(tomanOf(plan.plan.targetRial))} ${moneyUnit()} • ` +
+  return `${installmentMonthlyFa(plan)} • ` +
     (plan.count == null ? `${faOrdinal(jalaliOf(plan.plan.startsOn).day)} هر ماه`
       : `${faNumber(plan.paidCount)} از ${faNumber(plan.count)} قسط`);
 }

@@ -37,7 +37,7 @@ import java.io.FileOutputStream
  * here, re-deriving the ledger from it is offline, instant, needs no permission, and still works
  * after she revokes READ_SMS.
  */
-const val DURABLE_DB_VERSION = 11
+const val DURABLE_DB_VERSION = 13
 
 @Database(
     entities = [
@@ -273,12 +273,35 @@ abstract class DurableDb : RoomDatabase() {
             }
         }
 
+        /**
+         * The unit a plan is stated in, and one payment in it — `Installments.kt`'s
+         * [installmentPaymentRial]. Blank and zero on every existing row, which is exactly what they
+         * are: plans in Toman, with `target_rial` meaning what it always meant.
+         */
+        val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(connection: SQLiteConnection) {
+                connection.execSQL("ALTER TABLE `goal` ADD COLUMN `unit_id` TEXT NOT NULL DEFAULT ''")
+                connection.execSQL("ALTER TABLE `goal` ADD COLUMN `unit_amount` REAL NOT NULL DEFAULT 0")
+            }
+        }
+
+        /**
+         * An installment's yearly interest — `Installments.kt`'s [installmentLoan]. Nullable with no
+         * default, so every existing row reads as what it is: a plan she gave no rate for, its
+         * schedule and every figure exactly what they were. Nothing else in the row moves.
+         */
+        val MIGRATION_12_13 = object : Migration(12, 13) {
+            override fun migrate(connection: SQLiteConnection) {
+                connection.execSQL("ALTER TABLE `goal` ADD COLUMN `rate_bp` INTEGER")
+            }
+        }
+
         internal fun builder(context: Context, name: String): RoomDatabase.Builder<DurableDb> =
             Room.databaseBuilder(context, DurableDb::class.java, name)
                 .addMigrations(
                     MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5,
                     MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9,
-                    MIGRATION_9_10, MIGRATION_10_11,
+                    MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13,
                 )
 
         fun get(context: Context): DurableDb = instance ?: synchronized(this) {

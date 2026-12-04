@@ -198,6 +198,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
                 excluded = synced ?: store.reportExcluded,
                 startsOn = store.ledgerStartsOn,
                 disabledBanks = store.disabledBanks,
+                rates = _state.value.effective,
             )
             // The mirror moves in the same update as the cards, so دخل و خرج and «کل خرج»
             // change together rather than a frame apart. Untouched when nothing landed: a
@@ -293,6 +294,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
                     mergeRates(fetched, store.cachedRates).also { store.cachedRates = it }
                 }
                 _state.update { it.copy(rates = fresh) }
+                repriceUnitPlans()
             }.onFailure { e ->
                 // Keep showing the cached rates; an old number beats a blank screen. The
                 // log line is where the real reason survives on a debug build — the UI stays Persian
@@ -2236,15 +2238,27 @@ class AppVm(app: Application) : AndroidViewModel(app) {
      * A plan she pays monthly. [count] is what is left to pay, from the next [dayOfMonth] — see
      * [newInstallment]. Private, so there is no sync to ask for.
      */
-    fun addInstallment(name: String, paymentRial: Long, count: Int, dayOfMonth: Int) {
+    fun addInstallment(
+        name: String,
+        paymentRial: Long,
+        count: Int,
+        dayOfMonth: Int,
+        /** Blank for Toman; else the unit [unitAmount] is in, [paymentRial] its price today. */
+        unitId: String = "",
+        unitAmount: Double = 0.0,
+        /** The yearly rate in basis points; null for none. */
+        rateBp: Int? = null,
+    ) {
         val app = getApplication<Application>()
         viewModelScope.launch(Dispatchers.Default) {
             val durable = DurableDb.get(app)
             val now = System.currentTimeMillis()
             runCatching {
                 val mineId = durable.meta().get(META_SYNC_MEMBER).orEmpty()
-                val plan = newInstallment(uuid7(now), name, paymentRial, count, dayOfMonth, now, mineId)
-                    ?: return@runCatching
+                val plan = newInstallment(
+                    uuid7(now), name, paymentRial, count, dayOfMonth, now, mineId,
+                    unitId = unitId, unitAmount = unitAmount, rateBp = rateBp,
+                ) ?: return@runCatching
                 durable.goals().put(plan)
                 publishLedger(durable, DerivedDb.get(app))
             }.onFailure { logFailure("addInstallment failed", it) }
@@ -2303,7 +2317,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
      * installment: the plan starts on the payment's own day and [count] includes it. One write, so
      * there is never a plan on the screen that the payment which prompted it is missing from.
      */
-    fun addInstallmentFrom(entry: LedgerEntry, name: String, paymentRial: Long, count: Int) {
+    fun addInstallmentFrom(entry: LedgerEntry, name: String, paymentRial: Long, count: Int, rateBp: Int? = null) {
         val app = getApplication<Application>()
         viewModelScope.launch(Dispatchers.Default) {
             val durable = DurableDb.get(app)
@@ -2312,7 +2326,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
                 val mineId = durable.meta().get(META_SYNC_MEMBER).orEmpty()
                 val plan = newInstallment(
                     uuid7(now), name, paymentRial, count, jalaliOf(entry.txn.day).day, now, mineId,
-                    firstDue = entry.txn.day,
+                    firstDue = entry.txn.day, rateBp = rateBp,
                 ) ?: return@runCatching
                 durable.goals().put(plan)
                 writeInstallmentLink(durable, entry, plan.id)
@@ -2907,6 +2921,21 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         store.overrides = next
         _state.update { it.copy(overrides = next) }
         recordSnapshot()
+        repriceUnitPlans()
+    }
+
+    /**
+     * A plan in dollars or gold is priced inside the ledger read ([installmentPaymentRial]), so a
+     * rate that lands — fetched, or typed in by hand — reads the ledger again. Only when some plan is
+     * in a unit: a household of Toman plans has nothing to re-price.
+     */
+    private fun repriceUnitPlans() {
+        if (_state.value.ledger.installments.none { it.plan.inUnit }) return
+        val app = getApplication<Application>()
+        viewModelScope.launch(Dispatchers.Default) {
+            runCatching { publishLedger(DurableDb.get(app), DerivedDb.get(app)) }
+                .onFailure { logFailure("repriceUnitPlans failed", it) }
+        }
     }
 
     private fun persist(list: List<Holding>, countedBefore: Totals? = null) {

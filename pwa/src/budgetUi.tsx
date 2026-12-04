@@ -22,7 +22,10 @@ import {
   budgetScopeFa, budgetScopeNoteFa, budgetTotalNoteFa,
 } from './budget';
 import type { BudgetProgress } from './budget';
+import { catalog } from './catalog';
+import type { AssetType } from './catalog';
 import { chequeDateDigits, chequeTitleFa, chequeWarningFa, chequeWhenFa, parseChequeDate } from './cheques';
+import { currentEffective } from './data';
 import { CategoryGrid } from './categoryGrid';
 import { CategoryIcon, customGlyphs, glyphOf, hueCss } from './categoryIcon';
 import type { CategoryGlyph } from './categoryIcon';
@@ -33,9 +36,12 @@ import { bidi, faCompact, faDate, faDay, faDigits, faNumber, faOrdinal, faWeekda
 import { GOAL_COUNTING_FA, GOAL_HORIZONS, GoalHorizon, GoalKind, WORTH_IT_ANSWERS, goalNoteFa, goalWindowFa } from './goals';
 import type { GoalProgress } from './goals';
 import {
-  MAX_INSTALLMENTS, NO_END, billNameSuggestions, billsLeftFa, billsLeftThisMonth, firstInstallmentDue, installmentDueOn, installmentLeftFa,
-  installmentLineFa, installmentNoteFa, installmentPaidBy, installmentSummary, installmentUpcomingIndex, isBill, rialToField,
-  tomanFieldToRial,
+  INSTALLMENT_OWED_NOTE, MAX_INSTALLMENTS, NO_END, billNameSuggestions, billsLeftFa, billsLeftThisMonth, firstInstallmentDue,
+  installmentDueOn, installmentImpliedFa, installmentInterestFa, installmentLeftFa,
+  installmentLineFa, installmentMonthlyFa, installmentNoteFa, installmentOwedFa, installmentPaidBy, installmentPaidOfFa,
+  installmentSplitFa, installmentSummary,
+  installmentUnitChips, installmentUnitSearch, installmentUnitTodayFa, installmentUnitWordFa, installmentUnits,
+  installmentUpcomingIndex, installmentsUnpriced, installmentsUnpricedFa, isBill, rateBpOf, rialAt, rialToField, tomanFieldToRial,
 } from './installments';
 import type { InstallmentProgress, InstallmentSummary } from './installments';
 import { jalaliMonthsAfter, jalaliOf, tehranDay } from './jalali';
@@ -210,7 +216,8 @@ function BudgetScreen() {
         <p class="plan-empty">قسط گوشی و وام، اجاره، قبض اینترنت یا هر چیزی که ماه‌به‌ماه می‌دی. پرداختش که توی دفتر اومد، همین‌جا تیکش رو می‌زنی و می‌بینی چقدر مونده.</p>
       )}
       <InstallmentSummaryLines summary={installmentSummary(installments, tehranToday())}
-        billsLeft={billsLeftThisMonth(installments, tehranToday())} />
+        billsLeft={billsLeftThisMonth(installments, tehranToday())}
+        unpriced={installments.length > 1 ? installmentsUnpriced(installments) : []} />
       {installments.map((progress, i) => (
         <InstallmentCard key={progress.plan.id} progress={progress} radius={bandShape(i, installments.length + 1)}
           onOpen={() => openSheet('installmentPayments', { id: progress.plan.id })} />
@@ -388,22 +395,23 @@ function GoalCard({ progress, radius, onOpen }: { progress: GoalProgress; radius
  * comes back. A bill has no whole, so no figure and no bar — its name, its month and its one line.
  */
 function InstallmentCard({ progress, radius, onOpen }: { progress: InstallmentProgress; radius: string; onOpen: () => void }) {
-  const tone = progress.done ? 'var(--tertiary)' : progress.overdueRial > 0 ? 'var(--error)' : 'var(--primary)';
+  const tone = progress.done ? 'var(--tertiary)' : progress.behind ? 'var(--error)' : 'var(--primary)';
   const note = installmentNoteFa(progress);
   const left = installmentLeftFa(progress);
+  const figure = installmentPaidOfFa(progress);
   return (
     <BandCard radius={radius} onOpen={onOpen} tone={tone}>
       <span class="plan-head">
         <span class="grow">
           <span class="plan-name">{progress.plan.nameFa}</span>
-          <span class="plan-sub">ماهی {faCompact(tomanOf(progress.plan.targetRial))} {moneyUnit()}</span>
+          <span class="plan-sub">{installmentMonthlyFa(progress)}</span>
         </span>
         <EditHint label="پرداخت‌ها" />
       </span>
-      {progress.totalRial != null && (
+      {figure != null && (
         <>
           <span class="plan-figure-row mt-s">
-            <FitFigure text={bidi(`${faCompact(tomanOf(progress.paidRial))} از ${faCompact(tomanOf(progress.totalRial))}`)} />
+            <FitFigure text={bidi(figure)} />
           </span>
           <span class="mt-s"><Bar share={progress.share} /></span>
         </>
@@ -457,14 +465,18 @@ function ChequeCard({ cheque, warning, today, radius, onOpen }: {
  * Every plan at once, above their cards: what leaves each month, what is left and until when, and how
  * this month's payments stand. Words on the page, not a card — a card here would read as one more plan.
  */
-function InstallmentSummaryLines({ summary, billsLeft }: { summary: InstallmentSummary | null; billsLeft: number | null }) {
-  if (!summary && billsLeft == null) return null;
+function InstallmentSummaryLines({ summary, billsLeft, unpriced }: {
+  summary: InstallmentSummary | null; billsLeft: number | null; unpriced: string[];
+}) {
+  if (!summary && billsLeft == null && unpriced.length === 0) return null;
   return (
     <div class="inst-summary">
       {summary && (
         <>
-          <FitFigure text={bidi(`ماهی ${faCompact(tomanOf(summary.monthlyRial))} ${moneyUnit()} قسط`)} />
-          <p class="plan-lede">{faCompact(tomanOf(summary.leftRial))} {moneyUnit()} مونده، تا {faDate(summary.lastDue)}</p>
+          {summary.monthlyRial != null && <FitFigure text={bidi(`ماهی ${faCompact(tomanOf(summary.monthlyRial))} ${moneyUnit()} قسط`)} />}
+          {summary.leftRial != null && (
+            <p class="plan-lede">{faCompact(tomanOf(summary.leftRial))} {moneyUnit()} مونده، تا {faDate(summary.lastDue)}</p>
+          )}
           {summary.dueThisMonth > 0 && (
             <p class="plan-lede">این ماه {faNumber(summary.paidThisMonth)} از {faNumber(summary.dueThisMonth)} قسط پرداخت شده.</p>
           )}
@@ -472,6 +484,8 @@ function InstallmentSummaryLines({ summary, billsLeft }: { summary: InstallmentS
       )}
       {/* Under the installments' sentence, in its small voice: one more thing this month asks. */}
       {billsLeft != null && <p class="plan-lede">{billsLeftFa(billsLeft)}</p>}
+      {/* Said once, under the sums it is missing from. */}
+      {unpriced.length > 0 && <p class="plan-lede ink">{installmentsUnpricedFa(unpriced)}</p>}
     </div>
   );
 }
@@ -786,10 +800,17 @@ function ChequeSheet({ id }: { id?: string }) {
  * The dates they imply are written out before she saves. [fromPayment] is a payment she has just
  * filed: its amount, its day, and the day of the month is not asked — it is the day money left.
  */
-function InstallmentSheet({ fromPayment, onSave, onDismiss }: {
+function InstallmentSheet({ fromPayment, onSave, onDismiss, units = [], rates = {} }: {
   fromPayment: LedgerEntry | null;
-  onSave: (name: string, paymentRial: number, count: number, dayOfMonth: number) => void;
+  /**
+   * Name, one payment in Rial today, the count or NO_END, the day, the unit (blank for Toman), the amount
+   * in it, and the yearly rate in basis points (null for none, always for a bill).
+   */
+  onSave: (name: string, paymentRial: number, count: number, dayOfMonth: number, unitId: string, unitAmount: number, rateBp: number | null) => void;
   onDismiss: () => void;
+  /** What the amount can be stated in besides Toman (installmentUnits). Empty asks in Toman only. */
+  units?: AssetType[];
+  rates?: Readonly<Record<string, number>>;
 }) {
   const [today] = useState(() => tehranDay(Date.now()));
   const firstDue = fromPayment?.txn.day ?? null;
@@ -797,11 +818,22 @@ function InstallmentSheet({ fromPayment, onSave, onDismiss }: {
   const [name, setName] = useState('');
   const [amount, setAmount] = useState(paid != null ? rialToField(paid) : '');
   const [countText, setCountText] = useState('');
+  const [rateText, setRateText] = useState('');
   const [bill, setBill] = useState(false);
   // Today's day: the likeliest moment to add a plan is the day a payment has just gone.
   const [dayText, setDayText] = useState(String(jalaliOf(firstDue ?? today).day));
-  const paymentRial = tomanFieldToRial(amount);
+  // Blank for Toman, the default; otherwise a catalog id.
+  const [unit, setUnit] = useState('');
+  const unitType = units.find((t) => t.id === unit) ?? null;
+  const typed = parseAmount(amount);
+  const unitAmount = unitType && typed != null && typed > 0 && Number.isFinite(typed) ? typed : null;
+  // In a unit, what one payment is in Toman today — the same arithmetic the plan is read with.
+  const paymentRial = unitType ? (unitAmount == null ? null : rialAt(unitAmount, rates[unitType.id])) : tomanFieldToRial(amount);
+  const unitWord = unitType ? installmentUnitWordFa(unitType) : moneyUnit();
   const count = wholeIn(countText, 1, MAX_INSTALLMENTS);
+  // Blank is no rate; anything else has to be one.
+  const rateBp = rateBpOf(rateText);
+  const rateBad = !bill && rateText.trim() !== '' && rateBp == null;
   const dayOfMonth = wholeIn(dayText, 1, 31);
   // Raised by a save tap that could not save, as in BudgetSheet.
   const [tried, setTried] = useState(false);
@@ -812,8 +844,8 @@ function InstallmentSheet({ fromPayment, onSave, onDismiss }: {
     (document.activeElement as HTMLElement | null)?.blur();
     setTried(true);
     const n = bill ? NO_END : count;
-    if (name.trim() === '' || paymentRial == null || n == null || dayOfMonth == null) return;
-    onSave(name.trim(), paymentRial, n, dayOfMonth);
+    if (name.trim() === '' || paymentRial == null || n == null || dayOfMonth == null || rateBad) return;
+    onSave(name.trim(), paymentRial, n, dayOfMonth, unitType?.id ?? '', unitAmount ?? 0, !bill && rateText.trim() !== '' ? rateBp : null);
   };
 
   return (
@@ -828,18 +860,24 @@ function InstallmentSheet({ fromPayment, onSave, onDismiss }: {
         onInput={(v) => setName(v.slice(0, 40))} maxLength={40}
         error={tried && name.trim() === '' ? 'اسمش رو بنویس.' : null} />
       {bill && <SuggestionStrip offered={billNameSuggestions(name)} onPick={setName} />}
-      <SheetLabel>{bill ? 'هر ماه چقدره' : 'هر قسط چقدره'}، به {moneyUnit()}</SheetLabel>
-      <AmountField label={bill ? 'مبلغ هر ماه' : 'مبلغ هر قسط'} ariaLabel={`${bill ? 'مبلغ هر ماه' : 'مبلغ هر قسط'} به ${moneyUnit()}`}
-        raw={amount} onRaw={setAmount} decimals={1}
-        error={amount.trim() === '' ? (tried ? 'مبلغش رو بنویس.' : null) : paymentRial == null ? UNREADABLE : null} />
+      <SheetLabel>{bill ? 'هر ماه چقدره' : 'هر قسط چقدره'}، به {unitWord}</SheetLabel>
+      {units.length > 0 && <InstallmentUnitChoice units={units} selected={unit} onSelect={setUnit} />}
+      <div class={units.length > 0 ? 'mt-s' : undefined}>
+        <AmountField key={unit} label={bill ? 'مبلغ هر ماه' : 'مبلغ هر قسط'} ariaLabel={`${bill ? 'مبلغ هر ماه' : 'مبلغ هر قسط'} به ${unitWord}`}
+          raw={amount} onRaw={setAmount} decimals={unitType ? unitType.dec : 1} words={!unitType}
+          error={amount.trim() === '' ? (tried ? 'مبلغش رو بنویس.' : null) : paymentRial == null ? UNREADABLE : null} />
+      </div>
+      {unitType && paymentRial != null && <SheetNote>{installmentUnitTodayFa(paymentRial)}</SheetNote>}
       {!bill && (
         <>
           <SheetLabel>{firstDue != null ? 'چند قسط، با همین یکی؟' : 'چند قسط مونده؟'}</SheetLabel>
           {/* The range names the fix for a blank count as well as a wrong one. */}
-          <TextField value={faDigits(countText)} onInput={(v) => setCountText(v.slice(0, 4))} inputMode="numeric"
+          <TextField ariaLabel={firstDue != null ? 'چند قسط، با همین یکی؟' : 'چند قسط مونده؟'}
+            value={faDigits(countText)} onInput={(v) => setCountText(v.slice(0, 4))} inputMode="numeric"
             error={countBad ? `یه عدد بین ۱ و ${faNumber(MAX_INSTALLMENTS)} بنویس.` : null}
             support={firstDue != null ? 'همین پرداخت می‌شه قسط اول؛ قسط‌های قبلش رو نشمار.'
               : 'اگه چندتاش رو قبلاً دادی، فقط باقی‌مونده‌ها رو بشمار.'} />
+          <InstallmentRateField text={rateText} onText={setRateText} bad={rateBad} paymentRial={paymentRial} count={count} rateBp={rateBp} />
         </>
       )}
       {firstDue == null && (
@@ -873,11 +911,75 @@ function InstallmentRoute({ fromRef }: { fromRef?: string }) {
   const entry = fromRef != null ? view.allEntries.find((e) => e.txn.ref === fromRef) ?? null : null;
   useGone(fromRef != null && entry == null, close);
   if (fromRef != null && entry == null) return null;
+  // From a payment the amount is that payment's, in Toman: no unit to choose (BudgetUi.kt InstallmentLinkSheet).
+  const rates = currentEffective();
+  const units = entry ? [] : installmentUnits(catalog(pref('rates')?.coins ?? []), rates);
   return (
-    <InstallmentSheet fromPayment={entry} onDismiss={() => close()} onSave={(name, payment, count, day) => close(() => {
-      if (entry) addInstallmentFrom(entry, name, payment, count);
-      else addInstallment(name, payment, count, day);
-    })} />
+    <InstallmentSheet fromPayment={entry} units={units} rates={rates} onDismiss={() => close()}
+      onSave={(name, payment, count, day, unit, unitAmount, rate) => close(() => {
+        if (entry) addInstallmentFrom(entry, name, payment, count, rate);
+        else addInstallment(name, payment, count, day, unit, unitAmount, rate);
+      })} />
+  );
+}
+
+/**
+ * The optional yearly rate (BudgetUi.kt InstallmentRateField): what leaving it empty means while it is
+ * empty, and once it and the answers above it are in, the loan they imply — a mistyped rate shows here
+ * before it is saved.
+ */
+function InstallmentRateField({ text, onText, bad, paymentRial, count, rateBp }: {
+  text: string; onText: (text: string) => void; bad: boolean; paymentRial: number | null; count: number | null; rateBp: number | null;
+}) {
+  return (
+    <>
+      <SheetLabel>سود سالانه، چند درصد؟</SheetLabel>
+      <TextField label="مثلاً ۲۳ یا ۲۳٫۵" ariaLabel="سود سالانه به درصد" value={faDigits(text).replace('.', '٫')}
+        onInput={(v) => onText(v.slice(0, 6))} inputMode="decimal"
+        error={bad ? 'یه درصد بین ۰ و ۱۰۰ بنویس، تا دو رقم اعشار.' : null}
+        support={text.trim() === '' ? 'اختیاریه. خالی بمونه، سود و اصل قسط‌ها جدا حساب نمی‌شه؛ برای قرض‌الحسنه ۰ بنویس.'
+          : paymentRial != null && count != null && rateBp != null ? installmentImpliedFa(paymentRial, count, rateBp) : undefined} />
+    </>
+  );
+}
+
+/**
+ * What a plan's amount is in (BudgetUi.kt InstallmentUnitChoice): Toman first, the units bills are
+ * paid in as chips, and «واحد دیگه» for the rest of what the catalog prices — a search, since the
+ * coins alone run to hundreds. A unit picked from the search joins the chips, chosen.
+ */
+function InstallmentUnitChoice({ units, selected, onSelect }: { units: AssetType[]; selected: string; onSelect: (id: string) => void }) {
+  const [searching, setSearching] = useState(false);
+  const [query, setQuery] = useState('');
+  const chip = (t: AssetType, after?: () => void) => (
+    <button type="button" key={t.id} class="chip" role="radio" aria-checked={t.id === selected}
+      onClick={() => { onSelect(t.id); after?.(); }}>{t.fa}</button>
+  );
+  const found = searching ? installmentUnitSearch(units, query) : [];
+  return (
+    <>
+      <div class="chips">
+        <span role="radiogroup" aria-label="واحد" style={{ display: 'contents' }}>
+          <button type="button" class="chip" role="radio" aria-checked={selected === ''} onClick={() => onSelect('')}>{moneyUnit()}</button>
+          {installmentUnitChips(units, selected).map((t) => chip(t))}
+        </span>
+        <button type="button" class="chip" aria-pressed={searching} onClick={() => setSearching(!searching)}>واحد دیگه</button>
+      </div>
+      {searching && (
+        <>
+          <div class="mt-m">
+            <TextField ariaLabel="جستجوی واحد" placeholder="جستجو..." value={query} onInput={setQuery} />
+          </div>
+          {found.length > 0 ? (
+            <div class="chips mt-s" role="radiogroup" aria-label="واحدهای پیدا شده">
+              {found.map((t) => chip(t, () => { setSearching(false); setQuery(''); }))}
+            </div>
+          ) : query.trim() !== '' && (
+            <SheetNote>برای «{bidi(query.trim())}» چیزی پیدا نشد. اسم انگلیسی یا نمادش رو هم امتحان کن.</SheetNote>
+          )}
+        </>
+      )}
+    </>
   );
 }
 
@@ -899,9 +1001,10 @@ function InstallmentPaymentsSheet({ id }: { id: string }) {
     <Sheet onClose={() => close()} label={plan.nameFa}>
       <SheetTitle>{plan.nameFa}</SheetTitle>
       <p class="plan-lede">
-        ماهی {faCompact(tomanOf(plan.targetRial))} {moneyUnit()}، از {faDate(plan.startsOn)} {plan.endsOn != null ? `تا ${faDate(plan.endsOn)}` : 'به بعد'}
+        {installmentMonthlyFa(progress)}، از {faDate(plan.startsOn)} {plan.endsOn != null ? `تا ${faDate(plan.endsOn)}` : 'به بعد'}
       </p>
       <InstallmentSchedule progress={progress} />
+      <InstallmentLoanLines progress={progress} />
       {(progress.payments.length > 0 || progress.olderRial > 0) && (
         <>
           <SheetLabel>پرداخت‌هایی که وصل کردی</SheetLabel>
@@ -954,16 +1057,20 @@ function InstallmentSchedule({ progress }: { progress: InstallmentProgress }) {
       {open.map((i) => {
         const due = installmentDueOn(progress.plan, i);
         const state = due < today ? 'late' : due === today ? 'today' : null;
+        const split = installmentSplitFa(progress, i);
         return (
-          <div key={i} class="due-row">
-            {count == null ? <span class="grow plan-title">{faDate(due)}</span> : (
-              <>
-                <span class="grow plan-title">قسط {faOrdinal(i + 1)}</span>
-                <span class="plan-lede">{faDate(due)}</span>
-              </>
-            )}
-            {state && <span class={`due-state ${state}`}>{state === 'late' ? 'گذشته' : 'امروز'}</span>}
-          </div>
+          <Fragment key={i}>
+            <div class="due-row">
+              {count == null ? <span class="grow plan-title">{faDate(due)}</span> : (
+                <>
+                  <span class="grow plan-title">قسط {faOrdinal(i + 1)}</span>
+                  <span class="plan-lede">{faDate(due)}</span>
+                </>
+              )}
+              {state && <span class={`due-state ${state}`}>{state === 'late' ? 'گذشته' : 'امروز'}</span>}
+            </div>
+            {split && <p class="due-split">{split}</p>}
+          </Fragment>
         );
       })}
       {rest > 0 && (
@@ -973,6 +1080,27 @@ function InstallmentSchedule({ progress }: { progress: InstallmentProgress }) {
         </p>
       )}
     </>
+  );
+}
+
+/**
+ * Under the schedule of a plan with a rate (BudgetUi.kt InstallmentLoanLines): the principal still
+ * owed, said as the rough figure it is, and the interest over the whole loan. Nothing with no rate.
+ */
+function InstallmentLoanLines({ progress }: { progress: InstallmentProgress }) {
+  const owed = installmentOwedFa(progress);
+  const interest = installmentInterestFa(progress);
+  if (interest == null) return null;
+  return (
+    <div class="loan-lines">
+      {owed != null && (
+        <>
+          <p class="plan-title">{owed}</p>
+          <p class="plan-sheet-note">{INSTALLMENT_OWED_NOTE}</p>
+        </>
+      )}
+      <p class="plan-lede">{interest}</p>
+    </div>
   );
 }
 
@@ -1023,15 +1151,17 @@ function InstallmentLinkSheet({ txnRef }: { txnRef: string }) {
   if (creating) {
     return (
       <InstallmentSheet fromPayment={entry} onDismiss={() => setCreating(false)}
-        onSave={(name, payment, count) => close(() => addInstallmentFrom(entry, name, payment, count))} />
+        onSave={(name, payment, count, _day, _unit, _units, rate) => close(() => addInstallmentFrom(entry, name, payment, count, rate))} />
     );
   }
 
   const amount = entry.txn.amountRial;
+  const near = (p: InstallmentProgress): number => (p.paymentRial == null ? Number.MAX_SAFE_INTEGER : Math.abs(p.paymentRial - (amount ?? 0)));
   const current = installmentPaidBy(txnRef, plans.installments);
   const offered = plans.installments
     .filter((p) => !p.done || p.plan.id === current?.plan.id)
-    .sort((a, b) => Number(a.plan.targetRial !== amount) - Number(b.plan.targetRial !== amount));
+    // Nearest to this payment at today's rate first; a plan with no rate has nothing to be near.
+    .sort((a, b) => near(a) - near(b));
   const link = (planId: string | null) => close(() => setInstallmentPayment(entry, planId));
 
   return (
@@ -1059,7 +1189,7 @@ function InstallmentLinkSheet({ txnRef }: { txnRef: string }) {
                   <span class="radio" aria-hidden="true" />
                   <span class="grow">
                     <span class="plan-name">{plan.plan.nameFa}</span>
-                    <span class="plan-sub">{installmentLineFa(plan) + (plan.plan.targetRial === amount ? ' • همین مبلغ' : '')}</span>
+                    <span class="plan-sub">{installmentLineFa(plan) + (plan.paymentRial === amount ? ' • همین مبلغ' : '')}</span>
                   </span>
                 </button>
               );

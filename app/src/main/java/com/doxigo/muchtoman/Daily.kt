@@ -224,6 +224,9 @@ class LedgerWatchWorker(context: Context, params: WorkerParameters) :
                         excluded = store.reportExcluded,
                         startsOn = store.ledgerStartsOn,
                         disabledBanks = store.disabledBanks,
+                        // The rates the app last cached, so a plan in dollars is reminded of at
+                        // the figure its card shows — see [installmentPaymentRial].
+                        rates = effectiveRates(store.cachedRates, store.overrides, store.cachedStocks),
                     )
                     announceBudgets(app, store, view.budgets)
                     announceInstallments(app, store, view.installments, view.cheques)

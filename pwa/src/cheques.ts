@@ -13,7 +13,7 @@
 import type { BankAccountView } from './derived';
 import { faCompact, faDate, faNumber, shownOf, tomanOf, moneyUnit } from './format';
 import { GoalKind, GoalPeriod } from './goals';
-import { installmentWhenFa, remindAwake } from './installments';
+import { installmentUnitsFa, installmentWhenFa, remindAwake } from './installments';
 import type { InstallmentProgress } from './installments';
 import { jalaliDay, jalaliMonthLength, jalaliOf, tehranDay } from './jalali';
 import type { Goal } from './model';
@@ -80,11 +80,14 @@ export function chequeWarningFa(cheque: Goal, open: readonly Goal[], accounts: r
 export interface DueItem {
   title: string;
   day: number;
-  rial: number;
+  /** Null for a plan in another unit with no rate today: [units] is then the whole figure. */
+  rial: number | null;
   /** The bank a cheque draws on, for its logo; null for a plan's payment. */
   bank: string | null;
   /** The sentence that needs her — a cheque its account cannot cover, a payment behind — or null. */
   warning: string | null;
+  /** A plan in another unit says its own amount too: «۲۰ دلار آمریکا». Absent for Toman. */
+  units?: string;
 }
 
 /**
@@ -101,8 +104,11 @@ export function dueSoon(cheques: readonly Goal[], installments: readonly Install
   }));
   const payments = installments.flatMap((p): DueItem[] => {
     if (p.done || p.nextDue == null || p.nextDue > today + days) return [];
-    const behind = p.overdueRial > 0;
-    return [{ title: p.plan.nameFa, day: p.nextDue, rial: behind ? p.overdueRial : p.plan.targetRial, bank: null, warning: behind ? 'عقب افتاده' : null }];
+    const { behind } = p;
+    return [{
+      title: p.plan.nameFa, day: p.nextDue, rial: behind ? p.overdueRial : p.paymentRial, bank: null, warning: behind ? 'عقب افتاده' : null,
+      ...(p.plan.unitId ? { units: installmentUnitsFa(p.plan, behind ? p.overdueCount : 1) } : {}),
+    }];
   });
   // Stable, as Kotlin's sortedBy is: cheques before payments on the same day.
   return [...owed, ...payments].sort((a, b) => a.day - b.day);

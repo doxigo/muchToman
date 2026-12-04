@@ -689,7 +689,7 @@ fun notifyInstallment(context: Context, progress: InstallmentProgress, due: Long
     if (!canNotify(context)) return
     ensureInstallmentChannel(context)
     val title = installmentReminderTitle(progress.plan, due, tehranDay(now))
-    val body = withQuip(quip, installmentReminderBody(progress.plan, due))
+    val body = withQuip(quip, installmentReminderBody(progress, due))
     val note = NotificationCompat.Builder(context, INSTALLMENT_CHANNEL)
         .setSmallIcon(R.drawable.ic_toman)
         .setColor(0xFF0A423B.toInt())

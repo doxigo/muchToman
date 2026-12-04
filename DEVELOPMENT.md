@@ -541,6 +541,24 @@ Progress is summed from those decisions rather than from live rows, because sour
 at the thirteen-month horizon and a two-year loan must not start reading as overdue for payments
 the app watched her make. A cash payment goes into دفتر by hand first, then gets linked.
 
+A plan can be stated in another unit — ChatGPT at twenty dollars, rent in dollars, a payment in
+gold (durable schema 12: `unit_id`, `unit_amount` on `goal`; blank and 0 is Toman, which every
+older row is). Its Toman is `installmentPaymentRial` at today's `effectiveRates` on every read, the
+one door every figure of a plan goes through: the derive takes the rates, and the app reads the
+ledger again when a rate lands. `target_rial` keeps only what a payment cost the day it was saved.
+No rate is said in words and left out of every sum. Progress counts payments, one per link, so a
+rate that rose never reads a month she paid as short.
+
+An installment (never a bill) can carry a yearly interest rate (durable schema 13: `rate_bp` on
+`goal`, basis points, nullable — null is «not given», which every older row is; 0 is a
+قرض‌الحسنه). The payment stays the input, since it is what the bank's message prints and what a
+link matches; the principal is derived from payment, rate and count by the annuity formula at a
+twelfth of the yearly rate a month. The schedule splits each payment into principal and interest
+and the sheet says the principal still owed — labelled as roughly what settling early costs — and
+the interest over the loan. The arithmetic is in payments of the plan's own size, so a plan in
+dollars is worked in dollars and priced through `installmentPaymentRial` last. No rate: the sheet
+is exactly what it was.
+
 Private only: plans are never `shared`, so the goal sync never publishes them, and the sync
 reads no `installment` decisions. A household plan would need its links to travel, which is a
 new record kind and therefore `sync/` first.
@@ -737,7 +755,7 @@ for the rates Worker.
 ## September 2026 review fixes
 
 Durable schema 11 adds the family transaction transfer flag. Keep the historical schema files
-unchanged; Robolectric persistence tests open versions 1 through 10 through the real Room
+unchanged; Robolectric persistence tests open versions 1 through 12 through the real Room
 migrations. Restore validates and migrates a staged database before touching the live database,
 and keeps rollback copies of the database, sidecars and exported preferences until commit.
 

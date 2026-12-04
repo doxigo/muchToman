@@ -117,6 +117,26 @@ data class Goal(
      * people change a handful of times a year.
      */
     @ColumnInfo(name = "edited_by_member_id") val editedByMemberId: String = "",
+    /**
+     * What a plan's payment is stated in — a catalog asset id («usd», «usdt», «gold18»…) — or blank
+     * for Toman, which is every row written before the column and every kind but an installment.
+     *
+     * On a plan in a unit, [targetRial] is only what one payment cost the day she saved it. Its
+     * Toman today is [installmentPaymentRial], and every reader goes through that.
+     *
+     * The default is the migration's, so a fresh install and an upgraded one hold the same table,
+     * and a row written without the column reads as Toman.
+     */
+    @ColumnInfo(name = "unit_id", defaultValue = "''") val unitId: String = "",
+    /** One payment in [unitId]'s unit — the «۲۰» of «۲۰ دلار». Zero on a Toman plan. */
+    @ColumnInfo(name = "unit_amount", defaultValue = "0") val unitAmount: Double = 0.0,
+    /**
+     * An installment's yearly interest in basis points — ۲۳٫۵٪ is 2350, and 0 a قرض‌الحسنه — or null
+     * when she gave none, which is every row written before the column, every bill and every other
+     * kind. The payment stays the figure the plan is: this only splits it, in the schedule
+     * (`Installments.kt`'s [installmentLoan]).
+     */
+    @ColumnInfo(name = "rate_bp") val rateBp: Int? = null,
 ) {
     /**
      * True when this is a cap on everything rather than on one category — «سقف کل خرج».

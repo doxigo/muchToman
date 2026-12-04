@@ -403,7 +403,7 @@ class InstallmentsTest {
         val news = installmentNews(listOf(paidUp), 1, emptyMap(), tehranDayStart(far - 1) + 10 * 3_600_000L)
         assertEquals(listOf(paidUp to far), news.due)
         assertEquals("اجاره: سررسیدش فرداست", installmentReminderTitle(rent, far, far - 1))
-        assertEquals("۸ میلیون تومان • ${faDate(far)}", installmentReminderBody(rent, far))
+        assertEquals("۸ میلیون تومان • ${faDate(far)}", installmentReminderBody(paidUp, far))
         assertEquals("یادآوری خرج ثابت", installmentPublicTitle(rent))
         assertEquals("یادآوری قسط", installmentPublicTitle(plan()))
 
@@ -473,6 +473,252 @@ class InstallmentsTest {
         assertNull(tomanFieldToRial("abc"))
         assertNull(tomanFieldToRial(MAX_PLAUSIBLE_RIAL.toString()))
     }
+
+    // ─────────────────────────── a plan in another unit ───────────────────────────
+
+    private val dollars = mapOf("usd" to 92_000.0)
+
+    /** ChatGPT at twenty dollars, saved when a dollar was 90,000 Toman. [count] null is a bill. */
+    private fun inDollars(id: String = "gpt", amount: Double = 20.0, count: Int? = 3) = Goal(
+        id = id, nameFa = "چت‌جی‌پی‌تی", targetRial = 18_000_000, kind = GoalKind.INSTALLMENT,
+        period = GoalPeriod.MONTH, startsOn = first, endsOn = count?.let { jalaliMonthsAfter(first, it - 1) },
+        createdAt = 0, updatedAt = 0, unitId = "usd", unitAmount = amount,
+    )
+
+    @Test
+    fun `a plan in dollars is priced at today's rate, truncated, and has no price without one`() {
+        assertEquals(10_000_000L, installmentPaymentRial(plan(), emptyMap()))
+        // Today's rate, not the 18 million it cost the day she saved it.
+        assertEquals(18_400_000L, installmentPaymentRial(inDollars(), dollars))
+        // Binary noise does not take a Rial off: 2.3 × 100,000 Toman is 2,300,000 Rial.
+        assertEquals(2_300_000L, installmentPaymentRial(inDollars(amount = 2.3), mapOf("usd" to 100_000.0)))
+        // Truncated, never rounded up: a third of a dollar at 100 Toman is 33.3 Toman.
+        assertEquals(333L, installmentPaymentRial(inDollars(amount = 1.0 / 3), mapOf("usd" to 100.0)))
+        assertNull(installmentPaymentRial(inDollars(), emptyMap()))
+        assertNull(installmentPaymentRial(inDollars(), mapOf("usd" to 0.0)))
+        assertNull(installmentPaymentRial(inDollars(), mapOf("usd" to Double.NaN)))
+
+        val priced = installmentProgress(inDollars(), emptyMap(), emptyList(), first, rates = dollars)
+        assertEquals(18_400_000L, priced.paymentRial)
+        assertEquals("ماهی ۲۰ دلار آمریکا، حدود ۱٫۸ میلیون تومان", installmentMonthlyFa(priced))
+        assertEquals("۲۰ دلار آمریکا، حدود ۱٫۸ میلیون تومان • ${faDate(first)}", installmentReminderBody(priced, first))
+        val dark = installmentProgress(inDollars(), emptyMap(), emptyList(), first)
+        assertNull(dark.paymentRial)
+        assertEquals("ماهی ۲۰ دلار آمریکا (نرخش رو نداریم)", installmentMonthlyFa(dark))
+        assertEquals("ماهی ۱ میلیون تومان", installmentMonthlyFa(installmentProgress(plan(), emptyMap(), emptyList(), first)))
+    }
+
+    @Test
+    fun `a plan in dollars counts payments, so a rate that rose does not make a paid month short`() {
+        val gpt = inDollars()
+        val second = jalaliMonthsAfter(first, 1)
+        // Paid in the first month at the old rate; the dollar has gone up since.
+        val paid = installmentProgress(gpt, links(gpt, "a" to 18_000_000L), emptyList(), second, rates = dollars)
+        assertEquals(1, paid.paidCount)
+        assertFalse(paid.behind)
+        assertEquals(second, paid.nextDue)
+        assertEquals(18_000_000L, paid.paidRial)
+        assertNull(paid.totalRial)
+        assertEquals(1f / 3, paid.share, 1e-6f)
+        assertEquals("۲۰ از ۶۰ دلار آمریکا", installmentPaidOfFa(paid))
+        assertEquals(2 * 18_400_000L, installmentLeftRial(paid))
+        // A day after the second due date: behind by one payment, priced today and said in dollars first.
+        val late = installmentProgress(gpt, links(gpt, "a" to 18_000_000L), emptyList(), second + 1, rates = dollars)
+        assertTrue(late.behind)
+        assertEquals(18_400_000L, late.overdueRial)
+        assertEquals(
+            "۲۰ دلار آمریکا، حدود ۱٫۸ میلیون تومان از قسط‌هایی که سررسیدشون گذشته، هنوز پرداخت نشده." to true,
+            installmentNoteFa(late, second + 1),
+        )
+        // With no rate it is still behind — by two payments, with no Toman to put on them.
+        val dark = installmentProgress(gpt, emptyMap(), emptyList(), second + 1)
+        assertTrue(dark.behind)
+        assertEquals(2, dark.overdueCount)
+        assertNull(dark.overdueRial)
+        assertEquals(
+            "۴۰ دلار آمریکا (نرخش رو نداریم) از قسط‌هایی که سررسیدشون گذشته، هنوز پرداخت نشده." to true,
+            installmentNoteFa(dark, second + 1),
+        )
+        assertEquals(dark to 0, pressingInstallment(listOf(dark), second + 1, 1))
+        // Three links pay it off, whatever each one cost.
+        val done = installmentProgress(gpt, links(gpt, "a" to 1L, "b" to 1L, "c" to 1L), emptyList(), second)
+        assertTrue(done.done)
+        assertNull(done.nextDue)
+    }
+
+    @Test
+    fun `a plan with no rate is named and left out of every sum, never counted as zero`() {
+        val phone = installmentProgress(plan(), emptyMap(), emptyList(), first)
+        val gpt = installmentProgress(inDollars(), emptyMap(), emptyList(), first)
+        val summary = installmentSummary(listOf(phone, gpt), first)!!
+        assertEquals(10_000_000L, summary.monthlyRial)
+        assertEquals(30_000_000L, summary.leftRial)
+        assertEquals(listOf("چت‌جی‌پی‌تی"), installmentsUnpriced(listOf(phone, gpt)))
+        assertEquals("نرخ «چت‌جی‌پی‌تی» رو نداریم، برای همین توی جمع‌ها نیست.", installmentsUnpricedFa(listOf("چت‌جی‌پی‌تی")))
+        // Priced, it is in: one payment at today's rate, and what is left of it at today's rate too.
+        val priced = installmentProgress(inDollars(), emptyMap(), emptyList(), first, rates = dollars)
+        val both = installmentSummary(listOf(phone, priced), first)!!
+        assertEquals(10_000_000L + 18_400_000L, both.monthlyRial)
+        assertEquals(30_000_000L + 3 * 18_400_000L, both.leftRial)
+        assertTrue(installmentsUnpriced(listOf(phone, priced)).isEmpty())
+        // Nothing priced at all: no figure, rather than «ماهی ۰ تومان».
+        val vpn = installmentProgress(inDollars(id = "vpn"), emptyMap(), emptyList(), first)
+        assertNull(installmentSummary(listOf(gpt, vpn), first)!!.monthlyRial)
+        assertNull(installmentSummary(listOf(gpt, vpn), first)!!.leftRial)
+        // Bills the same: rent in Toman counts; a dollar bill counts at today's rate, and not at all with none.
+        val rent = installmentProgress(bill(), emptyMap(), emptyList(), first)
+        val vps = installmentProgress(inDollars(id = "vps", count = null), emptyMap(), emptyList(), first)
+        assertEquals(80_000_000L, billsLeftThisMonth(listOf(rent, vps), first))
+        val vpsPriced = installmentProgress(inDollars(id = "vps", count = null), emptyMap(), emptyList(), first, rates = dollars)
+        assertEquals(80_000_000L + 18_400_000L, billsLeftThisMonth(listOf(rent, vpsPriced), first))
+        // Home's آینده: no Toman to show, its own amount instead.
+        val due = dueSoon(emptyList(), listOf(gpt), emptyList(), first, 1).single()
+        assertNull(due.rial)
+        assertEquals("۲۰ دلار آمریکا", due.units)
+        val pricedDue = dueSoon(emptyList(), listOf(priced), emptyList(), first, 1).single()
+        assertEquals(18_400_000L, pricedDue.rial)
+        assertEquals("۲۰ دلار آمریکا", pricedDue.units)
+        assertNull(dueSoon(emptyList(), listOf(phone), emptyList(), first, 1).single().units)
+    }
+
+    @Test
+    fun `payments nearest a dollar plan's price today are offered first, then the newest`() {
+        val gpt = inDollars()
+        val near = entry(first - 20, 18_450_000) // 50,000 Rial off today's 18,400,000
+        val farther = entry(first - 10, 18_200_000) // 200,000 off
+        val newest = entry(first, 5_000_000)
+        val rows = listOf(near, farther, newest)
+        assertEquals(rows, installmentProgress(gpt, emptyMap(), rows, first, rates = dollars).candidates)
+        // With no price there is nothing to be near: newest first.
+        assertEquals(listOf(newest, farther, near), installmentProgress(gpt, emptyMap(), rows, first).candidates)
+        // A Toman plan's exact amount still leads.
+        val exact = entry(first - 25, 10_000_000)
+        assertEquals(exact, installmentProgress(plan(), emptyMap(), rows + exact, first).candidates.first())
+    }
+
+    @Test
+    fun `a new plan keeps its unit, and a unit with no amount is not a plan`() {
+        val now = tehranDayStart(first) + 10 * 3_600_000L
+        val gpt = newInstallment("gpt", "چت‌جی‌پی‌تی", 18_400_000, 12, 31, now, unitId = "usd", unitAmount = 20.0)!!
+        assertEquals("usd", gpt.unitId)
+        assertEquals(20.0, gpt.unitAmount, 0.0)
+        assertTrue(gpt.inUnit)
+        assertNull(newInstallment("x", "x", 18_400_000, 12, 31, now, unitId = "usd", unitAmount = 0.0))
+        val phone = newInstallment("phone", "گوشی", 10_000_000, 12, 31, now)!!
+        assertFalse(phone.inUnit)
+        assertEquals(0.0, phone.unitAmount, 0.0)
+    }
+
+    @Test
+    fun `the units offered are what has a price, less what is valued in Toman and shares`() {
+        val rates = mapOf("usd" to 92_000.0, "gold18" to 7_000_000.0, "car" to 1.0, "toman" to 1.0, "fund_mofid_atieh" to 30_000.0)
+        val units = installmentUnits(catalog(emptyList()), rates)
+        assertEquals(listOf("usd", "gold18"), units.map { it.id })
+        assertEquals(listOf("usd", "gold18"), installmentUnitChips(units, "").map { it.id })
+        assertEquals(listOf("usd"), installmentUnitSearch(units, "dollar").map { it.id })
+        assertEquals("سکه امامی", installmentUnitWordFa(resolveType("coin_emami", emptyList())))
+        assertEquals("گرم", installmentUnitWordFa(resolveType("gold18", emptyList())))
+    }
+
+    // ─────────────────────────── interest ───────────────────────────
+    //
+    // The worked example, computed apart from the code — by summing every payment discounted to a
+    // month before the first, and by amortizing month by month (Python, exact fractions):
+    //
+    //   ۱ میلیون تومان (10,000,000 Rial) a month, 12 payments, 24% a year
+    //   r         = 24% ÷ 12 = 0.02 a month;  1.02^12 = 1.268241794562545…
+    //   principal = 10,000,000 × (1 − 1.02^−12) ÷ 0.02 = 10,000,000 × 10.5753412209… = 105,753,412.209… → 105,753,412
+    //   interest  = 12 × 10,000,000 − 105,753,412.209… = 14,246,587.790…                                → 14,246,587
+    //   month 1   : interest 105,753,412.209 × 0.02 = 2,115,068.244, principal 7,884,931.756, owed 97,868,480.453
+    //   month 2   : interest   1,957,369.609, principal 8,042,630.391, owed 89,825,850.062
+    //   month 3   : interest   1,796,517.001, principal 8,203,482.999, owed 81,622,367.064                → 81,622,367
+    //   month 4   : interest   1,632,447.341, principal 8,367,552.659
+
+    private fun loanPlan(rateBp: Int? = 2400) = plan("loan", 10_000_000, 12).copy(rateBp = rateBp)
+
+    private fun threePaid(p: Goal, rates: Map<String, Double> = emptyMap()) = installmentProgress(
+        p, links(p, "a" to 10_000_000L, "b" to 10_000_000L, "c" to 10_000_000L), emptyList(), first, rates = rates,
+    )
+
+    @Test
+    fun `the loan is derived from the payment, the rate and the count, as the example has it`() {
+        val p = loanPlan()
+        val loan = installmentLoan(p, 12, 3)!!
+        assertEquals(105_753_412L, rialOfPayments(10_000_000, loan.principal))
+        assertEquals(14_246_587L, rialOfPayments(10_000_000, loan.interest))
+        assertEquals(81_622_367L, rialOfPayments(10_000_000, loan.owed))
+        assertEquals(7_884_931L, rialOfPayments(10_000_000, installmentPrincipalShare(p, 12, 0)!!))
+        assertEquals(2_115_068L, rialOfPayments(10_000_000, 1.0 - installmentPrincipalShare(p, 12, 0)!!))
+        assertEquals(8_367_552L, rialOfPayments(10_000_000, installmentPrincipalShare(p, 12, 3)!!))
+        assertEquals(1_632_447L, rialOfPayments(10_000_000, 1.0 - installmentPrincipalShare(p, 12, 3)!!))
+        // Paid off, nothing is owed; the principal shares of all twelve are the loan.
+        assertEquals(0.0, installmentLoan(p, 12, 12)!!.owed, 0.0)
+        assertEquals(loan.principal, (0 until 12).sumOf { installmentPrincipalShare(p, 12, it)!! }, 1e-9)
+    }
+
+    @Test
+    fun `the sheet says what is owed, the interest and each payment's split`() {
+        val progress = threePaid(loanPlan())
+        assertEquals("اصل بدهیِ مونده: ۸٫۱ میلیون تومان", installmentOwedFa(progress))
+        assertTrue("تقریبی" in INSTALLMENT_OWED_NOTE)
+        assertEquals("سود کل قسط‌ها با سالی ۲۴٪: ۱٫۴ میلیون تومان", installmentInterestFa(progress))
+        assertEquals("اصل ۸۳۶٫۷ هزار، سود ۱۶۳٫۲ هزار تومان", installmentSplitFa(progress, 3))
+        assertEquals("یعنی وامی حدود ۱۰٫۵ میلیون تومان، با ۱٫۴ میلیون تومان سود.", installmentImpliedFa(10_000_000, 12, 2400))
+    }
+
+    @Test
+    fun `with no rate a plan is exactly what it was, and a bill never has one`() {
+        val old = plan("loan", 10_000_000, 12)
+        assertNull(old.rateBp)
+        val progress = threePaid(old)
+        // A rate changes nothing the plan already said: only the schedule's split reads it.
+        assertEquals(progress, threePaid(loanPlan()).copy(plan = old))
+        assertNull(installmentLoan(old, 12, 3))
+        assertNull(installmentOwedFa(progress))
+        assertNull(installmentInterestFa(progress))
+        assertNull(installmentSplitFa(progress, 3))
+        val now = tehranDayStart(first) + 10 * 3_600_000L
+        assertNull(newInstallment("rent", "اجاره", 80_000_000, NO_END, 31, now, rateBp = 2400)!!.rateBp)
+        assertNull(installmentLoan(bill().copy(rateBp = 2400), 1, 0))
+        assertEquals(2350, newInstallment("loan", "وام", 10_000_000, 12, 31, now, rateBp = 2350)!!.rateBp)
+        assertNull(newInstallment("loan", "وام", 10_000_000, 12, 31, now, rateBp = MAX_RATE_BP + 1))
+        assertNull(newInstallment("loan", "وام", 10_000_000, 12, 31, now)!!.rateBp)
+    }
+
+    @Test
+    fun `a قرض‌الحسنه has no interest, every payment all principal`() {
+        val progress = threePaid(loanPlan(0))
+        assertEquals(9.0, annuityFactor(9, 0.0), 0.0)
+        assertEquals("اصل بدهیِ مونده: ۹ میلیون تومان", installmentOwedFa(progress))
+        assertEquals("قرض‌الحسنه‌ست، سودی روش نیست.", installmentInterestFa(progress))
+        assertNull(installmentSplitFa(progress, 3))
+        assertEquals("قرض‌الحسنه: جمع قسط‌ها همون وامه، بدون سود.", installmentImpliedFa(10_000_000, 12, 0))
+    }
+
+    @Test
+    fun `a loan in dollars is worked in dollars and priced as its payment is`() {
+        val gpt = loanPlan().copy(unitId = "usd", unitAmount = 20.0)
+        // 20 × 8.1622367… = 163.24 dollars; 18,400,000 Rial × 8.1622367… = 150,185,155 Rial.
+        val priced = threePaid(gpt, mapOf("usd" to 92_000.0))
+        assertEquals("اصل بدهیِ مونده: ۱۶۳٫۲۴ دلار آمریکا، حدود ۱۵ میلیون تومان", installmentOwedFa(priced))
+        assertEquals("اصل ۱۶٫۷۳، سود ۳٫۲۶ دلار آمریکا", installmentSplitFa(priced, 3))
+        // No rate for the unit: still said in dollars, and that there is no Toman.
+        assertEquals("اصل بدهیِ مونده: ۱۶۳٫۲۴ دلار آمریکا (نرخش رو نداریم)", installmentOwedFa(threePaid(gpt)))
+    }
+
+    @Test
+    fun `a rate is a yearly percent to two decimals, and nothing else`() {
+        assertEquals(2300, rateBpOf("۲۳"))
+        assertEquals(2350, rateBpOf("۲۳٫۵"))
+        assertEquals(2375, rateBpOf("23.75"))
+        assertEquals(0, rateBpOf("0"))
+        assertEquals(10_000, rateBpOf("100"))
+        assertNull(rateBpOf("23.755"))
+        assertNull(rateBpOf("101"))
+        assertNull(rateBpOf(""))
+        assertNull(rateBpOf("abc"))
+        assertEquals("۲۳٫۵٪", ratePercentFa(2350))
+    }
 }
 
 /** The one read the screen takes, against a real database: a plan is a plan and nothing else. */
@@ -532,6 +778,28 @@ class InstallmentsLedgerTest {
             assertNull(rent.totalRial)
             assertFalse(rent.done)
             assertEquals(tehranDay(now), rent.nextDue)
+        } finally {
+            derived.close()
+            durable.close()
+        }
+    }
+
+    @Test
+    fun `a plan in dollars keeps its unit through the database and is priced by the rates the view is read with`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val durable = Room.inMemoryDatabaseBuilder(context, DurableDb::class.java).build()
+        val derived = Room.inMemoryDatabaseBuilder(context, DerivedDb::class.java).build()
+        try {
+            seedBuiltins(durable)
+            val now = System.currentTimeMillis()
+            val day = jalaliOf(tehranDay(now)).day
+            durable.goals().put(newInstallment("gpt", "چت‌جی‌پی‌تی", 18_000_000, 12, day, now, unitId = "usd", unitAmount = 20.0)!!)
+            val stored = durable.goals().byId("gpt")!!
+            assertEquals("usd", stored.unitId)
+            assertEquals(20.0, stored.unitAmount, 0.0)
+            assertEquals(18_400_000L, ledgerView(derived, durable, rates = mapOf("usd" to 92_000.0)).installments.single().paymentRial)
+            // Read with no rates — never zero, and never the 18 million it cost when saved.
+            assertNull(ledgerView(derived, durable).installments.single().paymentRial)
         } finally {
             derived.close()
             durable.close()

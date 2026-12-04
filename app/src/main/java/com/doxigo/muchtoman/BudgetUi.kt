@@ -69,6 +69,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.abs
 import kotlin.math.roundToLong
 
 /**
@@ -144,8 +145,15 @@ fun BudgetScreen(
     onAddGoal: (String, Long, GoalHorizon, Boolean) -> Unit,
     onEditGoal: (String, String, Long, GoalHorizon?, Boolean) -> Unit,
     installments: List<InstallmentProgress>,
-    /** Name, one payment in Rial, how many are left, and the day of the month they fall due. */
-    onAddInstallment: (String, Long, Int, Int) -> Unit,
+    /**
+     * Name, one payment in Rial, how many are left, the day of the month they fall due, the unit and
+     * the amount in it for a plan in dollars or gold (blank and 0 for Toman), and the yearly rate in
+     * basis points, null for none.
+     */
+    onAddInstallment: (String, Long, Int, Int, String, Double, Int?) -> Unit,
+    /** What a plan can be stated in besides Toman — [installmentUnits] — and their rates. */
+    installmentUnits: List<AssetType>,
+    rates: Map<String, Double>,
     /** This transaction paid that plan — or, with null, paid none. */
     onInstallmentPayment: (LedgerEntry, String?) -> Unit,
     /** Her open cheques, soonest first — see `Cheques.kt`. */
@@ -295,7 +303,9 @@ fun BudgetScreen(
             val planDay = tehranDay(System.currentTimeMillis())
             val summary = installmentSummary(installments, planDay)
             val billsLeft = billsLeftThisMonth(installments, planDay)
-            if (summary != null || billsLeft != null) {
+            // Said once, under the sums it is missing from, whenever there are sums to miss it from.
+            val unpriced = installmentsUnpriced(installments).takeIf { installments.size > 1 }.orEmpty()
+            if (summary != null || billsLeft != null || unpriced.isNotEmpty()) {
                 summary?.let { InstallmentSummaryLines(it) }
                 // Under the installments' sentence, in its small voice: one more thing this month asks.
                 billsLeft?.let {
@@ -304,6 +314,14 @@ fun BudgetScreen(
                         fontSize = 13.sp,
                         lineHeight = 22.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (unpriced.isNotEmpty()) {
+                    Text(
+                        installmentsUnpricedFa(unpriced),
+                        fontSize = 13.sp,
+                        lineHeight = 22.sp,
+                        color = MaterialTheme.colorScheme.onSurface,
                     )
                 }
                 Spacer(Modifier.height(Space.l))
@@ -434,11 +452,13 @@ fun BudgetScreen(
 
     if (addingInstallment) {
         InstallmentSheet(
-            onSave = { name, payment, count, day ->
+            onSave = { name, payment, count, day, unit, units, rate ->
                 addingInstallment = false
-                onAddInstallment(name, payment, count, day)
+                onAddInstallment(name, payment, count, day, unit, units, rate)
             },
             onDismiss = { addingInstallment = false },
+            units = installmentUnits,
+            rates = rates,
         )
     }
 
@@ -851,7 +871,7 @@ private fun goalNoteFa(progress: GoalProgress): Pair<String, Boolean>? = when {
 private fun InstallmentCard(progress: InstallmentProgress, shape: Shape, divided: Boolean, onOpen: () -> Unit) {
     val tone = when {
         progress.done -> MaterialTheme.colorScheme.tertiary
-        progress.overdueRial > 0L -> MaterialTheme.colorScheme.error
+        progress.behind -> MaterialTheme.colorScheme.error
         else -> MaterialTheme.colorScheme.primary
     }
     BandCard(shape = shape, divided = divided, onOpen = onOpen, openLabel = "پرداخت‌ها") {
@@ -863,17 +883,17 @@ private fun InstallmentCard(progress: InstallmentProgress, shape: Shape, divided
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 Text(
-                    "ماهی ${faCompact(tomanOf(progress.plan.targetRial))} $moneyUnit",
+                    installmentMonthlyFa(progress),
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             EditHint("پرداخت‌ها")
         }
-        progress.totalRial?.let { total ->
+        installmentPaidOfFa(progress)?.let { figure ->
             Spacer(Modifier.height(Space.s))
             BasicText(
-                text = bidi("${faCompact(tomanOf(progress.paidRial))} از ${faCompact(tomanOf(total))}"),
+                text = bidi(figure),
                 maxLines = 1,
                 autoSize = TextAutoSize.StepBased(minFontSize = 14.sp, maxFontSize = 20.sp),
                 style = figureStyle(MaterialTheme.colorScheme.onSurface, FontWeight.ExtraBold),
@@ -919,18 +939,22 @@ private fun InstallmentCard(progress: InstallmentProgress, shape: Shape, divided
  */
 @Composable
 private fun InstallmentSummaryLines(summary: InstallmentSummary) {
-    BasicText(
-        text = bidi("ماهی ${faCompact(tomanOf(summary.monthlyRial))} $moneyUnit قسط"),
-        maxLines = 1,
-        autoSize = TextAutoSize.StepBased(minFontSize = 14.sp, maxFontSize = 20.sp),
-        style = figureStyle(MaterialTheme.colorScheme.onSurface, FontWeight.ExtraBold),
-    )
-    Text(
-        "${faCompact(tomanOf(summary.leftRial))} $moneyUnit مونده، تا ${faDate(summary.lastDue)}",
-        fontSize = 13.sp,
-        lineHeight = 22.sp,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
+    summary.monthlyRial?.let { monthly ->
+        BasicText(
+            text = bidi("ماهی ${faCompact(tomanOf(monthly))} $moneyUnit قسط"),
+            maxLines = 1,
+            autoSize = TextAutoSize.StepBased(minFontSize = 14.sp, maxFontSize = 20.sp),
+            style = figureStyle(MaterialTheme.colorScheme.onSurface, FontWeight.ExtraBold),
+        )
+    }
+    summary.leftRial?.let { left ->
+        Text(
+            "${faCompact(tomanOf(left))} $moneyUnit مونده، تا ${faDate(summary.lastDue)}",
+            fontSize = 13.sp,
+            lineHeight = 22.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
     if (summary.dueThisMonth > 0) {
         Text(
             "این ماه ${faNumber(summary.paidThisMonth.toDouble())} از " +
@@ -1555,11 +1579,19 @@ private fun GoalSheet(
  * what is left of it — the app never saw the first year's payments and has nothing to link them to.
  * The day is a number rather than a picker for the reason [GoalSheet] gives, and the two dates it
  * implies are written out under it before she saves, so what she stores is on screen first.
+ *
+ * The amount can be in another unit — twenty dollars, a gram of gold — picked beside it from what
+ * the catalog prices ([InstallmentUnitChoice]); the line under it then says what that is in Toman
+ * today, and that it moves with the rate.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun InstallmentSheet(
-    onSave: (String, Long, Int, Int) -> Unit,
+    /**
+     * Name, one payment in Rial today, the count or [NO_END], the day, the unit (blank for Toman), the
+     * amount in it, and the yearly rate in basis points (null for none, always for a bill).
+     */
+    onSave: (String, Long, Int, Int, String, Double, Int?) -> Unit,
     onDismiss: () -> Unit,
     /**
      * Set when the plan is made from a payment she has just filed: the amount starts as that
@@ -1567,6 +1599,9 @@ private fun InstallmentSheet(
      * the money actually left. See [InstallmentLinkSheet].
      */
     fromPayment: LedgerEntry? = null,
+    /** What the amount can be stated in besides Toman — [installmentUnits]. Empty asks in Toman only. */
+    units: List<AssetType> = emptyList(),
+    rates: Map<String, Double> = emptyMap(),
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val focus = LocalFocusManager.current
@@ -1575,14 +1610,27 @@ private fun InstallmentSheet(
 
     val today = remember { tehranDay(System.currentTimeMillis()) }
     var name by rememberSaveable { mutableStateOf("") }
+    // Blank for Toman, the default; otherwise a catalog id.
+    var unit by rememberSaveable { mutableStateOf("") }
+    val unitType = units.firstOrNull { it.id == unit }
     var amount by rememberSaveable { mutableStateOf(fromPayment?.txn?.amountRial?.let(::rialToField) ?: "") }
     var countText by rememberSaveable { mutableStateOf("") }
+    var rateText by rememberSaveable { mutableStateOf("") }
     var bill by rememberSaveable { mutableStateOf(false) }
     val firstDue = fromPayment?.txn?.day
     // Today's day, because the likeliest moment to add a plan is the day a payment has just gone.
     var dayText by rememberSaveable { mutableStateOf(jalaliOf(firstDue ?: today).day.toString()) }
-    val paymentRial = remember(amount) { tomanFieldToRial(amount) }
+    val unitAmount = remember(amount, unitType) {
+        parseAmount(amount)?.takeIf { unitType != null && it > 0.0 && it.isFinite() }
+    }
+    // In a unit, what one payment is in Toman today — the same arithmetic the plan is read with.
+    val paymentRial = remember(amount, unitType, rates) {
+        if (unitType == null) tomanFieldToRial(amount) else unitAmount?.let { rialAt(it, rates[unitType.id]) }
+    }
     val count = remember(countText) { wholeIn(countText, 1..MAX_INSTALLMENTS) }
+    // Blank is no rate; anything else has to be one.
+    val rateBp = remember(rateText) { rateBpOf(rateText) }
+    val rateBad = !bill && rateText.isNotBlank() && rateBp == null
     val dayOfMonth = remember(dayText) { wholeIn(dayText, 1..31) }
     // Raised by a save tap that could not save, as in [BudgetSheet].
     var tried by remember { mutableStateOf(false) }
@@ -1626,31 +1674,39 @@ private fun InstallmentSheet(
             )
             if (bill) SuggestionStrip(billNameSuggestions(name), "نوشتن همین اسم") { name = it }
 
-            SheetLabel(if (bill) "هر ماه چقدره، به $moneyUnit" else "هر قسط چقدره، به $moneyUnit")
+            val unitWord = unitType?.let(::installmentUnitWordFa) ?: moneyUnit
+            SheetLabel(if (bill) "هر ماه چقدره، به $unitWord" else "هر قسط چقدره، به $unitWord")
+            if (units.isNotEmpty()) InstallmentUnitChoice(units, unit) { unit = it }
             AmountField(
                 value = amount,
                 onValueChange = { amount = it },
                 label = if (bill) "مبلغ هر ماه" else "مبلغ هر قسط",
-                description = "${if (bill) "مبلغ هر ماه" else "مبلغ هر قسط"} به $moneyUnit",
+                description = "${if (bill) "مبلغ هر ماه" else "مبلغ هر قسط"} به $unitWord",
                 error = when {
                     amount.isBlank() && tried -> "مبلغش رو بنویس."
                     amount.isNotBlank() && paymentRial == null -> "این عدد قابل خوندن نیست. فقط عدد وارد کن."
                     else -> null
                 },
-                support = paymentRial?.let { faWordsToman(tomanOf(it)).orEmpty() },
+                support = paymentRial?.let {
+                    if (unitType == null) faWordsToman(tomanOf(it)).orEmpty() else installmentUnitTodayFa(it)
+                },
+                modifier = Modifier.padding(top = if (units.isNotEmpty()) Space.s else 0.dp),
             )
 
             if (!bill) {
-                SheetLabel(if (firstDue != null) "چند قسط، با همین یکی؟" else "چند قسط مونده؟")
+                val countAsk = if (firstDue != null) "چند قسط، با همین یکی؟" else "چند قسط مونده؟"
+                SheetLabel(countAsk)
                 AmountField(
                     value = countText,
                     onValueChange = { countText = it.take(4) },
+                    description = countAsk,
                     keyboardType = KeyboardType.Number,
                     // The range names the fix for a blank count as well as a wrong one.
                     error = if (countBad) "یه عدد بین ۱ و ${faNumber(MAX_INSTALLMENTS.toDouble())} بنویس." else null,
                     support = if (firstDue != null) "همین پرداخت می‌شه قسط اول؛ قسط‌های قبلش رو نشمار."
                     else "اگه چندتاش رو قبلاً دادی، فقط باقی‌مونده‌ها رو بشمار.",
                 )
+                InstallmentRateField(rateText, { rateText = it }, rateBad, paymentRial, count, rateBp)
             }
 
             if (firstDue == null) {
@@ -1692,13 +1748,103 @@ private fun InstallmentSheet(
                     val payment = paymentRial ?: return@PillButton
                     val n = if (bill) NO_END else count ?: return@PillButton
                     val day = dayOfMonth ?: return@PillButton
-                    if (name.isBlank()) return@PillButton
-                    close { onSave(name.trim(), payment, n, day) }
+                    if (name.isBlank() || rateBad) return@PillButton
+                    val rate = rateBp.takeIf { !bill && rateText.isNotBlank() }
+                    close { onSave(name.trim(), payment, n, day, unitType?.id.orEmpty(), unitAmount ?: 0.0, rate) }
                 },
                 Modifier.fillMaxWidth(),
                 voice = ButtonVoice.PRIMARY,
                 block = true,
             )
+        }
+    }
+}
+
+/**
+ * The optional yearly rate: what leaving it empty means while it is empty, and once it and the
+ * answers above it are in, the loan they imply ([installmentImpliedFa]) — a mistyped rate shows here,
+ * before it is saved, as a wrong count shows in the dates under the day.
+ */
+@Composable
+private fun InstallmentRateField(
+    text: String,
+    onText: (String) -> Unit,
+    bad: Boolean,
+    paymentRial: Long?,
+    count: Int?,
+    rateBp: Int?,
+) {
+    SheetLabel("سود سالانه، چند درصد؟")
+    AmountField(
+        value = text,
+        onValueChange = { onText(it.take(6)) },
+        label = "مثلاً ۲۳ یا ۲۳٫۵",
+        description = "سود سالانه به درصد",
+        error = if (bad) "یه درصد بین ۰ و ۱۰۰ بنویس، تا دو رقم اعشار." else null,
+        support = when {
+            text.isBlank() -> "اختیاریه. خالی بمونه، سود و اصل قسط‌ها جدا حساب نمی‌شه؛ برای قرض‌الحسنه ۰ بنویس."
+            paymentRial != null && count != null && rateBp != null -> installmentImpliedFa(paymentRial, count, rateBp)
+            else -> null
+        },
+    )
+}
+
+/**
+ * What a plan's amount is in: Toman first, then the units bills are paid in ([INSTALLMENT_UNIT_CHIPS])
+ * as chips, and «واحد دیگه» for the rest of what the catalog prices — a search, the asset picker's
+ * own match ([matchesSearch]), because the coins alone run to hundreds. A unit picked from the search
+ * joins the chips, chosen.
+ */
+@Composable
+private fun InstallmentUnitChoice(units: List<AssetType>, selected: String, onSelect: (String) -> Unit) {
+    var searching by rememberSaveable { mutableStateOf(false) }
+    var query by rememberSaveable { mutableStateOf("") }
+    val shown = remember(units, selected) { installmentUnitChips(units, selected) }
+    FlowRow(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(Space.s),
+        verticalArrangement = Arrangement.spacedBy(Space.s),
+    ) {
+        Chip(moneyUnit, selected.isBlank()) { onSelect("") }
+        shown.forEach { type -> Chip(type.fa, type.id == selected) { onSelect(type.id) } }
+        Chip("واحد دیگه", searching) { searching = !searching }
+    }
+    if (!searching) return
+    OutlinedTextField(
+        value = query,
+        onValueChange = { query = it },
+        singleLine = true,
+        placeholder = { Text("جستجو...") },
+        shape = RoundedCornerShape(Radius.field),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = Space.m)
+            .semantics { contentDescription = "جستجوی واحد" },
+    )
+    val found = remember(units, query) { installmentUnitSearch(units, query) }
+    if (found.isEmpty()) {
+        if (query.isNotBlank()) Text(
+            "برای «${bidi(query.trim())}» چیزی پیدا نشد. اسم انگلیسی یا نمادش رو هم امتحان کن.",
+            fontSize = 13.sp,
+            lineHeight = 22.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = Space.s),
+        )
+        return
+    }
+    FlowRow(
+        Modifier
+            .fillMaxWidth()
+            .padding(top = Space.s),
+        horizontalArrangement = Arrangement.spacedBy(Space.s),
+        verticalArrangement = Arrangement.spacedBy(Space.s),
+    ) {
+        found.forEach { type ->
+            Chip(type.fa, type.id == selected) {
+                onSelect(type.id)
+                searching = false
+                query = ""
+            }
         }
     }
 }
@@ -1912,13 +2058,14 @@ private fun InstallmentPaymentsSheet(
         ) {
             SheetTitle(progress.plan.nameFa)
             Text(
-                "ماهی ${faCompact(tomanOf(progress.plan.targetRial))} $moneyUnit، از ${faDate(progress.plan.startsOn)} " +
+                "${installmentMonthlyFa(progress)}، از ${faDate(progress.plan.startsOn)} " +
                     (progress.plan.endsOn?.let { "تا ${faDate(it)}" } ?: "به بعد"),
                 fontSize = 13.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
             InstallmentSchedule(progress)
+            InstallmentLoanLines(progress)
 
             if (progress.payments.isNotEmpty() || progress.olderRial > 0L) {
                 SheetLabel("پرداخت‌هایی که وصل کردی")
@@ -2014,6 +2161,7 @@ private fun InstallmentSchedule(
                 Text(word, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = tone)
             }
         }
+        installmentSplitFa(progress, i)?.let { InstallmentSplitLine(it) }
     }
     val rest = last - paid - SCHEDULE_ROWS
     if (rest > 0) {
@@ -2023,6 +2171,46 @@ private fun InstallmentSchedule(
             fontSize = 13.sp,
             lineHeight = 22.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/** Under a schedule row of a plan with a rate: its principal and interest ([installmentSplitFa]). */
+@Composable
+private fun InstallmentSplitLine(text: String) {
+    Text(
+        text,
+        fontSize = 12.sp,
+        lineHeight = 18.sp,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(bottom = Space.xs),
+    )
+}
+
+/**
+ * Under the schedule of a plan with a rate: the principal still owed, said as the rough figure it
+ * is, and the interest over the whole loan. Nothing with no rate — the sheet is what it always was.
+ */
+@Composable
+private fun InstallmentLoanLines(progress: InstallmentProgress) {
+    val owed = installmentOwedFa(progress)
+    val interest = installmentInterestFa(progress) ?: return
+    Column(Modifier.padding(top = Space.m)) {
+        owed?.let {
+            Text(it, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+            Text(
+                INSTALLMENT_OWED_NOTE,
+                fontSize = 12.sp,
+                lineHeight = 20.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Text(
+            interest,
+            fontSize = 13.sp,
+            lineHeight = 22.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = if (owed != null) Space.s else 0.dp),
         )
     }
 }
@@ -2082,7 +2270,7 @@ internal fun InstallmentLinkSheet(
     entry: LedgerEntry,
     installments: List<InstallmentProgress>,
     onLink: (planId: String?) -> Unit,
-    onCreate: (name: String, paymentRial: Long, count: Int) -> Unit,
+    onCreate: (name: String, paymentRial: Long, count: Int, rateBp: Int?) -> Unit,
     onDismiss: () -> Unit,
 ) {
     var creating by rememberSaveable(entry.txn.ref) { mutableStateOf(false) }
@@ -2090,9 +2278,9 @@ internal fun InstallmentLinkSheet(
         // Back out of the form and she is back at the choice, not dropped out of both.
         InstallmentSheet(
             fromPayment = entry,
-            onSave = { name, payment, count, _ ->
+            onSave = { name, payment, count, _, _, _, rate ->
                 creating = false
-                onCreate(name, payment, count)
+                onCreate(name, payment, count, rate)
                 onDismiss()
             },
             onDismiss = { creating = false },
@@ -2107,7 +2295,8 @@ internal fun InstallmentLinkSheet(
     val current = installmentPaidBy(entry.txn.ref, installments)
     val offered = installments
         .filter { !it.done || it.plan.id == current?.plan?.id }
-        .sortedBy { it.plan.targetRial != amount }
+        // Nearest to this payment at today's rate first; a plan with no rate has nothing to be near.
+        .sortedBy { p -> p.paymentRial?.let { abs(it - (amount ?: 0L)) } ?: Long.MAX_VALUE }
 
     AppSheet(
         onDismissRequest = onDismiss,
@@ -2174,7 +2363,7 @@ internal fun InstallmentLinkSheet(
                     Column(Modifier.weight(1f)) {
                         Text(plan.plan.nameFa, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
                         Text(
-                            installmentLineFa(plan) + if (plan.plan.targetRial == amount) " • همین مبلغ" else "",
+                            installmentLineFa(plan) + if (plan.paymentRial == amount) " • همین مبلغ" else "",
                             fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -2204,7 +2393,7 @@ internal fun InstallmentLinkSheet(
  * count, so its day instead: «ماهی ۸ میلیون تومان • پنجم هر ماه».
  */
 internal fun installmentLineFa(plan: InstallmentProgress): String =
-    "ماهی ${faCompact(tomanOf(plan.plan.targetRial))} $moneyUnit • " +
+    "${installmentMonthlyFa(plan)} • " +
         (plan.count?.let { "${faNumber(plan.paidCount.toDouble())} از ${faNumber(it.toDouble())} قسط" }
             ?: "${faOrdinal(jalaliOf(plan.plan.startsOn).day)} هر ماه")
 
