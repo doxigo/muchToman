@@ -631,6 +631,14 @@ async function fetchCoinGecko(): Promise<{ usd: Record<string, number>; coins: C
   return { usd, coins };
 }
 
+/**
+ * Persian names a coin keeps whichever exchange priced it. bitpin is where the Persian names come
+ * from; when it is down the list falls back to CoinGecko's latin names, and «Tether» on a phone that
+ * said «تتر» yesterday reads as a different coin.
+ * ponytail: Tether only, the coin bills and savings are counted in; add others if they show up latin.
+ */
+const COIN_NAMES_FA: Record<string, string> = { usdt: 'تتر' };
+
 type TomanCrypto = { prices: Record<string, number>; namesFa: Record<string, string> };
 
 /**
@@ -1651,7 +1659,8 @@ async function buildRates(): Promise<BuiltRates> {
     // Persian name where a local exchange has one; the latin name is the fallback. Only
     // [name] moves — overwriting the latin name here is what used to make a coin findable
     // in Persian and invisible in English the moment bitpin happened to list it.
-    if (namesFa[coin.id]) coin.name = namesFa[coin.id];
+    const fa = namesFa[coin.id] ?? COIN_NAMES_FA[coin.id];
+    if (fa) coin.name = fa;
   }
 
   // Every id anyone priced, not only the ones the catalogue happens to list. A coin she holds

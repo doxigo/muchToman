@@ -468,6 +468,17 @@ describe('GET /rates', () => {
     expect(body.sources.crypto_toman).toBe('ok via nobitex (tried first: bitpin: HTTP 503)');
   });
 
+  it('keeps «تتر» for Tether when bitpin is down and CoinGecko names it in latin', async () => {
+    const { rates } = setup({
+      'https://api.bitpin.ir/v1/mkt/markets/': unavailable,
+      'https://api.coingecko.com/api/v3/coins/markets': () =>
+        Response.json([{ id: 'tether', symbol: 'usdt', name: 'Tether', current_price: 1, image: '' }]),
+    });
+    const { body } = await rates();
+
+    expect(body.coins.find((coin) => coin.id === 'usdt')?.name).toBe('تتر');
+  });
+
   it('cross-rates through OKX when CoinGecko and KuCoin are both down', async () => {
     const { rates } = setup({
       'https://api.coingecko.com/api/v3/coins/markets': () => new Response('{}', { status: 429 }),

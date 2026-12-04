@@ -898,7 +898,7 @@ function InstallmentSheet({ fromPayment, onSave, onDismiss, units = [], rates = 
       {bill && <SuggestionStrip offered={billNameSuggestions(name)} onPick={setName} />}
       <SheetLabel>{bill ? 'هر ماه چقدره' : 'هر قسط چقدره'}، به {unitWord}</SheetLabel>
       {offered.length > 0 && <InstallmentUnitChoice units={offered} selected={unit} onSelect={setUnit} />}
-      <div class={offered.length > 0 ? 'mt-s' : undefined}>
+      <div class={offered.length > 0 ? 'mt-l' : undefined}>
         <AmountField key={unit} label={bill ? 'مبلغ هر ماه' : 'مبلغ هر قسط'} ariaLabel={`${bill ? 'مبلغ هر ماه' : 'مبلغ هر قسط'} به ${unitWord}`}
           raw={amount} onRaw={setAmount} decimals={unitType ? unitType.dec : 1} words={!unitType}
           error={amount.trim() === '' ? (tried ? 'مبلغش رو بنویس.' : null) : paymentRial == null ? UNREADABLE : null} />
