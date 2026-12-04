@@ -252,6 +252,22 @@ export function fieldNumber(value: number): string {
   return s.includes('e') ? trimNumber(value, 20) : s; // «1e-7» is not something a field can read
 }
 
+/**
+ * «اضافه یا کم کردن» on a holding: what `base` becomes with `delta` added (sign 1) or taken (−1), as
+ * the amount field will hold it — at the finer of the asset's places and the amount's own, which only
+ * erases binary noise (0.1 + 0.2), so a dust balance past `dec` is kept. Null below nothing: taking
+ * out more than is there is a typo, not a request. Preview and tap both read this (Format.kt's twin).
+ */
+export function adjustedField(base: number, delta: number, sign: 1 | -1, dec: number): string | null {
+  const next = base + sign * delta;
+  if (next < 0) return null;
+  return trimNumber(next, Math.max(dec, fieldNumber(base).split('.')[1]?.length ?? 0));
+}
+
+/** Under the change she typed, before she picks a side: what each one makes the amount. */
+export const adjustOutcomeFa = (plus: string, minus: string | null, unit: string): string =>
+  `اضافه کنی می‌شه ${groupDigits(plus)} ${unit}` + (minus != null ? `، کم کنی ${groupDigits(minus)} ${unit}` : '') + '.';
+
 /** Persian digits grouped from the right while she types; decimals left alone. */
 export function groupDigits(raw: string): string {
   const persian = (c: string): string | null => {

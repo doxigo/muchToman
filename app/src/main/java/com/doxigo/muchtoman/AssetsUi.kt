@@ -1047,8 +1047,10 @@ internal fun EditSheet(
                         holding?.nameOr(type.fa) ?: type.fa,
                         fontSize = 26.sp,
                         fontWeight = FontWeight.Black,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        // Wrapped, never cut: the name pill shares this row, and «سکه پارسیان ۱۵۰۰
+                        // سوت» or a 32-letter name of her own must still be read whole. The 32 cap
+                        // on a name is what keeps this to a few lines.
+                        lineHeight = 34.sp,
                     )
                     // Only once the two differ: under "تتر" this line would just say "تتر".
                     if (!holding?.label.isNullOrBlank()) {
@@ -1060,6 +1062,17 @@ internal fun EditSheet(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
+                }
+                // The name is the title's, so its act ends the title's line — the sheet's one rule for
+                // a secondary act: at the end of the line it works on, as «تغییر نرخ» ends the rate's
+                // and «اضافه یا کم کردن» the amount's question. On a line of its own it was the first
+                // of four loose pills at three alignments.
+                if (!naming && !pickingCar) {
+                    Spacer(Modifier.width(Space.s))
+                    PillButton(
+                        if (labelText.isBlank()) "اسم دلخواه بذار" else "تغییر اسم",
+                        { naming = true; nameFocusWanted = true },
+                    )
                 }
             }
 
@@ -1081,14 +1094,8 @@ internal fun EditSheet(
             // the moment she is adding the *second* خودرو, and until now that meant saving a
             // row indistinguishable from the first one and coming back for it. Open from the
             // start for املاک و خودرو, where the asset's own name never tells two apart, and
-            // behind a tap everywhere else, where it usually does.
-            if (!naming) {
-                PillButton(
-                    if (labelText.isBlank()) "اسم دلخواه بذار" else "تغییر اسم",
-                    { naming = true; nameFocusWanted = true },
-                    Modifier.padding(top = Space.m),
-                )
-            } else {
+            // behind a tap on the title line everywhere else, where it usually does.
+            if (naming) {
                 val nameFocus = remember { FocusRequester() }
                 // Only when she asked for the field. Opened on its own for a new ملک the amount
                 // is still the first thing to type, and the caret must not be taken off it.
@@ -1211,7 +1218,20 @@ internal fun EditSheet(
                 val prompt =
                     if (type.kind == Kind.PROPERTY) if (showRial) "به نظرت چند ریال می‌ارزه؟" else "به نظرت چند تومن می‌ارزه؟"
                     else "چقدر ${bidi(unitFa)} داری؟"
-                SheetLabel(prompt)
+                // Received some, spent some: «اضافه یا کم کردن» works on this figure, so it ends this
+                // figure's question line rather than standing between the field and its «یعنی …»,
+                // where it split the amount from its own conversion. Open, the same pill closes it.
+                val adjustAct: (@Composable () -> Unit)? = if (current == null) null else ({
+                    PillButton(
+                        if (adjusting) "بستن" else "اضافه یا کم کردن",
+                        {
+                            adjusting = !adjusting
+                            deltaText = ""
+                            deltaRefusal = null
+                        },
+                    )
+                })
+                SheetLabel(prompt, act = adjustAct)
                 val amountInvalid = manualAmount == null && (text.isNotBlank() || manualSubmitted)
                 AmountField(
                     value = text,
@@ -1245,74 +1265,82 @@ internal fun EditSheet(
                 )
             }
 
-            // Received some, spent some: she types the change and the field above becomes the
-            // new total, instead of her doing the sum on paper. ذخیره commits it like any
-            // other edit, so there is still exactly one moment money is written.
-            if (current != null) {
-                if (!adjusting) {
-                    PillButton("اضافه یا کم کردن", { adjusting = true }, Modifier.padding(top = Space.m))
-                } else {
-                    val deltaFocus = remember { FocusRequester() }
-                    LaunchedEffect(Unit) { deltaFocus.requestFocus() }
-                    // A label that stays, not a placeholder that vanishes at the first digit.
+            // She types the change and the field above becomes the new total, instead of her doing
+            // the sum on paper. ذخیره commits it like any other edit, so there is still exactly one
+            // moment money is written. A panel under the field, not a second field like it: a
+            // bare delta field under the amount read as two amounts.
+            if (current != null && adjusting) {
+                val deltaFocus = remember { FocusRequester() }
+                LaunchedEffect(Unit) { deltaFocus.requestFocus() }
+                // A delta finer than the asset's own precision is rejected, never rounded:
+                // trimNumber rounds half-up, and half a سکه rounded to a whole one is money
+                // invented — the one direction this app must never err in.
+                val typedDelta = parseAmount(deltaText)?.takeIf { it > 0 }
+                val delta = typedDelta?.takeIf { parseAmount(trimNumber(it, type.dec)) == it }
+                val base = amount ?: current
+                val plus = delta?.let { adjustedField(base, it, 1, type.dec) }
+                val minus = delta?.let { adjustedField(base, it, -1, type.dec) }
+                // Never greyed out — a dead button explains nothing — so a tap that cannot
+                // apply says why, with the keyboard out of the way of the words.
+                fun tryApply(sign: Int) {
+                    focus.clearFocus()
+                    val next = if (sign > 0) plus else minus
+                    if (next != null) {
+                        text = next
+                        deltaText = ""
+                        adjusting = false
+                        return
+                    }
+                    deltaRefusal = when {
+                        // A holding cannot go below nothing.
+                        delta != null -> "بیشتر از اونی که داری نمی‌شه کم کرد."
+                        typedDelta != null -> null // the field already names the places
+                        deltaText.isNotBlank() && parseAmount(deltaText) == null ->
+                            "این عدد قابل خوندن نیست. فقط عدد وارد کن."
+                        else -> "مقدار تغییر رو بنویس."
+                    }
+                }
+                val question = "چقدر ${bidi(unitFa)} اضافه یا کم شده؟"
+                Column(
+                    Modifier
+                        .padding(top = Space.m)
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(Radius.card))
+                        .background(MaterialTheme.colorScheme.surfaceContainer)
+                        .padding(Space.l),
+                ) {
+                    // A label that stays, not a placeholder that vanishes at the first digit — and
+                    // a question with its unit, as every other field on the sheet asks.
                     Text(
-                        "مقدار تغییر رو وارد کن",
+                        question,
                         fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
                         color = muted,
-                        modifier = Modifier.padding(top = Space.s),
+                        modifier = Modifier.padding(start = Space.xs, bottom = Space.s),
                     )
-                    Spacer(Modifier.height(Space.xs))
-                    // A delta finer than the asset's own precision is rejected, never
-                    // rounded: trimNumber rounds half-up, and half a سکه rounded to a whole
-                    // one is money invented — the one direction this app must never err in.
-                    val typedDelta = parseAmount(deltaText)?.takeIf { it > 0 }
-                    val delta = typedDelta?.takeIf { parseAmount(trimNumber(it, type.dec)) == it }
                     AmountField(
                         value = deltaText,
                         onValueChange = { deltaText = it; deltaRefusal = null },
-                        description = "مقدار تغییر $unitFa",
+                        description = question,
                         error = when {
                             typedDelta != null && delta == null ->
                                 if (type.dec == 0) "فقط عدد کامل وارد کن."
                                 else "حداکثر ${faNumber(type.dec.toDouble())} رقم اعشار وارد کن."
                             else -> deltaRefusal
                         },
+                        // Both sides' result before she picks one: an edge mis-tap here flips the
+                        // sign of a money adjustment, and now the line says so before it lands.
+                        support = plus?.let { adjustOutcomeFa(it, minus, bidi(unitFa)) },
                         modifier = Modifier.focusRequester(deltaFocus),
                     )
-                    val base = amount ?: current
-                    fun apply(next: Double) {
-                        // At the finer of the asset's places and the amount's own, which only
-                        // erases binary noise (0.1 + 0.2): a dust balance past `dec` is kept.
-                        text = trimNumber(next, maxOf(type.dec, fieldNumber(base).substringAfter('.', "").length))
-                        deltaText = ""
-                        adjusting = false
-                    }
-                    // Never greyed out — a dead button explains nothing — so a tap that cannot
-                    // apply says why, with the keyboard out of the way of the words.
-                    fun tryApply(sign: Int) {
-                        focus.clearFocus()
-                        val next = delta?.let { base + sign * it }
-                        if (next != null && next >= 0) return apply(next)
-                        deltaRefusal = when {
-                            // A holding cannot go below nothing — taking out more than is there
-                            // is a typo, not a request.
-                            next != null -> "بیشتر از اونی که داری نمی‌شه کم کرد."
-                            typedDelta != null -> null // the field already names the places
-                            deltaText.isNotBlank() && parseAmount(deltaText) == null ->
-                                "این عدد قابل خوندن نیست. فقط عدد وارد کن."
-                            else -> "مقدار تغییر رو بنویس."
-                        }
-                    }
-                    // Air between the two opposite intents: an edge mis-tap here flips the
-                    // sign of a money adjustment.
+                    // Two answers to one question, in equal cells with air between them (DESIGN.md
+                    // § Buttons), each led by the pen's own mark rather than a typed «＋».
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(Space.m),
-                        modifier = Modifier.padding(top = Space.m),
+                        modifier = Modifier.padding(top = Space.s),
                     ) {
-                        PillButton("＋ اضافه کن", { tryApply(1) })
-                        PillButton("− کم کن", { tryApply(-1) })
-                        Spacer(Modifier.weight(1f))
-                        PillButton("بستن", { adjusting = false; deltaText = ""; deltaRefusal = null })
+                        PillButton("اضافه کن", { tryApply(1) }, Modifier.weight(1f), lead = { PlusMark(it, size = 18.dp) })
+                        PillButton("کم کن", { tryApply(-1) }, Modifier.weight(1f), lead = { MinusMark(it, size = 18.dp) })
                     }
                 }
             }

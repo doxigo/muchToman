@@ -57,7 +57,9 @@ export function PaidSection({ draft, type, holding, amount, rate, rateHistory, u
   rateHistory: Record<string, number>; usdNow: number | null; today: number;
 }) {
   if (!draft.open) {
-    return <div style={{ marginTop: 'var(--m)' }}><PillButton label="قیمت خریدش رو بنویس" onClick={() => draft.setOpen(true)} /></div>;
+    // The section closed, not a pill hanging off the rate line above it: it stands where «چند خریدی؟»
+    // will open, with a section's air over it (the sheet label's).
+    return <div style={{ marginTop: 'var(--xxl)' }}><PillButton label="قیمت خریدش رو بنویس" onClick={() => draft.setOpen(true)} /></div>;
   }
   const inMoney = valuedInToman(type);
   // The amount moved under a figure she did not retype: say what it now counts as, and offer the

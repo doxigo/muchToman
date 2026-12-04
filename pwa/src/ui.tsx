@@ -17,7 +17,10 @@ export function ScreenTitle({ children }: { children: ComponentChildren }) {
 export function SheetTitle({ children }: { children: ComponentChildren }) {
   return <h2 class="sheet-title">{children}</h2>;
 }
-export function SheetLabel({ children }: { children: ComponentChildren }) {
+export function SheetLabel({ children, act }: { children: ComponentChildren; act?: ComponentChildren }) {
+  // `act` works on what the label heads («اضافه یا کم کردن» on the amount's question), so it ends the
+  // label's line as «تغییر نرخ» ends the rate's (SheetLabel in Ui.kt).
+  if (act) return <div class="sheet-label-line"><h3 class="sheet-label">{children}</h3>{act}</div>;
   return <h3 class="sheet-label">{children}</h3>;
 }
 
@@ -372,9 +375,10 @@ export function TextField({ label, value, onInput, placeholder, maxLength, ltr, 
  * state stays ASCII digits so it always round-trips through `parseAmount`; the field shows Persian
  * digits and ٬, and the caret keeps its place among the digits across the separators.
  */
-export function AmountField({ label, raw, onRaw, decimals = 0, error, words = true, placeholder, autoFocus, onEnter, ariaLabel }: {
+export function AmountField({ label, raw, onRaw, decimals = 0, error, words = true, support, placeholder, autoFocus, onEnter, ariaLabel }: {
   label?: string; raw: string; onRaw: (raw: string) => void; decimals?: number; error?: string | null;
-  words?: boolean; placeholder?: string; autoFocus?: boolean; onEnter?: () => void; ariaLabel?: string;
+  /** The line under the field when there are no words to spell and nothing wrong: Ui.kt's `support`. */
+  words?: boolean; support?: string | null; placeholder?: string; autoFocus?: boolean; onEnter?: () => void; ariaLabel?: string;
 }) {
   const ref = useRef<HTMLInputElement>(null);
   const caret = useRef<number | null>(null);
@@ -417,7 +421,7 @@ export function AmountField({ label, raw, onRaw, decimals = 0, error, words = tr
       </label>
       {/* The words change with every keystroke and stay quiet; the error's status stays mounted, as in TextField. */}
       <div role="status" class={error ? 'field-support error' : undefined}>{error}</div>
-      {!error && <div class="field-support">{spelled || ''}</div>}
+      {!error && <div class="field-support">{spelled || support || ''}</div>}
     </div>
   );
 }

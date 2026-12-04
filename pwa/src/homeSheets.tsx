@@ -22,7 +22,8 @@ import { CarPicker, CarSection } from './carsUi';
 import { bankCaptionFa, bankStaleDays, bankStaleFa, bankSwitchFa, useLedger } from './derived';
 import type { BankAccountView } from './derived';
 import { ActRow, DeleteRow } from './editsUi';
-import { bidi, faAgo, faCompact, faHeld, faNumber, faWords, faWordsToman, fieldNumber, parseAmount, tomanOf, trimNumber, moneyUnit, shownOf, tomanOfShown, showRial, today } from './format';
+import { adjustOutcomeFa, adjustedField, bidi, faAgo, faCompact, faHeld, faNumber, faWords, faWordsToman, fieldNumber, parseAmount, tomanOf, trimNumber, moneyUnit, shownOf, tomanOfShown, showRial, today } from './format';
+import { MinusMark, PlusMark } from './icons';
 import { DAY_MS } from './jalali';
 import { forgetAccount, setBankBalance, toggleBankDisabled } from './ledger';
 import { BankLogo, FundLogo, WalletNetworkLogo, hasFundLogo } from './logos';
@@ -408,13 +409,17 @@ function EditHoldingSheet(props: { typeId: string; holdingKey: string }) {
   const balanceCardShown = source === 'WALLET' && linkedSelection && current != null;
   const fetching = source === 'WALLET' && walletBusy;
 
-  const head = (
+  // `act` is the name's pill: the name is the title's, so its act ends the title's line — the sheet's
+  // one rule for a secondary act, as «تغییر نرخ» ends the rate's and «اضافه یا کم کردن» the amount's
+  // question. On a line of its own it was the first of four loose pills at three alignments.
+  const head = (act?: ComponentChildren) => (
     <div class="edit-head">
       <AssetIcon type={type} size={42} />
       <div class="grow">
         <span>{holding ? (holding.label.trim() ? holding.label : type.fa) : type.fa}</span>
         {holding?.label.trim() && <span>{type.fa}</span>}
       </div>
+      {act}
     </div>
   );
   // The picker takes the sheet over until she picks or backs out, as «خریدمش» does its own.
@@ -422,7 +427,7 @@ function EditHoldingSheet(props: { typeId: string; holdingKey: string }) {
     return (
       <Sheet dirty={dirty} label={holding ? holding.label.trim() || type.fa : type.fa}>
         <div class="home-sheet">
-          {head}
+          {head()}
           <CarPicker onPick={(picked, toman) => { setCarDraft(picked); setCarToman(toman); setPickingCar(false); }}
             onClose={() => setPickingCar(false)} />
           <div style={{ height: 'var(--l)' }} />
@@ -434,14 +439,10 @@ function EditHoldingSheet(props: { typeId: string; holdingKey: string }) {
   return (
     <Sheet dirty={dirty} label={holding ? holding.label.trim() || type.fa : type.fa}>
       <div class="home-sheet">
-        {head}
+        {head(!naming && <PillButton label={labelText.trim() ? 'تغییر اسم' : 'اسم دلخواه بذار'} onClick={() => { setNaming(true); setNameFocusWanted(true); }} />)}
 
         {/* Named, not renamed: the label on this holding of it — «تتر شخصی» beside «تتر مشترک». */}
-        {!naming ? (
-          <div style={{ marginTop: 'var(--m)' }}>
-            <PillButton label={labelText.trim() ? 'تغییر اسم' : 'اسم دلخواه بذار'} onClick={() => { setNaming(true); setNameFocusWanted(true); }} />
-          </div>
-        ) : (
+        {naming && (
           <>
             <SheetLabel>اسم دلخواه</SheetLabel>
             <div class="bare-label">
@@ -488,7 +489,11 @@ function EditHoldingSheet(props: { typeId: string; holdingKey: string }) {
         {/* A picked car's card above is the amount; there is nothing here to type. */}
         {car ? null : source === 'MANUAL' ? (
           <>
-            <SheetLabel>{prompt}</SheetLabel>
+            {/* «اضافه یا کم کردن» works on this figure, so it ends this figure's question line rather than
+                standing between the field and its «یعنی …». Open, the same pill closes it. */}
+            <SheetLabel act={current != null && <PillButton label={adjusting ? 'بستن' : 'اضافه یا کم کردن'} onClick={() => setAdjusting(!adjusting)} />}>
+              {prompt}
+            </SheetLabel>
             <div class="bare-label big-amount">
               <AmountField label={prompt}
                 raw={text} decimals={9} words={false} autoFocus={current == null}
@@ -499,14 +504,8 @@ function EditHoldingSheet(props: { typeId: string; holdingKey: string }) {
             {manualAmount != null && Number.isInteger(manualAmount) && manualAmount >= 1000 && (
               <p class="edit-words">{`${faWords(manualAmount)} ${unit}`}</p>
             )}
-            {current != null && (
-              <Adjust dec={type.dec} unitFa={unitFa} base={amount ?? current} open={adjusting} onOpen={setAdjusting}
-                onApply={(next) => {
-                  // At the finer of the asset's places and the amount's own, which only erases binary
-                  // noise (0.1 + 0.2): a dust balance past `dec` is kept.
-                  const own = fieldNumber(amount ?? current).split('.')[1]?.length ?? 0;
-                  setText(trimNumber(next, Math.max(type.dec, own)));
-                }} />
+            {current != null && adjusting && (
+              <Adjust dec={type.dec} unit={unit} base={amount ?? current} onApply={(next) => { setText(next); setAdjusting(false); }} />
             )}
           </>
         ) : (
@@ -614,48 +613,49 @@ function WalletBalanceCard({ held, toman, status, error }: { held: string; toman
 }
 
 /**
- * Received some, spent some: she types the change and the amount above becomes the new total.
- * A delta finer than the asset's precision is refused, never rounded — half a سکه rounded to a
- * whole one is money invented.
+ * Received some, spent some: she types the change and the amount above becomes the new total. A
+ * panel under the field, not a second field like it — a bare delta field under the amount read as two
+ * amounts. A delta finer than the asset's precision is refused, never rounded: half a سکه rounded to
+ * a whole one is money invented. Mounted only while open, so closing forgets what she typed.
  */
-function Adjust({ dec, unitFa, base, open, onOpen, onApply }: {
-  dec: number; unitFa: string; base: number; open: boolean; onOpen: (open: boolean) => void; onApply: (next: number) => void;
-}) {
+function Adjust({ dec, unit, base, onApply }: { dec: number; unit: string; base: number; onApply: (next: string) => void }) {
   const [deltaText, setDeltaText] = useState('');
-  // Why the last ＋ / − tap did nothing, until the field changes.
+  // Why the last اضافه کن / کم کن tap did nothing, until the field changes.
   const [refusal, setRefusal] = useState<string | null>(null);
-  if (!open) return <div style={{ marginTop: 'var(--m)' }}><PillButton label="اضافه یا کم کردن" onClick={() => onOpen(true)} /></div>;
   const parsed = parseAmount(deltaText);
   const typedDelta = parsed != null && parsed > 0 ? parsed : null;
   const delta = typedDelta != null && parseAmount(trimNumber(typedDelta, dec)) === typedDelta ? typedDelta : null;
-  const apply = (next: number) => { onApply(next); setDeltaText(''); onOpen(false); };
+  const plus = delta != null ? adjustedField(base, delta, 1, dec) : null;
+  const minus = delta != null ? adjustedField(base, delta, -1, dec) : null;
   // Never greyed out — a dead button explains nothing — so a tap that cannot apply says why,
   // with the keyboard out of the way of the words.
   const tryApply = (sign: 1 | -1) => {
     (document.activeElement as HTMLElement | null)?.blur();
-    const next = delta != null ? base + sign * delta : null;
-    if (next != null && next >= 0) { apply(next); return; }
-    // A holding cannot go below nothing: taking out more than is there is a typo, not a request.
-    setRefusal(next != null ? 'بیشتر از اونی که داری نمی‌شه کم کرد.'
+    const next = sign > 0 ? plus : minus;
+    if (next != null) { onApply(next); return; }
+    // A holding cannot go below nothing.
+    setRefusal(delta != null ? 'بیشتر از اونی که داری نمی‌شه کم کرد.'
       : typedDelta != null ? null // the field already names the places
         : deltaText.trim() && parsed == null ? 'این عدد قابل خوندن نیست. فقط عدد وارد کن.'
           : 'مقدار تغییر رو بنویس.');
   };
+  // A label that stays, and a question with its unit, as every other field on the sheet asks.
+  const question = `چقدر ${unit} اضافه یا کم شده؟`;
   return (
-    <>
-      <p class="edit-caption" style={{ marginBottom: 'var(--xs)' }}>مقدار تغییر رو وارد کن</p>
+    <div class="adjust-panel">
+      <p class="adjust-question">{question}</p>
       <div class="bare-label">
-        <AmountField label={`مقدار تغییر ${unitFa}`} raw={deltaText} onRaw={(v) => { setDeltaText(v); setRefusal(null); }} decimals={9} words={false} autoFocus
-          error={typedDelta != null && delta == null ? (dec === 0 ? 'فقط عدد کامل وارد کن.' : `حداکثر ${faNumber(dec)} رقم اعشار وارد کن.`) : refusal} />
+        <AmountField label={question} raw={deltaText} onRaw={(v) => { setDeltaText(v); setRefusal(null); }} decimals={9} words={false} autoFocus
+          error={typedDelta != null && delta == null ? (dec === 0 ? 'فقط عدد کامل وارد کن.' : `حداکثر ${faNumber(dec)} رقم اعشار وارد کن.`) : refusal}
+          // Both sides' result before she picks one: an edge mis-tap flips a money adjustment's sign.
+          support={plus != null ? adjustOutcomeFa(plus, minus, unit) : null} />
       </div>
-      {/* Air between the two opposite intents: an edge mis-tap here flips a money adjustment's sign. */}
-      <div class="btn-row" style={{ gap: 'var(--m)' }}>
-        <PillButton label="＋ اضافه کن" onClick={() => tryApply(1)} />
-        <PillButton label="− کم کن" onClick={() => tryApply(-1)} />
-        <span class="spacer" />
-        <PillButton label="بستن" onClick={() => { setDeltaText(''); setRefusal(null); onOpen(false); }} />
+      {/* Two answers to one question, in equal cells with air between them, each led by the pen's mark. */}
+      <div class="adjust-answers">
+        <PillButton label="اضافه کن" onClick={() => tryApply(1)}><PlusMark size={18} /></PillButton>
+        <PillButton label="کم کن" onClick={() => tryApply(-1)}><MinusMark size={18} /></PillButton>
       </div>
-    </>
+    </div>
   );
 }
 

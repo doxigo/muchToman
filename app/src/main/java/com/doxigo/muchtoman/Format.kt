@@ -386,6 +386,24 @@ fun fieldNumber(value: Double): String =
     if (!value.isFinite()) "" else BigDecimal.valueOf(value).stripTrailingZeros().toPlainString()
 
 /**
+ * «اضافه یا کم کردن» on a holding: what [base] becomes with [delta] added ([sign] 1) or taken (−1),
+ * as the amount field will hold it — at the finer of the asset's places and the amount's own, which
+ * only erases binary noise (0.1 + 0.2), so a dust balance past [dec] is kept. Null below nothing:
+ * taking out more than is there is a typo, not a request. The preview and the tap both read this, so
+ * what the line under the field promises is what the field becomes.
+ */
+fun adjustedField(base: Double, delta: Double, sign: Int, dec: Int): String? {
+    val next = base + sign * delta
+    if (next < 0) return null
+    return trimNumber(next, maxOf(dec, fieldNumber(base).substringAfter('.', "").length))
+}
+
+/** Under the change she typed, before she picks a side: what each one makes the amount. */
+fun adjustOutcomeFa(plus: String, minus: String?, unit: String): String =
+    "اضافه کنی می‌شه ${groupDigits(plus).text} $unit" +
+        (minus?.let { "، کم کنی ${groupDigits(it).text} $unit" } ?: "") + "."
+
+/**
  * Digits grouped for reading while she types, so "85000000" is never a column of zeroes she
  * has to count. Carries the index maps the text field needs to keep the caret in the right
  * place across the separators we inject.

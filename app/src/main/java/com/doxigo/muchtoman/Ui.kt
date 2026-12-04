@@ -1898,18 +1898,37 @@ internal const val UNSAVED_LEAVE = "بستن بدون ذخیره"
  * given — three of them had drifted to three different gaps.
  *
  * More space above than below, because a heading belongs to what follows it.
+ *
+ * [act] is a pill that works on what the label heads — «اضافه یا کم کردن» on the amount's own
+ * question — set at the end of the line, as «تغییر نرخ» ends the rate's. Placed anywhere else it
+ * read as one more loose button between the fields. The label keeps its height on the page: the
+ * 44dp pill takes 12dp of the air above it, so the words sit where a plain label's would.
  */
 @Composable
-internal fun SheetLabel(text: String, modifier: Modifier = Modifier) {
-    Text(
-        text,
-        fontSize = 14.sp,
-        fontWeight = FontWeight.Bold,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = modifier
-            .padding(top = Space.xxl, bottom = Space.s, start = Space.xs)
-            .semantics { heading() },
-    )
+internal fun SheetLabel(text: String, modifier: Modifier = Modifier, act: (@Composable () -> Unit)? = null) {
+    val label = @Composable { labelModifier: Modifier ->
+        Text(
+            text,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = labelModifier.semantics { heading() },
+        )
+    }
+    if (act == null) {
+        label(modifier.padding(top = Space.xxl, bottom = Space.s, start = Space.xs))
+        return
+    }
+    Row(
+        modifier
+            .fillMaxWidth()
+            .padding(top = Space.xl, bottom = Space.xs),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Space.s),
+    ) {
+        label(Modifier.weight(1f).padding(start = Space.xs))
+        act()
+    }
 }
 
 /** How loudly a [PillButton] speaks. */
@@ -1941,6 +1960,9 @@ internal enum class ButtonVoice {
  *
  * [block] is the full-width answer at the foot of a sheet, a size up. There is no third size: a
  * commit at 60dp over a «انصراف» at 44 is two apps arguing on one sheet.
+ *
+ * [lead] is a pen mark before the label, in the label's ink — the «+» and «−» of a holding's
+ * adjust, drawn as every other mark is rather than typed as a «＋» glyph.
  */
 @Composable
 internal fun PillButton(
@@ -1950,6 +1972,7 @@ internal fun PillButton(
     voice: ButtonVoice = ButtonVoice.TONAL,
     enabled: Boolean = true,
     block: Boolean = false,
+    lead: (@Composable (ink: Color) -> Unit)? = null,
 ) {
     // Two sizes and no others (DESIGN.md § Buttons): every sheet once picked its own height.
     val fontSize = if (block) 16.sp else 14.sp
@@ -2000,16 +2023,19 @@ internal fun PillButton(
             .padding(horizontal = Space.l, vertical = Space.s),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            label,
-            fontSize = fontSize,
-            lineHeight = fontSize * 1.45f,
-            fontWeight = FontWeight.Bold,
-            color = ink,
-            textAlign = TextAlign.Center,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+            lead?.invoke(ink)
+            Text(
+                label,
+                fontSize = fontSize,
+                lineHeight = fontSize * 1.45f,
+                fontWeight = FontWeight.Bold,
+                color = ink,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
