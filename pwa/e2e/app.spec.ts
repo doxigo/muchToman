@@ -94,6 +94,24 @@ test('دارایی opens on its own title line, and the pill beside it adds', as
   await expect(page.getByRole('dialog', { name: 'چی می‌خوای اضافه کنی؟' })).toBeVisible();
 });
 
+test('what she paid rides on the holding and reads back as a gain', async ({ page }) => {
+  await onboard(page);
+  await page.getByRole('tab', { name: 'دارایی' }).click();
+  await page.getByRole('button', { name: 'اضافه کردن دارایی' }).click();
+  await page.getByRole('dialog', { name: 'چی می‌خوای اضافه کنی؟' }).getByRole('button', { name: /دلار آمریکا/ }).first().click();
+  const sheet = page.getByRole('dialog', { name: 'دلار آمریکا' });
+  await sheet.getByRole('textbox', { name: /^چقدر .* داری؟$/ }).pressSequentially('1000');
+  await sheet.getByRole('button', { name: 'قیمت خریدش رو بنویس' }).click();
+  await sheet.getByRole('textbox', { name: 'چند خریدی؟ به تومان' }).pressSequentially('50000000');
+  // 1,000 dollars at the fixture's 60,000 is 60 million: 10 million over what she paid.
+  await expect(sheet.getByText('۱۰ میلیون تومان سود، ۲۰٪')).toBeVisible();
+  await sheet.getByRole('button', { name: 'ذخیره', exact: true }).click();
+  await expect(sheet).toHaveCount(0);
+  await page.getByRole('button', { name: /دلار آمریکا/ }).first().click();
+  await expect(sheet.getByText('نسبت به چیزی که دادی')).toBeVisible();
+  await expect(sheet.getByText('۱۰ میلیون تومان سود، ۲۰٪')).toBeVisible();
+});
+
 test('the launcher shortcuts land on the sheet, the deck\'s tab and دارایی, once each', async ({ page }) => {
   await onboard(page);
   await page.goto('/?open=txn');

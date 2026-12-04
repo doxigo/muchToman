@@ -52,6 +52,20 @@ data class Holding(
      * asset id was the identity; [key], not this, is what anything else should compare.
      */
     val id: String = "",
+    /**
+     * What she paid for it, all of it, in Rial — her own statement, read only by the holding's sheet
+     * (`Paid.kt`): not the total, the history, the widget, the reports or the family share. Null on
+     * every holding saved before this existed, and whenever she leaves «چند خریدی؟» empty.
+     */
+    val paidRial: Long? = null,
+    /** The Tehran day she bought it, so the gain can be read in that day's dollars. Null: not said. */
+    val boughtOn: Long? = null,
+    /**
+     * How much of the asset [paidRial] bought — the amount on the sheet when she wrote it — so an
+     * amount that moves later (a wallet read, a loan) is costed at the same average. Null covers
+     * whatever the amount is, and always for a holding valued in Toman, whose amount is a valuation.
+     */
+    val paidFor: Double? = null,
 ) {
     /** What to print for this holding. Never blank: the asset's own name is the fallback. */
     fun nameOr(default: String): String = label.ifBlank { default }

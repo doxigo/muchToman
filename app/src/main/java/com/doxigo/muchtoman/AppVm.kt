@@ -400,6 +400,14 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         },
     )
 
+    /** «چند خریدی؟» and when, for the holding's sheet alone — see `Paid.kt`. Nothing else reads it. */
+    fun setPaid(key: String, paidRial: Long?, boughtOn: Long?, paidFor: Double?) {
+        val list = _state.value.holdings
+        val h = list.firstOrNull { it.key == key } ?: return
+        if (h.paidRial == paidRial && h.boughtOn == boughtOn && h.paidFor == paidFor) return
+        persist(list.map { if (it.key == key) it.copy(paidRial = paidRial, boughtOn = boughtOn, paidFor = paidFor) else it })
+    }
+
     /**
      * Writes the row [key] names, or adds one under that key if she has no such row yet — which
      * is how a second Tether beside the first one gets made: the picker hands out a fresh key

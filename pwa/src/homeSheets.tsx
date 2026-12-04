@@ -15,17 +15,19 @@ import type { AssetType, Kind } from './catalog';
 import { AssetGlyph, assetGlyph } from './assetGlyph';
 import {
   clearWalletError, connectWallet, currentEffective, currentTotals, isWalletAddressFormatValid, newHoldingId, recordSnapshot,
-  reinstateHolding, removeHolding, setExcluded, setHolding, setLabel, setOverride, useWealthStatus,
+  reinstateHolding, removeHolding, setExcluded, setHolding, setLabel, setOverride, setPaid, useWealthStatus,
 } from './data';
 import { bankCaptionFa, bankStaleDays, bankStaleFa, bankSwitchFa, useLedger } from './derived';
 import type { BankAccountView } from './derived';
 import { ActRow, DeleteRow } from './editsUi';
-import { bidi, faAgo, faCompact, faHeld, faNumber, faWords, faWordsToman, fieldNumber, parseAmount, tomanOf, trimNumber, moneyUnit, shownOf, tomanOfShown, showRial } from './format';
+import { bidi, faAgo, faCompact, faHeld, faNumber, faWords, faWordsToman, fieldNumber, parseAmount, tomanOf, trimNumber, moneyUnit, shownOf, tomanOfShown, showRial, today } from './format';
 import { forgetAccount, setBankBalance, toggleBankDisabled } from './ledger';
 import { BankLogo, FundLogo, WalletNetworkLogo, hasFundLogo } from './logos';
 import { holdingKey } from './model';
 import type { WalletOption } from './model';
 import { closePage, closeSheet, openPage, openSheet, registerPage, registerSheet, showNotice } from './nav';
+import { paidForOnSave } from './paid';
+import { PaidSection, usePaidDraft } from './paidUi';
 import { SettingCard } from './settings';
 import { pref, textSize, useData } from './state';
 import { AmountField, PillButton, Screen, SegmentedChoice, Sheet, SheetDelete, SheetLabel, SheetTitle, TextField } from './ui';
@@ -343,6 +345,13 @@ function EditHoldingSheet(props: { typeId: string; holdingKey: string }) {
   useEffect(() => () => { open.current = false; nameIt(); }, []);
 
   const saveLabel = () => { setLabel(key, labelText); setNaming(false); };
+  // Cash has no price to have paid: Toman is Toman.
+  const buys = typeId !== TOMAN_ID;
+  const paid = usePaidDraft(holding);
+  const day = today();
+  const amountHeld = amount == null ? null : inMoney ? tomanOfShown(amount) : amount;
+  // After the amount, like the name: while adding there is no row to write to until then.
+  const paidIt = () => setPaid(key, paid.paidRial, paid.boughtOn, paidForOnSave(paid.paidRial, paid.edited, amountHeld, holding, inMoney));
 
   const save = () => {
     // Never greyed out for an unfinished form — a dead button explains nothing — so a tap that
@@ -350,10 +359,11 @@ function EditHoldingSheet(props: { typeId: string; holdingKey: string }) {
     (document.activeElement as HTMLElement | null)?.blur();
     if (source === 'MANUAL') {
       setManualSubmitted(true);
-      if (manualAmount != null) {
+      if (manualAmount != null && paid.ok(day)) {
         // After the amount, never before: a name is written onto a row by its key.
         setHolding(key, typeId, inMoney ? tomanOfShown(manualAmount) : manualAmount);
         nameIt();
+        paidIt();
         closeSheet();
       }
       return;
@@ -362,7 +372,8 @@ function EditHoldingSheet(props: { typeId: string; holdingKey: string }) {
     if (!selectedWallet) return;
     if (!walletAddress.trim()) setLocalWalletError('آدرس عمومی کیف پول رو وارد کن.');
     else if (!isWalletAddressFormatValid(selectedWallet.network, walletAddress)) setLocalWalletError('این آدرس با شبکه انتخاب‌شده جور نیست.');
-    else void connectWallet(key, typeId, selectedWallet, walletAddress.trim()).then((ok) => { if (ok) { nameIt(); if (open.current) closeSheet(); } });
+    // Otherwise the purchase fields say why, under themselves.
+    else if (paid.ok(day)) void connectWallet(key, typeId, selectedWallet, walletAddress.trim()).then((ok) => { if (ok) { nameIt(); paidIt(); if (open.current) closeSheet(); } });
   };
 
   const remove = () => {
@@ -501,6 +512,9 @@ function EditHoldingSheet(props: { typeId: string; holdingKey: string }) {
             </div>
           </div>
         ))}
+
+        {buys && <PaidSection draft={paid} type={type} holding={holding} amount={amountHeld} rate={previewRate}
+          rateHistory={pref('rateHistory')} usdNow={rateIn(effective, 'usd')} today={day} />}
 
         {current != null && (
           <div style={{ marginTop: 'var(--m)' }}>

@@ -675,6 +675,14 @@ export function setLabel(key: string, label: string): void {
   persist(pref('holdings').map((h) => (holdingKey(h) === key ? { ...h, label: label.trim().slice(0, 32) } : h)));
 }
 
+/** «چند خریدی؟» and when, for the holding's sheet alone — see paid.ts. Nothing else reads it. */
+export function setPaid(key: string, paidRial: number | null, boughtOn: number | null, paidFor: number | null): void {
+  const list = pref('holdings');
+  const h = list.find((x) => holdingKey(x) === key);
+  if (!h || ((h.paidRial ?? null) === paidRial && (h.boughtOn ?? null) === boughtOn && (h.paidFor ?? null) === paidFor)) return;
+  persist(list.map((x) => (x === h ? { ...x, paidRial, boughtOn, paidFor } : x)));
+}
+
 /** A rainy-day asset: stays on the list, drops out of the total — and the chart rebases, not steps. */
 export function setExcluded(key: string, excluded: boolean): void {
   const before = currentTotals();

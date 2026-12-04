@@ -1548,6 +1548,9 @@ private fun AppScreens(
             },
             onRate = { r -> vm.setOverride(typeId, r) },
             onLabel = { name -> vm.setLabel(key, name) },
+            rateHistory = state.rateHistory,
+            usdNow = effective["usd"],
+            onPaid = { rial, day, covers -> vm.setPaid(key, rial, day, covers) },
             onDismiss = { editing = null },
             // Something she can hand over by the unit — cash, coins, gold, a currency — that she
             // counts by hand; a wallet's figure is the chain's, and a house is not lent by the gram.

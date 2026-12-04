@@ -208,6 +208,14 @@ export interface Holding {
   label: string;
   /** Blank on rows from before per-row ids; `key` falls back to the type. */
   id: string;
+  /**
+   * What she paid for it, all of it, in Rial; the Tehran day she bought it; and how much of the asset
+   * that figure bought (Data.kt Holding). Read only by the holding's sheet (paid.ts) — never the total,
+   * the history or the family share. Absent on everything saved before them, and when she left them empty.
+   */
+  paidRial?: number | null;
+  boughtOn?: number | null;
+  paidFor?: number | null;
 }
 export const holdingKey = (h: Holding): string => h.id || h.typeId;
 

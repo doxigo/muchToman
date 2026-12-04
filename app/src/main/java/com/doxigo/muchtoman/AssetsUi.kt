@@ -911,6 +911,10 @@ internal fun EditSheet(
     onDismiss: () -> Unit,
     /** «به کسی قرض دادم» — null where this holding is not something one lends. See `Loans.kt`. */
     onLend: (() -> Unit)? = null,
+    /** «چند خریدی؟» — the dollar on each day, today's, and the save. See `PaidUi.kt`. */
+    rateHistory: Map<Long, Double> = emptyMap(),
+    usdNow: Double? = null,
+    onPaid: (paidRial: Long?, boughtOn: Long?, paidFor: Double?) -> Unit = { _, _, _ -> },
 ) {
     // Cash, a bank and a house are typed as money, so in her unit ([showRial]). Everything below
     // works in what the field holds; only this seed and the save convert.
@@ -987,6 +991,13 @@ internal fun EditSheet(
     // Nothing to write to while adding: there is no row until ذخیره makes one, and that path
     // calls this itself, in order.
     val nameIt = { if (labelText.trim() != holding?.label.orEmpty()) onLabel(labelText) }
+    // Cash has no price to have paid: Toman is Toman.
+    val buys = type.id != TOMAN_ID
+    val paid = rememberPaidDraft(key, holding)
+    val today = rememberTehranDay()
+    val amountHeld = amount?.let { if (inMoney) tomanOfShown(it) else it }
+    // After the amount, like the name: while adding there is no row to write to until then.
+    val paidIt = { onPaid(paid.paidRial, paid.boughtOn, paidForOnSave(paid.paidRial, paid.edited, amountHeld, holding, inMoney)) }
 
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
@@ -1496,6 +1507,8 @@ internal fun EditSheet(
                 }
             }
 
+            if (buys) PaidSection(paid, type, holding, amountHeld, previewRate, rateHistory, usdNow, today)
+
             if (current != null) {
                 Spacer(Modifier.height(Space.m))
                 // toggleable on the row: label and switch become one named control, and the
@@ -1544,7 +1557,9 @@ internal fun EditSheet(
                     // and while adding there is no such row until this save makes one.
                     if (source == AmountSource.MANUAL) {
                         manualSubmitted = true
-                        if (manualAmount != null) close { onSaveManual(if (inMoney) tomanOfShown(manualAmount) else manualAmount); nameIt() }
+                        if (manualAmount != null && paid.ok(today)) {
+                            close { onSaveManual(if (inMoney) tomanOfShown(manualAmount) else manualAmount); nameIt(); paidIt() }
+                        }
                     } else {
                         // Never null here: the network choice always holds one of its options.
                         val option = selectedWallet ?: return@PillButton
@@ -1552,8 +1567,8 @@ internal fun EditSheet(
                             localWalletError = "آدرس عمومی کیف پول رو وارد کن."
                         } else if (!isWalletAddressFormatValid(option.network, walletAddress)) {
                             localWalletError = "این آدرس با شبکه انتخاب‌شده جور نیست."
-                        } else {
-                            onSaveWallet(option, walletAddress.trim()) { nameIt(); close(onDismiss) }
+                        } else if (paid.ok(today)) { // otherwise the purchase fields say why, under themselves
+                            onSaveWallet(option, walletAddress.trim()) { nameIt(); paidIt(); close(onDismiss) }
                         }
                     }
                 },
