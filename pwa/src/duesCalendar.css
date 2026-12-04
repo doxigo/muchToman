@@ -24,6 +24,9 @@
 /* The digits in the tone, not ink: at 16% a disc alone reads as mud on the dark theme. */
 .dc-day.has .dc-num { font-weight: 800; color: var(--tone); background: color-mix(in srgb, var(--tone) 16%, transparent); }
 .dc-dots { display: flex; gap: 3px; height: 5px; margin-top: 3px; }
+/* خانه's reading (Home.kt DuesHomeMonth): the same cell a size down, and a day with dues is a button. */
+.dc-grid.compact .dc-num { width: 30px; height: 30px; font-size: calc(14px * var(--text)); }
+button.dc-day { width: 100%; border: 0; border-radius: var(--r-field); background: none; color: inherit; font: inherit; }
 .dc-dots > i { width: 5px; height: 5px; border-radius: 50%; }
 
 /* A row leads with its day, on the grid's own disc. */

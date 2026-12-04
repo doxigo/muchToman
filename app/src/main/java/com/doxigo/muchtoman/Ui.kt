@@ -987,7 +987,7 @@ private fun AppScreens(
             days = maxOf(14, state.installmentReminder),
         )
     }
-    // This month in the dues calendar, for خانه's door to it — null with nothing falling due in it.
+    // This month in the dues calendar, for خانه's card of it — null with nothing falling due in it.
     val duesNow = remember(state.ledger, state.installmentReminder) {
         val today = tehranDay(System.currentTimeMillis())
         duesMonth(

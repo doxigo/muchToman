@@ -37,7 +37,8 @@ import { BudgetLevel, budgetNoteFa, budgetShareFa } from './budget';
 import type { BudgetProgress } from './budget';
 import { chequeWhenFa, dueSoon } from './cheques';
 import type { DueItem } from './cheques';
-import { duesHomeFa, duesMonth } from './duesCalendar';
+import { duesHomeFa, duesKeyFa, duesMonth } from './duesCalendar';
+import { MonthGrid, toneOf } from './duesCalendarUi';
 import type { DuesMonth } from './duesCalendar';
 import { BankLogo } from './logos';
 import { buildStory, monthLeftFa, reportMonthOf } from './reports';
@@ -320,7 +321,7 @@ function TabSections({ view, total, effective, list, coins }: {
   // آینده's next two weeks — or the reminder's own window, where she has set a longer one.
   const due = useMemo(() => dueSoon(plans.cheques, plans.installments, view.bankAccounts, tehranDay(Date.now()),
     installmentDays, Math.max(14, installmentDays)), [plans, view, installmentDays]);
-  // This month in the dues calendar, for خانه's door to it — null with nothing falling due in it.
+  // This month in the dues calendar, for خانه's card of it — null with nothing falling due in it.
   const duesNow = useMemo(() => {
     const today = tehranDay(Date.now());
     const month = duesMonth(reportMonthOf(today), plans.installments, [...plans.cheques, ...plans.passedCheques], today,
@@ -402,9 +403,10 @@ const FUTURE_ROWS = 4;
 const FUTURE_CAPS = 3;
 
 /**
- * آینده at a glance (Home.kt FutureSummary): what falls due soon, then the dues calendar's door with
- * the month as a whole, then the caps furthest along. Not a strip of the week's days: the rows already
- * say when each due falls, in words; what they cannot say is the month, and that is the calendar's line.
+ * آینده at a glance (Home.kt FutureSummary): what falls due soon, then this month in the dues calendar,
+ * then the caps furthest along. The rows and the month say different things, so both stay: the rows are
+ * what needs her next, with its figure and its warning in words; the month is where in it the dues fall
+ * and how much of it is done. The card carries no figure, and the rows come first: what asks for her leads.
  */
 function FutureSummary({ due, month, budgets, custom }: {
   due: DueItem[]; month: DuesMonth | null; budgets: BudgetProgress[]; custom: Record<string, CategoryGlyph>;
@@ -414,7 +416,7 @@ function FutureSummary({ due, month, budgets, custom }: {
   return (
     <div class="future">
       {due.slice(0, FUTURE_ROWS).map((item) => <DueRow key={`${item.title}:${item.day}`} item={item} today={today} />)}
-      {month && <DuesHomeDoor month={month} />}
+      {month && <DuesHomeMonth month={month} today={today} />}
       {caps.length > 0 && (due.length > 0 || month) && <span class="future-gap" />}
       {caps.map((b) => <BudgetLine key={b.goal.id} budget={b} custom={custom} />)}
     </div>
@@ -422,19 +424,26 @@ function FutureSummary({ due, month, budgets, custom }: {
 }
 
 /**
- * The dues calendar's door (Home.kt DuesHomeDoor), in the rows' own make: a `primaryContainer` disc —
- * a door, never a control — with the calendar's mark, its name, the month in a line, and the chevron.
+ * This month in the dues calendar (Home.kt DuesHomeMonth), on a home card's make: the head is the door —
+ * its name and the month in a line — then the page's own grid a size down, every day with a due a way
+ * in too, then the key to its colours in words, unspoken since each day already says its state.
  */
-function DuesHomeDoor({ month }: { month: DuesMonth }) {
+function DuesHomeMonth({ month, today }: { month: DuesMonth; today: number }) {
+  const open = () => openPage('dues');
   return (
-    <button type="button" class="due-row" onClick={() => openPage('dues')}>
-      <span class="due-mark door"><CategoryIcon glyph="INSTALMENT" size={20} /></span>
-      <span class="grow due-text">
-        <span class="due-title">تقویم سررسیدها</span>
-        <span class="due-line">{duesHomeFa(month)}</span>
-      </span>
-      <Chevron size={18} />
-    </button>
+    <div class="dues-home">
+      <button type="button" class="dues-home-head" onClick={open}>
+        <span class="grow">
+          <span class="dues-home-title">تقویم سررسیدها</span>
+          <span class="dues-home-line">{duesHomeFa(month)}</span>
+        </span>
+        <Chevron size={18} />
+      </button>
+      <MonthGrid month={month} today={today} compact onDay={open} />
+      <div class="dues-key" aria-hidden="true">
+        {duesKeyFa(month).map(([state, word]) => <span key={state}><i style={{ background: toneOf([state]) }} />{word}</span>)}
+      </div>
+    </div>
   );
 }
 

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -707,13 +708,14 @@ private const val FUTURE_CAPS = 3
 
 /**
  * آینده at a glance: what falls due soon — the cheques with their banks' logos as آینده draws
- * them, the next payment of each plan — then the door to the dues calendar with the month as a
- * whole, and then the caps furthest along. Every row is a way into آینده, the same door as the head
- * over it; the calendar's row is the way into the calendar.
+ * them, the next payment of each plan — then this month in the dues calendar, and then the caps
+ * furthest along. Every row is a way into آینده, the same door as the head over it; the month's card
+ * is the way into the calendar.
  *
- * Not a strip of the week's days: the rows already say when each due falls, in words, so a strip
- * would draw the same dates a second time. What the rows cannot say is the month — how many fall in
- * it, how many are paid — and that is the calendar's line here.
+ * The rows and the month say different things, so both stay: the rows are what needs her next, with
+ * its figure and its warning in words, reaching back to a payment months behind; the month is where in
+ * it the dues fall and how much of it is done, which no list of four can draw. The card carries no
+ * figure — the rows have them — and the rows come first, because what is asking for her leads.
  */
 @Composable
 fun FutureSummary(
@@ -728,7 +730,11 @@ fun FutureSummary(
     val today = rememberTehranDay()
     Column(modifier) {
         due.take(FUTURE_ROWS).forEach { DueRow(it, today, onOpen) }
-        month?.let { DuesHomeDoor(it, onOpenDues) }
+        // Space.s over the card either way: under the rows, or under the section head as its first card.
+        month?.let {
+            Spacer(Modifier.height(Space.s))
+            DuesHomeMonth(it, today, onOpenDues)
+        }
         val caps = budgets.sortedByDescending { it.percent }.take(FUTURE_CAPS)
         if (caps.isNotEmpty()) {
             if (due.isNotEmpty() || month != null) Spacer(Modifier.height(Space.s))
@@ -738,48 +744,66 @@ fun FutureSummary(
 }
 
 /**
- * The dues calendar's door, in the rows' own make: a `primaryContainer` disc — a door, never a
- * control — with the calendar's mark, its name, the month in a line, and the chevron.
+ * This month in the dues calendar, on a card of [HomeCard]'s make: the head is the door — its name and
+ * the month in a line, «این ماه ۷ سررسید داری، ۲ تا پرداخت شده» — then the page's own grid, a size
+ * down, every day that has a due a way in too; then the key to its colours in words. The head and
+ * each day are their own spoken sentences, so the card itself is not one door as [HomeCard] is.
  */
 @Composable
-private fun DuesHomeDoor(month: DuesMonth, onOpen: () -> Unit) {
-    Row(
+private fun DuesHomeMonth(month: DuesMonth, today: Long, onOpen: () -> Unit) {
+    Column(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(Radius.field))
-            .clickable(role = Role.Button, onClick = onOpen)
-            .padding(vertical = Space.s, horizontal = Space.xs),
-        verticalAlignment = Alignment.CenterVertically,
+            .clip(RoundedCornerShape(Radius.card))
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .padding(horizontal = Space.s)
+            .padding(top = Space.s, bottom = Space.l),
     ) {
-        Box(
+        Row(
             Modifier
-                .size(36.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.primaryContainer),
-            contentAlignment = Alignment.Center,
-        ) { GlyphIcon(CategoryGlyph.INSTALMENT, MaterialTheme.colorScheme.onPrimaryContainer, size = 20.dp) }
-        Spacer(Modifier.width(Space.m))
-        Column(Modifier.weight(1f)) {
-            Text(
-                "تقویم سررسیدها",
-                fontSize = 16.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            Text(
-                duesHomeFa(month),
-                fontSize = 13.sp,
-                lineHeight = 20.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 2.dp),
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(Radius.field))
+                .clickable(role = Role.Button, onClick = onOpen)
+                .heightIn(min = 48.dp)
+                .padding(horizontal = Space.s, vertical = Space.s),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("تقویم سررسیدها", fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.onSurface)
+                Text(
+                    duesHomeFa(month),
+                    fontSize = 13.sp,
+                    lineHeight = 20.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+            }
+            Icon(
+                Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp),
             )
         }
-        Icon(
-            Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(18.dp),
-        )
+        Spacer(Modifier.height(Space.s))
+        MonthGrid(month, today, compact = true, onDay = onOpen)
+        // The key, quiet and unspoken: every day cell already says its state in words.
+        FlowRow(
+            Modifier
+                .fillMaxWidth()
+                .padding(top = Space.m, start = Space.s, end = Space.s)
+                .clearAndSetSemantics {},
+            horizontalArrangement = Arrangement.spacedBy(Space.l),
+            verticalArrangement = Arrangement.spacedBy(Space.xs),
+        ) {
+            duesKeyFa(month).forEach { (state, word) ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(6.dp).clip(CircleShape).background(dueTone(listOf(state))))
+                    Spacer(Modifier.width(6.dp))
+                    Text(word, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
     }
 }
 

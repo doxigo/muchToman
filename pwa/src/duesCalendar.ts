@@ -143,6 +143,18 @@ export const duesPaidFa = (month: DuesMonth): string =>
   (month.dues.some((d) => d.units != null && d.rial != null) ? 'به نرخ امروز. ' : '') +
   `${faNumber(month.paid)} از ${faNumber(month.dues.length)} تا پرداخت شده.`;
 
+/**
+ * The key under خانه's month (DuesCalendar.kt duesKeyFa): a word for each colour its grid draws, most
+ * pressing first, and only the colours this month has. «نزدیک» stands for امروز and the countdown
+ * together, which the grid tints alike; each due's own state is the page's word, so a key that said
+ * more would be the rows again.
+ */
+export function duesKeyFa(month: DuesMonth): [DueState, string][] {
+  const drawn = new Set<DueState>(month.dues.map((d) => (d.state === 'TODAY' ? 'SOON' : d.state)));
+  const key: [DueState, string][] = [['LATE', 'عقب افتاده'], ['SOON', 'نزدیک'], ['LATER', 'زمان‌بندی‌شده'], ['PAID', 'پرداخت‌شده']];
+  return key.filter(([state]) => drawn.has(state));
+}
+
 /** «آذر ۱۴۰۵ سررسیدی نداره.» */
 export const duesEmptyFa = (month: ReportMonth): string => `${month.fa} سررسیدی نداره.`;
 

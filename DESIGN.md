@@ -135,15 +135,20 @@ Radius scale: field 14 · card 18 · group 22 · sheet 28 · hero 34 · pill ∞
     rows are not a whole day), and دفتر's own review pill on the head's line, opening the deck.
   - **آینده**: what falls due in two weeks (or the reminder's window, if longer) — cheques with
     their bank's logo, each plan's next payment — with the cheque card's own warning in ink under
-    the name and the countdown in amber beside the figure, bold `error` once past; then the dues
-    calendar's door in the rows' own make (`DuesHomeDoor`, `.due-mark.door`: a `primaryContainer`
-    disc, «تقویم سررسیدها», and the month in a line — «این ماه ۷ سررسید داری، ۲ تا پرداخت شده»),
-    present while this month has a due; then the three
-    caps furthest along, each with the budget card's own sentence under its bar
+    the name and the countdown in amber beside the figure, bold `error` once past; then this
+    month in the dues calendar, on a home card (`DuesHomeMonth`, `.dues-home`), present while this
+    month has a due: its head is the door — «تقویم سررسیدها», the month in a line («این ماه ۷ سررسید
+    داری، ۲ تا پرداخت شده») and the chevron — then the calendar page's own grid a size down
+    (`MonthGrid(compact)`: 30dp discs, 14sp digits), each day with a due a way in too, then the key
+    to its colours in words, only those the month draws («عقب افتاده»، «نزدیک»، «زمان‌بندی‌شده»،
+    «پرداخت‌شده», `duesKeyFa`), unspoken because every cell already says its state. Unlike the other
+    home cards it is not one door with one sentence: the head and each day speak for themselves. Then
+    the three caps furthest along, each with the budget card's own sentence under its bar
     (`budgetNoteFa`), so amber is never colour alone. This is where the old attention card went:
-    the thing asking for her is said in the row it is about. Not a strip of the week's days: the
-    rows already say when each due falls, in words, and a strip would draw those dates twice; the
-    month — how many, how many paid — is what the rows cannot say.
+    the thing asking for her is said in the row it is about. The rows and the month both stay, the
+    rows first: the rows are what needs her next, with its figure and its warning, reaching back to a
+    payment months behind; the month is where in it the dues fall and how much of it is done, which a
+    list of four cannot draw. The card carries no figure, so nothing is said twice.
   - **دارایی**: «به دلار» (the change pill's 30 days in Toman against the dollar's rate over the
     same days, and what that leaves in dollars) and «پولت کجاست» (the composition, largest first,
     led by the Toman share and what that Toman would have bought at the dollar of 30 days ago, in

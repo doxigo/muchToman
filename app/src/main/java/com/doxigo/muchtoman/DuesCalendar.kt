@@ -152,6 +152,21 @@ fun duesPaidFa(month: DuesMonth): String =
     (if (month.dues.any { it.units != null && it.rial != null }) "به نرخ امروز. " else "") +
         "${faNumber(month.paid.toDouble())} از ${faNumber(month.dues.size.toDouble())} تا پرداخت شده."
 
+/**
+ * The key under خانه's month: a word for each colour its grid draws, most pressing first, and only the
+ * colours this month has. «نزدیک» stands for امروز and the countdown together, which the grid tints alike;
+ * each due's own state is the page's word ([dueStateFa]), so a key that said more would be the rows again.
+ */
+fun duesKeyFa(month: DuesMonth): List<Pair<DueState, String>> {
+    val drawn = month.dues.map { if (it.state == DueState.TODAY) DueState.SOON else it.state }.toSet()
+    return listOf(
+        DueState.LATE to "عقب افتاده",
+        DueState.SOON to "نزدیک",
+        DueState.LATER to "زمان‌بندی‌شده",
+        DueState.PAID to "پرداخت‌شده",
+    ).filter { it.first in drawn }
+}
+
 /** «آذر ۱۴۰۵ سررسیدی نداره.» */
 fun duesEmptyFa(month: ReportMonth): String = "${month.fa} سررسیدی نداره."
 

@@ -127,9 +127,17 @@
 .future-gap { display: block; height: var(--s); }
 .due-row { display: flex; align-items: center; gap: var(--m); width: 100%; padding: var(--s) var(--xs); border: 0; border-radius: var(--r-field); background: none; color: var(--on-surface); text-align: start; }
 .due-mark { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: 50%; background: var(--surface-variant); color: var(--on-surface-variant); }
-/* A primaryContainer disc is a door: the dues calendar's row, with its chevron muted at the end. */
-.due-mark.door { background: var(--primary-container); color: var(--on-primary-container); }
-.due-row > svg:last-child { flex: none; color: var(--on-surface-variant); }
+/* This month in the dues calendar (Home.kt DuesHomeMonth): a home card whose head is the door, then the page's grid a size down, then its key. */
+.dues-home { padding: var(--s) var(--s) var(--l); border-radius: var(--r-card); background: var(--surface-variant); }
+.due-row + .dues-home { margin-top: var(--s); }
+.dues-home-head { display: flex; align-items: center; gap: var(--m); width: 100%; min-height: 48px; padding: var(--s); border: 0; border-radius: var(--r-field); background: none; color: var(--on-surface); text-align: start; }
+.dues-home-head > svg { flex: none; color: var(--on-surface-variant); }
+.dues-home-title { display: block; font-size: calc(15px * var(--text)); font-weight: 800; }
+.dues-home-line { display: block; margin-top: 2px; font-size: calc(13px * var(--text)); line-height: calc(20px * var(--text)); color: var(--on-surface-variant); }
+.dues-home .dc-grid { margin-top: var(--s); }
+.dues-key { display: flex; flex-wrap: wrap; gap: var(--xs) var(--l); margin-top: var(--m); padding: 0 var(--s); font-size: calc(12px * var(--text)); color: var(--on-surface-variant); }
+.dues-key > span { display: inline-flex; align-items: center; gap: 6px; }
+.dues-key i { flex: none; width: 6px; height: 6px; border-radius: 50%; }
 .due-text { display: flex; flex-direction: column; }
 .due-title { font-size: calc(16px * var(--text)); font-weight: 600; }
 .due-line { margin-top: 2px; font-size: calc(13px * var(--text)); line-height: calc(20px * var(--text)); color: var(--on-surface-variant); }

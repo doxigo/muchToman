@@ -11,7 +11,7 @@ import { usePlans } from './budgetUi';
 import {
   DUES_AHEAD_FA, duesBounds, duesDayFa, duesDoorFa, duesEmptyFa, duesMonth, duesPaidFa, dueStateFa,
 } from './duesCalendar';
-import type { DueState, MonthDue } from './duesCalendar';
+import type { DueState, DuesMonth, MonthDue } from './duesCalendar';
 import { MONTHS, WEEKDAYS, bidi, faCompact, faNumber, faWeekday, moneyUnit, today as tehranToday, tomanOf } from './format';
 import { Chevron } from './icons';
 import { installmentsUnpricedFa } from './installments';
@@ -29,7 +29,7 @@ import './duesCalendar.css';
 const soonDays = (): number => Math.max(14, pref('installmentReminder'));
 
 /** The colour that confirms a day's or a row's words: late, near, ahead, or paid. */
-function toneOf(states: readonly DueState[]): string {
+export function toneOf(states: readonly DueState[]): string {
   if (states.includes('LATE')) return 'var(--error)';
   if (states.includes('TODAY') || states.includes('SOON')) return 'var(--secondary)';
   if (states.includes('LATER')) return 'var(--primary)';
@@ -70,9 +70,6 @@ function DuesPage() {
   if (month.compareTo(bounds.first) < 0) month = bounds.first;
   if (month.compareTo(bounds.last) > 0) month = bounds.last;
   const dues = duesMonth(month, plans.installments, cheques, today, soonDays());
-  const start = month.startDay;
-  const lead = start - weekStart(start);
-  const days = Array.from({ length: month.endDay - start }, (_, i) => start + i);
 
   return (
     <Screen title="تقویم سررسیدها" back tabs={false}>
@@ -84,12 +81,7 @@ function DuesPage() {
       </div>
       {!month.equals(here) && <div class="dc-back"><PillButton label="برگشت به این ماه" onClick={() => setShown(here.startDay)} /></div>}
 
-      {/* شنبه first, laid right to left by the page's own direction. The letters are not read out: every cell says its date. */}
-      <div class="dc-grid">
-        {WEEKDAYS.map((w) => <span key={w} class="dc-weekday" aria-hidden="true">{w.slice(0, 1)}</span>)}
-        {Array.from({ length: lead }, (_, i) => <span key={`lead${i}`} aria-hidden="true" />)}
-        {days.map((day) => <DayCell key={day} day={day} dues={dues.dues.filter((d) => d.day === day)} today={today} />)}
-      </div>
+      <MonthGrid month={dues} today={today} />
 
       {dues.dues.length === 0 ? <p class="dc-note">{duesEmptyFa(month)}</p> : (
         <>
@@ -114,20 +106,45 @@ function DuesPage() {
 }
 
 /**
+ * شنبه first, laid right to left by the page's own direction (DuesCalendarUi.kt MonthGrid). The letters
+ * are not read out: every cell says its date. [compact] is خانه's reading, inside a card: a smaller disc,
+ * the same cell. [onDay], where given, makes each day that has a due a way in — on خانه, to this page.
+ */
+export function MonthGrid({ month, today, compact = false, onDay }: {
+  month: DuesMonth; today: number; compact?: boolean; onDay?: () => void;
+}) {
+  const start = month.month.startDay;
+  const lead = start - weekStart(start);
+  const days = Array.from({ length: month.month.endDay - start }, (_, i) => start + i);
+  return (
+    <div class={`dc-grid${compact ? ' compact' : ''}`}>
+      {WEEKDAYS.map((w) => <span key={w} class="dc-weekday" aria-hidden="true">{w.slice(0, 1)}</span>)}
+      {Array.from({ length: lead }, (_, i) => <span key={`lead${i}`} aria-hidden="true" />)}
+      {days.map((day) => <DayCell key={day} day={day} dues={month.dues.filter((d) => d.day === day)} today={today} onOpen={onDay} />)}
+    </div>
+  );
+}
+
+/**
  * One day (DuesCalendarUi.kt DayCell): its number on a disc in the tone of what falls due on it (the
  * ledger's category disc, at 16%), ringed when it is today, a dot under it per due in that due's own
- * tone — and one sentence for all of it.
+ * tone — and one sentence for all of it. A button when it has dues and somewhere to open.
  */
-function DayCell({ day, dues, today }: { day: number; dues: MonthDue[]; today: number }) {
+function DayCell({ day, dues, today, onOpen }: { day: number; dues: MonthDue[]; today: number; onOpen?: () => void }) {
+  const Tag = onOpen && dues.length ? 'button' : 'div';
   return (
-    <div class={`dc-day${day === today ? ' today' : ''}${dues.length ? ' has' : ''}`} style={{ '--tone': toneOf(dues.map((d) => d.state)) }}>
+    <Tag
+      {...(Tag === 'button' ? { type: 'button', onClick: onOpen } : {})}
+      class={`dc-day${day === today ? ' today' : ''}${dues.length ? ' has' : ''}`}
+      style={{ '--tone': toneOf(dues.map((d) => d.state)) }}
+    >
       <span class="sr">{duesDayFa(day, dues, today)}</span>
       <span class="figure dc-num" aria-hidden="true">{faNumber(jalaliOf(day).day)}</span>
       {/* ponytail: three dots at most — four dues on one day is rare, and the sentence and the rows count them all. */}
       <span class="dc-dots" aria-hidden="true">
         {dues.slice(0, 3).map((d, i) => <i key={i} style={{ background: toneOf([d.state]) }} />)}
       </span>
-    </div>
+    </Tag>
   );
 }
 

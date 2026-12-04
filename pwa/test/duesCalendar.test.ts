@@ -2,8 +2,9 @@
 import { describe, expect, it } from 'vitest';
 import { newCheque } from '../src/cheques';
 import {
-  duesBounds, duesDayFa, duesDoorFa, duesEmptyFa, duesHomeFa, duesMonth, duesPaidFa, dueStateFa,
+  duesBounds, duesDayFa, duesDoorFa, duesEmptyFa, duesHomeFa, duesKeyFa, duesMonth, duesPaidFa, dueStateFa,
 } from '../src/duesCalendar';
+import type { DueState } from '../src/duesCalendar';
 import { GoalKind, GoalPeriod } from '../src/goals';
 import { installmentProgress } from '../src/installments';
 import { jalaliDay, jalaliMonthsAfter } from '../src/jalali';
@@ -151,5 +152,15 @@ describe('dues calendar', () => {
     const one = [progress(plan(), today, 1)];
     expect(duesHomeFa(duesMonth(shahrivar, one, [], today, 14))).toBe('این ماه ۱ سررسید داری، ۱ تا پرداخت شده');
     expect(duesHomeFa(duesMonth(mehr, one, [], today, 14))).toBe('این ماه ۱ سررسید داری');
+  });
+
+  it("home's key names only the colours the month draws, today with the near ones", () => {
+    const key = (...states: DueState[]) => duesKeyFa({
+      month: mehr, totalRial: null, unpriced: [], paid: 0,
+      dues: states.map((state) => ({ id: 'x', kind: 'BILL' as const, title: 'اجاره', day: 0, rial: 1, state })),
+    }).map(([, word]) => word);
+    expect(key('PAID', 'LATER', 'TODAY', 'LATE')).toEqual(['عقب افتاده', 'نزدیک', 'زمان‌بندی‌شده', 'پرداخت‌شده']);
+    expect(key('TODAY', 'SOON')).toEqual(['نزدیک']);
+    expect(key()).toEqual([]);
   });
 });

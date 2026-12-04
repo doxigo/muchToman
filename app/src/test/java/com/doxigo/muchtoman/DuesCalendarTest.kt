@@ -167,4 +167,17 @@ class DuesCalendarTest {
         assertEquals("این ماه ۱ سررسید داری، ۱ تا پرداخت شده", duesHomeFa(duesMonth(shahrivar, one, emptyList(), today, 14)))
         assertEquals("این ماه ۱ سررسید داری", duesHomeFa(duesMonth(mehr, one, emptyList(), today, 14)))
     }
+
+    @Test
+    fun `home's key names only the colours the month draws, today with the near ones`() {
+        fun key(vararg states: DueState) = duesKeyFa(
+            DuesMonth(mehr, states.map { MonthDue("x", DueKind.BILL, "اجاره", 0, 1, it) }, null, emptyList(), 0),
+        ).map { it.second }
+        assertEquals(
+            listOf("عقب افتاده", "نزدیک", "زمان‌بندی‌شده", "پرداخت‌شده"),
+            key(DueState.PAID, DueState.LATER, DueState.TODAY, DueState.LATE),
+        )
+        assertEquals(listOf("نزدیک"), key(DueState.TODAY, DueState.SOON))
+        assertEquals(emptyList<String>(), key())
+    }
 }

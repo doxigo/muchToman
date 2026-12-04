@@ -275,7 +275,7 @@ private fun MonthStepper(month: ReportMonth, here: ReportMonth, bounds: ClosedRa
 
 /** The colour that confirms a day's or a row's words: late, near, ahead, or paid. */
 @Composable
-private fun dueTone(states: Collection<DueState>): Color = when {
+internal fun dueTone(states: Collection<DueState>): Color = when {
     DueState.LATE in states -> MaterialTheme.colorScheme.error
     DueState.TODAY in states || DueState.SOON in states -> MaterialTheme.colorScheme.secondary
     DueState.LATER in states -> MaterialTheme.colorScheme.primary
@@ -284,10 +284,11 @@ private fun dueTone(states: Collection<DueState>): Color = when {
 
 /**
  * شنبه first, laid right to left by the page's own direction. The weekday letters are not read out:
- * every cell already says its date.
+ * every cell already says its date. [compact] is خانه's reading, inside a card: a smaller disc, the same
+ * cell. [onDay], where given, makes each day that has a due a way in — on خانه, to this page.
  */
 @Composable
-private fun MonthGrid(month: DuesMonth, today: Long) {
+internal fun MonthGrid(month: DuesMonth, today: Long, compact: Boolean = false, onDay: (() -> Unit)? = null) {
     val start = month.month.startDay
     val lead = (start - weekStart(start)).toInt()
     val length = (month.month.endDay - start).toInt()
@@ -307,8 +308,22 @@ private fun MonthGrid(month: DuesMonth, today: Long) {
         Row(Modifier.fillMaxWidth()) {
             for (column in 0 until 7) {
                 val i = week * 7 + column - lead
-                if (i in 0 until length) DayCell(start + i, byDay[start + i].orEmpty(), today, Modifier.weight(1f))
-                else Spacer(Modifier.weight(1f))
+                if (i in 0 until length) {
+                    val dues = byDay[start + i].orEmpty()
+                    DayCell(
+                        start + i, dues, today, compact,
+                        Modifier
+                            .weight(1f)
+                            .then(
+                                if (onDay == null || dues.isEmpty()) Modifier
+                                else Modifier
+                                    .clip(RoundedCornerShape(Radius.field))
+                                    .clickable(role = Role.Button, onClick = onDay),
+                            ),
+                    )
+                } else {
+                    Spacer(Modifier.weight(1f))
+                }
             }
         }
     }
@@ -320,7 +335,7 @@ private fun MonthGrid(month: DuesMonth, today: Long) {
  * that due's own tone — and one sentence for all of it.
  */
 @Composable
-private fun DayCell(day: Long, dues: List<MonthDue>, today: Long, modifier: Modifier) {
+private fun DayCell(day: Long, dues: List<MonthDue>, today: Long, compact: Boolean, modifier: Modifier) {
     val tone = dueTone(dues.map { it.state })
     Column(
         modifier
@@ -330,7 +345,7 @@ private fun DayCell(day: Long, dues: List<MonthDue>, today: Long, modifier: Modi
     ) {
         Box(
             Modifier
-                .size(34.dp)
+                .size(if (compact) 30.dp else 34.dp)
                 .clip(CircleShape)
                 .background(if (dues.isEmpty()) Color.Transparent else tone.copy(alpha = DISC_ALPHA))
                 .then(if (day == today) Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, CircleShape) else Modifier),
@@ -347,7 +362,7 @@ private fun DayCell(day: Long, dues: List<MonthDue>, today: Long, modifier: Modi
                     },
                     if (dues.isEmpty() && day != today) FontWeight.Normal else FontWeight.ExtraBold,
                 ),
-                fontSize = 15.sp,
+                fontSize = if (compact) 14.sp else 15.sp,
             )
         }
         // ponytail: three dots at most — four dues on one day is rare, and the day's sentence and the
