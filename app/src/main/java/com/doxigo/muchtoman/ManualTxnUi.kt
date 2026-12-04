@@ -141,10 +141,11 @@ fun ManualTxnSheet(
     onDismiss: () -> Unit,
     prefill: ManualPrefill? = null,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val guard = remember { SheetGuard() }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = guard::allows)
     val focus = LocalFocusManager.current
     val scope = rememberCoroutineScope()
-    fun close(then: () -> Unit) = scope.hideThen(sheetState, then)
+    fun close(then: () -> Unit) = scope.hideThen(sheetState, guard, then)
 
     var outgoing by rememberSaveable { mutableStateOf(true) }
     var amount by rememberSaveable { mutableStateOf(prefill?.rial?.let(::rialToField).orEmpty()) }
@@ -193,6 +194,8 @@ fun ManualTxnSheet(
         sheetState = sheetState,
         shape = RoundedCornerShape(topStart = Radius.sheet, topEnd = Radius.sheet),
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        guard = guard,
+        dirty = changedSinceOpen(outgoing, amount, merchant, note, categoryId, account, day, clock.text),
     ) {
         Column(
             Modifier

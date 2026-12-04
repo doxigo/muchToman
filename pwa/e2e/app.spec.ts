@@ -355,6 +355,45 @@ test('a tenth of a Toman is typed, kept and edited, never read as a tenfold amou
   await expect(amount).toHaveValue('۱۲٬۳۴۵٫۷');
 });
 
+test('a sheet with something typed asks before a stray tap, Escape or back throws it away', async ({ page }) => {
+  await onboard(page);
+  const sheet = page.getByRole('dialog', { name: 'تراکنش دستی' });
+  const question = page.getByRole('dialog', { name: 'بدون ذخیره ببندیم؟' });
+  // The scrim's corner: the sheet covers the rest of it.
+  const scrim = () => page.locator('.scrim').first().click({ position: { x: 8, y: 8 } });
+
+  await page.getByRole('button', { name: 'تراکنش دستی' }).click();
+  const amount = sheet.getByRole('textbox', { name: 'مبلغ به تومان' });
+  await amount.pressSequentially('۲۵۰۰۰۰');
+  await scrim();
+  await expect(question).toContainText('هرچی اینجا نوشتی یا عوض کردی پاک می‌شه.');
+  await expect(question.getByRole('button', { name: 'بمونه' })).toBeFocused();
+  await question.getByRole('button', { name: 'بمونه' }).click();
+  await expect(question).toHaveCount(0);
+  await expect(amount).toHaveValue('۲۵۰٬۰۰۰');
+
+  // The browser's back is the phone's: it asks too, and put away, the question's answer is «بمونه».
+  await page.goBack();
+  await expect(question).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(question).toHaveCount(0);
+  await expect(amount).toHaveValue('۲۵۰٬۰۰۰');
+
+  await page.keyboard.press('Escape');
+  await question.getByRole('button', { name: 'بستن بدون ذخیره' }).click();
+  await expect(question).toHaveCount(0);
+  await expect(sheet).toHaveCount(0);
+
+  // Nothing typed: the scrim closes it at once, as it always did.
+  await page.getByRole('button', { name: 'تراکنش دستی' }).click();
+  await expect(sheet).toBeVisible();
+  await scrim();
+  await expect(sheet).toHaveCount(0);
+  await expect(question).toHaveCount(0);
+  await page.getByRole('tab', { name: 'دفتر' }).click();
+  await expect(page.getByText('هنوز هیچ تراکنشی نیست')).toBeVisible();
+});
+
 test('a pasted bank message lands in دفتر and sets the account balance', async ({ page }) => {
   const message = corpus('mellat.json', 'mellat-6104-withdrawal-with-balance');
   await onboard(page, `/#paste=${encodeURIComponent(message)}`);
@@ -402,7 +441,9 @@ test('a one-time code is refused on the paste sheet', async ({ page }) => {
   await sheet.getByRole('radio', { name: 'بانک ملت' }).click();
   await sheet.getByRole('button', { name: 'ثبت', exact: true }).click();
   await expect(sheet).toBeVisible();
+  // A bank picked is something to lose, so Escape asks first.
   await page.keyboard.press('Escape');
+  await page.getByRole('dialog', { name: 'بدون ذخیره ببندیم؟' }).getByRole('button', { name: 'بستن بدون ذخیره' }).click();
   await page.getByRole('tab', { name: 'دفتر' }).click();
   await expect(page.getByText('هنوز هیچ تراکنشی نیست')).toBeVisible();
 });

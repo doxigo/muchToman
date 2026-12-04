@@ -87,10 +87,15 @@ function popTop(): boolean {
   changed();
   return true;
 }
+/** The open sheet's say over back (ui.tsx Sheet): true when it asked instead of closing. */
+let sheetBack: (() => boolean) | null = null;
+export function guardSheetBack(ask: (() => boolean) | null): void { sheetBack = ask; }
 if (hasHistory) {
   // The browser's back — the phone's back button — closes the top-most thing.
   addEventListener('popstate', () => {
     if (skips > 0) { skips--; return; }
+    // The entry is gone already; the sheet stays, so it gets one back.
+    if (state.sheet && sheetBack?.()) { history.pushState({ depth }, ''); return; }
     depth = Math.max(0, depth - 1);
     popTop();
   });

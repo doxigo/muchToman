@@ -13,6 +13,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -379,6 +380,10 @@ fun ScaledText(content: @Composable () -> Unit) {
 /**
  * [ModalBottomSheet] in her text size. A sheet is a window of its own, and every window starts
  * again from the phone's density, so the size has to be said again inside it.
+ *
+ * A sheet she fills in passes its [guard] (the one its [sheetState] was made with) and whether it
+ * is [dirty]: then a stray gesture asks before it takes what she wrote ([SheetGuard]). Without one,
+ * nothing here differs from Material's own.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -387,13 +392,21 @@ fun AppSheet(
     sheetState: SheetState,
     shape: Shape,
     containerColor: Color,
+    guard: SheetGuard? = null,
+    dirty: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
-) = ModalBottomSheet(
-    onDismissRequest = onDismissRequest,
-    sheetState = sheetState,
-    shape = shape,
-    containerColor = containerColor,
-) { ScaledText { content() } }
+) {
+    SideEffect { guard?.dirty = dirty }
+    ModalBottomSheet(
+        onDismissRequest = onDismissRequest,
+        sheetState = sheetState,
+        shape = shape,
+        containerColor = containerColor,
+    ) {
+        ScaledText { content() }
+        if (guard != null) SheetGuardHost(guard, dirty, sheetState, onDismissRequest)
+    }
+}
 
 @Composable
 fun MuchTomanTheme(mode: ThemeMode = ThemeMode.SYSTEM, textSize: Int = 100, content: @Composable () -> Unit) {

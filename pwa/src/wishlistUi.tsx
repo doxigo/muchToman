@@ -18,7 +18,7 @@ import { PaidSection, usePaidDraft } from './paidUi';
 import { RateTrend } from './rateTrend';
 import { MAX_PLAUSIBLE_RIAL } from './sms';
 import { pref, useData } from './state';
-import { AmountField, PillButton, Sheet, SheetDelete, SheetLabel, TextField } from './ui';
+import { AmountField, PillButton, Sheet, SheetDelete, SheetLabel, TextField, useChangedSinceOpen } from './ui';
 import { buyWanted, removeWanted, setWanted, wantedMovedFa, wantedMovesFa, wantedName } from './wishlist';
 
 const blur = () => (document.activeElement as HTMLElement | null)?.blur();
@@ -38,6 +38,7 @@ function WantedSheet({ typeId, id }: { typeId: string; id: string }) {
   const [car, setCar] = useState<CarLink | null>(() => item?.car ?? null);
   const [carToman, setCarToman] = useState<number | null>(() => (item?.car ? item.amount : null));
   const [pickingCar, setPickingCar] = useState(false);
+  const dirty = useChangedSinceOpen(text, labelText, buying, car, carToman);
   const typed = parseAmount(text);
   const amount = car ? carToman : typed == null ? null : inMoney ? tomanOfShown(typed) : typed;
   const draft: Wanted | null = amount == null ? null
@@ -61,7 +62,7 @@ function WantedSheet({ typeId, id }: { typeId: string; id: string }) {
   };
 
   return (
-    <Sheet label={name}>
+    <Sheet dirty={dirty} label={name}>
       <div class="home-sheet">
         <div class="edit-head">
           <AssetIcon type={type} size={42} />

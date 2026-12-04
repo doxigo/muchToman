@@ -55,6 +55,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.SheetState
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
@@ -70,6 +73,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -87,6 +92,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -1767,6 +1773,113 @@ internal val SheetFlingGuard = object : NestedScrollConnection {
     override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity =
         if (available.y < 0f) available else Velocity.Zero
 }
+
+/**
+ * Unsaved input's say over how a sheet leaves. A scrim tap, a swipe down and Back are easy to make
+ * by accident, so on a sheet holding something she typed or picked they ask first ([UnsavedSheet]);
+ * the sheet's own answers — save, delete, «انصراف» — close it as they always did.
+ *
+ * Material lets a sheet's state refuse a move only where the state is made: a guarded sheet makes it
+ * with `confirmValueChange = guard::allows` — the scrim, the swipe's settle and the drag handle's
+ * dismiss action all ask that, and a refused swipe springs back up — hands [AppSheet] the guard and
+ * its `dirty`, and closes through [hideThen] with the guard, because `hide()` asks it too. Back is
+ * the one way out that does not listen to a refusal (Material calls the dismiss after a refused
+ * hide), so AppSheet takes it first with a BackHandler.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Stable
+class SheetGuard {
+    internal var dirty = false
+    /** Set by [hideThen]: the sheet is going on its own answer, and nothing stands in the way. */
+    internal var leaving = false
+    internal var asking by mutableStateOf(false)
+
+    fun allows(to: SheetValue): Boolean =
+        (to != SheetValue.Hidden || !sheetAsks(dirty, answered = leaving)).also { if (!it) asking = true }
+}
+
+/** Whether a sheet asks before it goes: over unsaved input, unless the going is its own answer. */
+internal fun sheetAsks(dirty: Boolean, answered: Boolean): Boolean = dirty && !answered
+
+/**
+ * Whether any of [now] — a sheet's fields — differs from what it held when the sheet opened: an
+ * [AppSheet]'s `dirty`. Compared as text, which outlives a rotation or the process the way the
+ * fields' own rememberSaveable does, so pass plain values (a TextFieldValue's `.text`, a list's
+ * `toList()`), never something without a value-like toString.
+ */
+@Composable
+internal fun changedSinceOpen(vararg now: Any?): Boolean {
+    val said = now.toList().toString()
+    val opened = rememberSaveable { said }
+    return said != opened
+}
+
+/** AppSheet's half of [SheetGuard]: Back caught first, and the question while it is asked. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun SheetGuardHost(guard: SheetGuard, dirty: Boolean, sheetState: SheetState, onDismissRequest: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val focus = LocalFocusManager.current
+    BackHandler(enabled = sheetAsks(dirty, guard.leaving)) { guard.asking = true }
+    if (guard.asking) {
+        // The keyboard would cover the question.
+        LaunchedEffect(Unit) { focus.clearFocus() }
+        UnsavedSheet(
+            onStay = { guard.asking = false },
+            onLeave = { scope.hideThen(sheetState, guard, onDismissRequest) },
+        )
+    }
+}
+
+/**
+ * The one question a guarded sheet asks, over it. However it is put away — the scrim, a swipe,
+ * Back — the answer is «بمونه»: the safe one never costs a word she typed.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun UnsavedSheet(onStay: () -> Unit, onLeave: () -> Unit) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    AppSheet(
+        onDismissRequest = onStay,
+        sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = Radius.sheet, topEnd = Radius.sheet),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+        Column(
+            Modifier
+                .navigationBarsPadding()
+                .padding(horizontal = Space.xl)
+                .padding(bottom = Space.l),
+        ) {
+            SheetTitle(UNSAVED_TITLE)
+            Spacer(Modifier.height(Space.m))
+            Text(UNSAVED_LINE, fontSize = 15.sp, lineHeight = 26.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(Space.xl))
+            PillButton(
+                UNSAVED_STAY,
+                { scope.hideThen(sheetState, then = onStay) },
+                voice = ButtonVoice.PRIMARY,
+                modifier = Modifier.fillMaxWidth(),
+                block = true,
+            )
+            Spacer(Modifier.height(Space.s))
+            PillButton(
+                UNSAVED_LEAVE,
+                { scope.hideThen(sheetState) {}; onLeave() },
+                voice = ButtonVoice.DANGER,
+                modifier = Modifier.fillMaxWidth(),
+                block = true,
+            )
+        }
+    }
+}
+
+// The PWA's Sheet asks in the same words (ui.tsx).
+internal const val UNSAVED_TITLE = "بدون ذخیره ببندیم؟"
+internal const val UNSAVED_LINE = "هرچی اینجا نوشتی یا عوض کردی پاک می‌شه."
+internal const val UNSAVED_STAY = "بمونه"
+internal const val UNSAVED_LEAVE = "بستن بدون ذخیره"
 
 /**
  * A label over a group inside a sheet. It owns the air above itself, so the sections of a long

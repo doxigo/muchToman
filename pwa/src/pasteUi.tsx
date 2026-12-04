@@ -28,7 +28,7 @@ import { closeSheet, openSheet, registerSheet, showNotice } from './nav';
 import { pref, setPref } from './state';
 import { ensureSeeded } from './rules';
 import { randomHex } from './crypto';
-import { PillButton, Sheet, SheetLabel, SheetTitle, SignedFigure, TextField } from './ui';
+import { PillButton, Sheet, SheetLabel, SheetTitle, SignedFigure, TextField, useChangedSinceOpen } from './ui';
 import { openTxn } from './timeline';
 
 /** What of a bundle the store would keep: the tests it applies, so one it would refuse is counted and left. */
@@ -52,6 +52,7 @@ function PasteSheet({ text: given = '', unkeyed = false }: { text?: string; unke
   // A second hand-off while the sheet is up replaces what is in it.
   useEffect(() => setText(given), [given]);
   const [bank, setBank] = useState(() => pref('lastPasteBank'));
+  const dirty = useChangedSinceOpen(text, bank);
   const [missingText, setMissingText] = useState(false);
   const [missingBank, setMissingBank] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -107,7 +108,7 @@ function PasteSheet({ text: given = '', unkeyed = false }: { text?: string; unke
   };
 
   return (
-    <Sheet label="پیامک بانک">
+    <Sheet dirty={dirty} label="پیامک بانک">
       <SheetTitle>پیامک بانک</SheetTitle>
       <div class="paste-text">
         <TextField label="متن پیامک" value={text} multiline autoFocus={blank} onInput={setText}

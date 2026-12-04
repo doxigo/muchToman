@@ -15,7 +15,7 @@ import { tehranDay, tehranDayStart } from './jalali';
 import { faClock, faDay, faWeekdayDate, moneyUnit } from './format';
 import { closeSheet, openSheet, registerSheet } from './nav';
 import { BankLogo, CashMark } from './logos';
-import { AmountField, PillButton, SegmentedChoice, Sheet, SheetLabel, SheetTitle, TextField } from './ui';
+import { AmountField, PillButton, SegmentedChoice, Sheet, SheetLabel, SheetTitle, TextField, useChangedSinceOpen } from './ui';
 import './timeline.css';
 import './manualTxn.css';
 
@@ -155,6 +155,7 @@ export function ManualTxnSheet({ prefill = null, onSave, onDismiss = closeSheet 
   const today = tehranDay(openedAt);
   const [day, setDay] = useState(today);
   const [clock, setClock] = useState(() => clockDigits(faClock(openedAt)));
+  const dirty = useChangedSinceOpen(outgoing, amount, merchant, note, categoryId, account, day, clock);
   // Raised by a save tap: the grid cannot flag itself, and an untouched amount refused in silence.
   const [missingCategory, setMissingCategory] = useState(false);
   const [missingAmount, setMissingAmount] = useState(false);
@@ -191,7 +192,7 @@ export function ManualTxnSheet({ prefill = null, onSave, onDismiss = closeSheet 
   };
 
   return (
-    <Sheet label="تراکنش دستی" onClose={onDismiss}>
+    <Sheet dirty={dirty} label="تراکنش دستی" onClose={onDismiss}>
       <SheetTitle>تراکنش دستی</SheetTitle>
       {prefill ? <p class="plan-lede">{prefill.lede}</p> : <>
         {/* The browser's own way in for a bank message, since nothing here reads the inbox. */}

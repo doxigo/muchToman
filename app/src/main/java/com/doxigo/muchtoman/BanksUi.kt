@@ -44,6 +44,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -113,7 +114,8 @@ internal fun BankSheet(
     onRescan: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val guard = remember { SheetGuard() }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = guard::allows)
     val context = LocalContext.current
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val now = rememberNow()
@@ -122,6 +124,8 @@ internal fun BankSheet(
     var picking by remember { mutableStateOf(false) }
     var reading by remember { mutableStateOf(false) }
     var found by remember { mutableStateOf<List<SenderCandidate>?>(null) }
+    // A bank named on a card but not yet added: the one thing here a stray close would lose.
+    val named = remember { mutableStateMapOf<String, Bank>() }
     LaunchedEffect(picking) {
         if (!picking) return@LaunchedEffect
         found = loadSenders()
@@ -133,6 +137,8 @@ internal fun BankSheet(
         sheetState = sheetState,
         shape = RoundedCornerShape(topStart = Radius.sheet, topEnd = Radius.sheet),
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        guard = guard,
+        dirty = named.isNotEmpty(),
     ) {
         // As tall as its rows, not a fixed 88%: with the cards gone, four banks are a third of that,
         // and a sheet of air under them reads as something still loading.
@@ -203,10 +209,13 @@ internal fun BankSheet(
                         SenderCandidateCard(
                             candidate = candidate,
                             now = now,
+                            bank = named[candidate.sender],
+                            onBank = { named[candidate.sender] = it },
                             onOpen = { openSmsThread(context, candidate.sender) },
                             onAdd = { bank ->
                                 onAddNumber(bank.name, candidate.sender)
                                 found = found?.minus(candidate)
+                                named -= candidate.sender
                             },
                             modifier = Modifier.padding(bottom = Space.s),
                         )
@@ -259,12 +268,13 @@ private fun rememberNow(): Long {
 private fun SenderCandidateCard(
     candidate: SenderCandidate,
     now: Long,
+    bank: Bank?,
+    onBank: (Bank) -> Unit,
     onOpen: () -> Unit,
     onAdd: (Bank) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    var bank by remember(candidate.sender) { mutableStateOf<Bank?>(null) }
     var choosing by remember(candidate.sender) { mutableStateOf(false) }
     Card(
         onClick = onOpen,
@@ -337,7 +347,7 @@ private fun SenderCandidateCard(
                                 DropdownMenuItem(
                                     text = { Text(b.fa) },
                                     leadingIcon = { BankLogo(b.name, size = 24.dp) },
-                                    onClick = { bank = b; choosing = false },
+                                    onClick = { onBank(b); choosing = false },
                                 )
                             }
                         }

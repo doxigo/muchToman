@@ -655,10 +655,11 @@ private fun MoveLineSheet(
     onDelete: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val guard = remember { SheetGuard() }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = guard::allows)
     val focus = LocalFocusManager.current
     val scope = rememberCoroutineScope()
-    fun close(then: () -> Unit) = scope.hideThen(sheetState, then)
+    fun close(then: () -> Unit) = scope.hideThen(sheetState, guard, then)
     val cash = move.typeId.isBlank()
     val original = if (cash) rialToField(abs(move.rial)) else fieldNumber(abs(move.amount))
     var amountText by rememberSaveable(move.id) { mutableStateOf(original) }
@@ -677,6 +678,8 @@ private fun MoveLineSheet(
         sheetState = sheetState,
         shape = RoundedCornerShape(topStart = Radius.sheet, topEnd = Radius.sheet),
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        guard = guard,
+        dirty = changedSinceOpen(amountText),
     ) {
         Column(
             Modifier
@@ -818,10 +821,11 @@ internal fun LoanPersonSheet(
     onSave: (name: String, promise: Long?, opening: LoanMove?) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val guard = remember { SheetGuard() }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = guard::allows)
     val focus = LocalFocusManager.current
     val scope = rememberCoroutineScope()
-    fun close(then: () -> Unit) = scope.hideThen(sheetState, then)
+    fun close(then: () -> Unit) = scope.hideThen(sheetState, guard, then)
     val today = remember { tehranDay(System.currentTimeMillis()) }
     var name by rememberSaveable { mutableStateOf(person?.name.orEmpty()) }
     var promise by rememberSaveable { mutableStateOf(person?.promise) }
@@ -841,6 +845,8 @@ internal fun LoanPersonSheet(
         sheetState = sheetState,
         shape = RoundedCornerShape(topStart = Radius.sheet, topEnd = Radius.sheet),
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        guard = guard,
+        dirty = changedSinceOpen(name, promise, opening, unit, amountText),
     ) {
         Column(
             Modifier
@@ -957,10 +963,11 @@ internal fun LoanMoveSheet(
     onSave: (personId: String?, newName: String?, typeId: String, rial: Long, amount: Double, moveHolding: Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val guard = remember { SheetGuard() }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = guard::allows)
     val focus = LocalFocusManager.current
     val scope = rememberCoroutineScope()
-    fun close(then: () -> Unit) = scope.hideThen(sheetState, then)
+    fun close(then: () -> Unit) = scope.hideThen(sheetState, guard, then)
     var who by rememberSaveable { mutableStateOf(person?.person?.id) }
     var naming by rememberSaveable { mutableStateOf(person == null && people.isEmpty()) }
     var newName by rememberSaveable { mutableStateOf("") }
@@ -995,6 +1002,8 @@ internal fun LoanMoveSheet(
         sheetState = sheetState,
         shape = RoundedCornerShape(topStart = Radius.sheet, topEnd = Radius.sheet),
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        guard = guard,
+        dirty = changedSinceOpen(who, newName, unit, amountText, moveHolding),
     ) {
         Column(
             Modifier
@@ -1119,10 +1128,11 @@ internal fun LoanLinkSheet(
     onCreate: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val guard = remember { SheetGuard() }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = guard::allows)
     val focus = LocalFocusManager.current
     val scope = rememberCoroutineScope()
-    fun close(then: () -> Unit) = scope.hideThen(sheetState, then)
+    fun close(then: () -> Unit) = scope.hideThen(sheetState, guard, then)
     val delta = loanLinkRial(entry) ?: 0L
     var picked by rememberSaveable(entry.txn.ref) { mutableStateOf(current) }
     var naming by rememberSaveable(entry.txn.ref) { mutableStateOf(views.isEmpty()) }
@@ -1135,6 +1145,8 @@ internal fun LoanLinkSheet(
         sheetState = sheetState,
         shape = RoundedCornerShape(topStart = Radius.sheet, topEnd = Radius.sheet),
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        guard = guard,
+        dirty = changedSinceOpen(picked, name),
     ) {
         Column(
             Modifier
