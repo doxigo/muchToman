@@ -139,6 +139,13 @@ class PaidTest {
         applyRestoredPrefs(context, openBackup(sealed, "قند و نبات").payload.prefs)
         assertEquals(held, Store(context).holdings)
     }
+
+    @Test
+    fun `a gain too small for its one place is under a tenth, never a bare zero`() {
+        assertEquals("۵ هزار تومان سود، ${ltrFigure("<۰٫۱٪")}", paidGainFa(5_000.0, 0.04))
+        assertEquals("به دلار: ${faUsd(3.0)} ضرر، ${ltrFigure("<۰٫۱٪")}", paidUsdFa(-3.0, -0.09))
+        assertEquals("۵ هزار تومان سود، کمتر از ۰٫۱ درصد", spokenFa(paidGainFa(5_000.0, 0.04)))
+    }
 }
 
 /** A holding as builds before purchase prices knew it. */

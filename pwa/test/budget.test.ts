@@ -6,8 +6,9 @@ import { describe, expect, it } from 'vitest';
 import {
   BUDGET_TOTAL_FA, BudgetLevel, BudgetPeriod, budgetAlertBody, budgetAlertTitle, budgetConflicts, budgetDaysLeftFa,
   budgetInsight, budgetLevel, budgetNews, budgetNoteFa, budgetPeriodOf, budgetProgress, budgetScopeFa, budgetScopeNoteFa,
-  budgetSpent, budgetTotalNoteFa, budgetWindow, budgetsOf, pressingBudget,
+  budgetShareFa, budgetSpent, budgetTotalNoteFa, budgetWindow, budgetsOf, pressingBudget,
 } from '../src/budget';
+import { ltrFigure } from '../src/format';
 import type { BudgetMark } from '../src/budget';
 import { GoalKind, GoalPeriod } from '../src/goals';
 import { installmentProgress } from '../src/installments';
@@ -126,6 +127,17 @@ describe('budgets', () => {
     expect(p.spentRial).toBe(10_000_000);
     expect(p.leftRial).toBe(40_000_000);
     expect(p.overRial).toBe(0);
+  });
+
+  it('a budget barely touched or all but gone says so, not «۰٪» or the cap', () => {
+    const gone = (rial: number) => budgetProgress(budget(50_000_000), [entry(first + 1, -rial)], first + 5);
+    expect(budgetShareFa(budgetProgress(budget(50_000_000), [], first + 5))).toBe('۰٪');
+    expect(gone(200_000).percent).toBe(0);
+    expect(budgetShareFa(gone(200_000))).toBe(ltrFigure('<۱٪'));
+    expect(gone(49_800_000).percent).toBe(99);
+    expect(budgetShareFa(gone(49_800_000))).toBe(ltrFigure('>۹۹٪'));
+    expect(budgetShareFa(gone(41_600_000))).toBe('۸۳٪');
+    expect(budgetShareFa(gone(65_000_000))).toBe('۱۳۰٪');
   });
 
   it('transfers and hidden duplicates are not spending here either', () => {

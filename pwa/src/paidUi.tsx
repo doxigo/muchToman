@@ -14,7 +14,7 @@ import {
   PAID_NO_RATE_FA, PAID_NO_USD_FA, boughtOnProblemFa, paidCoversFa, paidForOnSave, paidGain, paidGainFa, paidHintFa,
   paidProblemFa, paidSinceFa, paidUsdFa,
 } from './paid';
-import { AmountField, PillButton, SheetLabel } from './ui';
+import { AmountField, PillButton, Said, SheetLabel } from './ui';
 
 export interface PaidDraft {
   text: string; setText: (v: string) => void;
@@ -99,11 +99,11 @@ export function PaidSection({ draft, type, holding, amount, rate, rateHistory, u
           {rate == null ? <p>{PAID_NO_RATE_FA}</p> : gain && (
             <>
               <p class={`figure ${tone(gain.toman)}`} style={{ fontSize: 'calc(17px * var(--text))', fontWeight: 700 }}>
-                {paidGainFa(gain.toman, gain.percent)}
+                <Said text={paidGainFa(gain.toman, gain.percent)} />
               </p>
               {gain.usd != null && gain.usdPercent != null ? (
                 <p class={`figure ${tone(gain.usd)}`} style={{ fontSize: 'calc(14px * var(--text))', fontWeight: 600 }}>
-                  {paidUsdFa(gain.usd, gain.usdPercent)}
+                  <Said text={paidUsdFa(gain.usd, gain.usdPercent)} />
                 </p>
               ) : day != null && <p class="muted" style={{ fontSize: 'calc(12px * var(--text))' }}>{PAID_NO_USD_FA}</p>}
             </>

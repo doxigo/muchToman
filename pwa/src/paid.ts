@@ -7,7 +7,7 @@
  * `amount × rate` and never look at it.
  */
 import { parseChequeDate } from './cheques';
-import { bidi, faCompact, faDate, faDecimal, faHeld, faUsd, moneyUnit, parseAmount, showRial, tomanOf } from './format';
+import { bidi, faChange, faCompact, faDate, faDecimal, faHeld, faUsd, moneyUnit, parseAmount, showRial, tomanOf } from './format';
 import { tomanFieldToRial } from './installments';
 import type { Holding } from './model';
 
@@ -69,12 +69,12 @@ const gainWord = (delta: number): string => (delta > 0 ? 'سود' : 'ضرر');
 /** «۱۲٫۵۰ میلیون تومان سود، ۱۸٫۳٪». The word says which way; colour only confirms. */
 export function paidGainFa(toman: number, percent: number): string {
   return Math.abs(toman) < 1 ? 'سر به سر'
-    : `${faCompact(Math.abs(toman), 2, true)} ${moneyUnit()} ${gainWord(toman)}، ${faPercentDown(percent)}٪`;
+    : `${faCompact(Math.abs(toman), 2, true)} ${moneyUnit()} ${gainWord(toman)}، ${faChange(percent, faPercentDown(percent))}`;
 }
 
 /** «به دلار: $۳۰۰ ضرر، ۵٫۱٪» — the same money read in that day's dollars and today's. */
 export function paidUsdFa(usd: number, percent: number): string {
-  return 'به دلار: ' + (Math.abs(usd) < 1 ? 'سر به سر' : `${faUsd(Math.abs(usd))} ${gainWord(usd)}، ${faPercentDown(percent)}٪`);
+  return 'به دلار: ' + (Math.abs(usd) < 1 ? 'سر به سر' : `${faUsd(Math.abs(usd))} ${gainWord(usd)}، ${faChange(percent, faPercentDown(percent))}`);
 }
 
 /** The reading's first line: since when. */

@@ -587,6 +587,28 @@ class ReportsTest {
     }
 
     @Test
+    fun `a sliver saved and an all-but share say so, never «۰٪» or «۱۰۰٪»`() {
+        fun kept(rows: List<LedgerEntry>) =
+            narrate(monthReport(rows, year, month), null, rows, null, current = true).first { it.text.contains("درآمدت") }
+        // ۱۰۰ million in, ۹۹٫۶ out: ۰٫۴٪ of it kept.
+        val sliver = kept(listOf(entry(first, 100_000_000), entry(first + 1, -99_600_000)))
+        assertEquals("این ماه ${ltrFigure("<۱٪")} از درآمدت مونده.", sliver.text)
+        assertEquals("این ماه کمتر از ۱ درصد از درآمدت مونده.", spokenFa(sliver.text))
+        // ۱۰۰ million in, ۴۰۰ thousand out: ۹۹٫۶٪ kept.
+        assertEquals("این ماه ${ltrFigure(">۹۹٪")} از درآمدت مونده.", kept(listOf(entry(first, 100_000_000), entry(first + 1, -400_000))).text)
+    }
+
+    @Test
+    fun `a member with a sliver of a category is not «۰٪» beside an all-but «۱۰۰٪»`() {
+        val split = wholePercents(listOf(995L, 4L))
+        assertEquals(listOf(100, 0), split) // the split still adds up to ۱۰۰…
+        // …and each row says what is true at its edge, as MemberShareRow sets it.
+        assertEquals(ltrFigure(">۹۹٪"), faShare(995.0 / 999, split[0]))
+        assertEquals(ltrFigure("<۱٪"), faShare(4.0 / 999, split[1]))
+        assertEquals("۴۰٪", faShare(0.4, 40))
+    }
+
+    @Test
     fun `only the month she is standing in says «این ماه»`() {
         val rows = listOf(entry(first, 100_000_000), entry(first + 1, -40_000_000))
         val now = monthReport(rows, year, month)

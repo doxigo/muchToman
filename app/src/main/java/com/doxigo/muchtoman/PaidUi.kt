@@ -18,6 +18,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.sp
@@ -151,17 +153,22 @@ internal fun PaidSection(
             paidFor = paidForOnSave(paid, draft.edited, amount, holding, type.valuedInToman),
         )
         val gain = live.paidGain(rate, rateHistory, usdNow) ?: return@Column
+        val said = paidGainFa(gain.toman, gain.percent)
         Text(
-            paidGainFa(gain.toman, gain.percent),
+            said,
             style = figureStyle(toneOf(gain.toman), FontWeight.Bold),
             fontSize = 17.sp,
+            modifier = Modifier.semantics { contentDescription = spokenFa(said) },
         )
         when {
-            gain.usd != null && gain.usdPercent != null -> Text(
-                paidUsdFa(gain.usd, gain.usdPercent),
-                style = figureStyle(toneOf(gain.usd), FontWeight.SemiBold),
-                fontSize = 14.sp,
-            )
+            gain.usd != null && gain.usdPercent != null -> paidUsdFa(gain.usd, gain.usdPercent).let { usdSaid ->
+                Text(
+                    usdSaid,
+                    style = figureStyle(toneOf(gain.usd), FontWeight.SemiBold),
+                    fontSize = 14.sp,
+                    modifier = Modifier.semantics { contentDescription = spokenFa(usdSaid) },
+                )
+            }
             day != null -> Text(PAID_NO_USD_FA, fontSize = 12.sp, lineHeight = 19.sp, color = muted)
         }
     }

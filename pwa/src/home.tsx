@@ -25,7 +25,7 @@ import { bankCountNoteFa, useLedger } from './derived';
 import type { LedgerView } from './derived';
 import { familyAssetViews, setFamilyTotal, useFamily } from './family';
 import type { FamilyAssetView } from './family';
-import { bidi, faAgo, faCompact, faDay, faDecimal, faHeld, faNumber, faRate, faUsd, faWordsToman, tomanOf, usdOf, moneyUnit, shownOf } from './format';
+import { bidi, faAgo, faChange, faCompact, faDay, faDecimal, faHeld, faNumber, faRate, faShare, faUsd, faWordsToman, spokenFa, tomanOf, usdOf, moneyUnit, shownOf } from './format';
 import { Chevron, PersonMark, PlusMark, TabIcon, TrendCaret } from './icons';
 import type { TabId } from './icons';
 import { DAY_MS, tehranDay } from './jalali';
@@ -33,16 +33,16 @@ import { holdingKey } from './model';
 import type { Coin, Holding, LedgerEntry, WalletLink } from './model';
 import { openPage, openReport, openSheet, registerTab, selectTab } from './nav';
 import { readPlans } from './plans';
-import { BudgetLevel, budgetNoteFa } from './budget';
+import { BudgetLevel, budgetNoteFa, budgetShareFa } from './budget';
 import type { BudgetProgress } from './budget';
 import { chequeWhenFa, dueSoon } from './cheques';
 import type { DueItem } from './cheques';
 import { BankLogo } from './logos';
 import { buildStory, monthLeftFa } from './reports';
 import type { HomeStory } from './reports';
-import { BAR_TINT, CategoryShareRow, InsightCard, QuietStart, roundEven } from './report';
+import { BAR_TINT, CategoryShareRow, InsightCard, QuietStart } from './report';
 import { dataVersion, pref, setPref, useData } from './state';
-import { ActionCircle, HeroPanel, PillToggle, ScreenTitle, Section, TitleAddButton } from './ui';
+import { ActionCircle, HeroPanel, PillToggle, Said, ScreenTitle, Section, TitleAddButton } from './ui';
 import { AssetIcon, RowAmount, RowTitle, rateIn, useAutoSize, useNow } from './homeSheets';
 import { LoansHeroStrip } from './loansUi';
 import { WISHLIST_FA, wantedMissingFa, wantedName, wantedTotals } from './wishlist';
@@ -271,13 +271,13 @@ function ChangePill({ change, onClick }: { change: Change; onClick: () => void }
   const gained = change.delta > 0;
   const tone = flat ? 'var(--hero-muted)' : gained ? 'var(--hero-mint)' : 'var(--hero-warn)';
   const figure = flat ? 'بدون تغییر'
-    : change.percent != null ? `${faDecimal(Math.abs(change.percent), 1)}٪` : faCompact(Math.abs(change.delta));
+    : change.percent != null ? faChange(change.percent) : faCompact(Math.abs(change.delta));
   const tail = flat ? 'در ۳۰ روز گذشته' : gained ? 'بیشتر از ۳۰ روز پیش' : 'کمتر از ۳۰ روز پیش';
   return (
     <button type="button" class="hero-door" onClick={onClick}>
       <span class="pillbox figure" style={{ '--tone': tone }}>
         {!flat && <TrendCaret up={gained} color={tone} />}
-        {figure}
+        <Said text={figure} />
       </span>
       {tail}
       {/* The chevron is what makes a percentage on a green field a door rather than a statistic. */}
@@ -439,11 +439,11 @@ function BudgetLine({ budget, custom }: { budget: BudgetProgress; custom: Record
   const over = budget.overRial > 0;
   const tone = over ? 'var(--error)' : budget.level >= BudgetLevel.NEAR || budget.outpacing ? 'var(--secondary)' : 'var(--primary)';
   const hue = categoryHue(budget.categoryFa, custom);
-  const said = over ? 'از سقف گذشتی' : `${faNumber(budget.percent)}٪`;
+  const said = over ? 'از سقف گذشتی' : budgetShareFa(budget);
   const note = budgetNoteFa(budget);
   return (
     <button type="button" class="budget-line" onClick={() => selectTab('BUDGET')}
-      aria-label={`${budget.categoryFa}: ${over ? 'از سقف گذشتی' : `${faNumber(budget.percent)} درصد از سقف رفته`}${note ? `. ${note}` : ''}`}>
+      aria-label={`${budget.categoryFa}: ${over ? 'از سقف گذشتی' : `${spokenFa(said)} از سقف رفته`}${note ? `. ${note}` : ''}`}>
       <span class="budget-line-row">
         <span class="disc" style={{ width: '32px', height: '32px', background: `color-mix(in srgb, ${hue} 16%, transparent)` }}>
           <CategoryIcon glyph={glyphOf(budget.categoryFa, custom)} size={17} stroke={1.5} color={hue} />
@@ -794,10 +794,6 @@ function LensBar({ label, percent, top, tint }: { label: string; percent: number
   );
 }
 
-/** A share as she would say it: whole percents, with a decimal only where the whole would be «۰». */
-const sharePercent = (share: number): string =>
-  share < 0.01 ? faDecimal(share * 100, 1) : faNumber(roundEven(share * 100));
-
 /**
  * What the total is made of, largest first (Home.kt WhereMoneyIs), led by the share that matters
  * most in a rial economy: how much of it is still Toman.
@@ -817,8 +813,8 @@ function WhereMoneyIs({ composition, lens, usdNow }: {
     ? `با نرخ دلار ۳۰ روز پیش، همین پول تومنی ${bidi(faUsd(Math.abs(cost)))} ${cost > 0 ? 'بیشتر' : 'کمتر'} می‌ارزید.` : null;
   return (
     <HomeCard title="پولت کجاست" onOpen={() => openReport('ASSETS')}
-      label={`پولت کجاست: ${parts.map(([kind, v]) => `${KIND_FA[kind]} ${sharePercent(v / total)} درصد`).join('، ')}. ${costWords ? `${costWords} ` : ''}برای گزارش دارایی باز کن`}>
-      {toman != null && <LeadFigure figure={`${sharePercent(toman / total)}٪`} tone="var(--on-surface)" tail="از دارایی‌ات به تومانه" />}
+      label={`پولت کجاست: ${parts.map(([kind, v]) => `${KIND_FA[kind]} ${spokenFa(faShare(v / total))}`).join('، ')}. ${costWords ? `${costWords} ` : ''}برای گزارش دارایی باز کن`}>
+      {toman != null && <LeadFigure figure={faShare(toman / total)} tone="var(--on-surface)" tail="از دارایی‌ات به تومانه" />}
       {toman != null && costWords && <span class="lead-note">{costWords}</span>}
       {/* Floored like the month's bar: a sliver under the gap would be a kind she holds drawn as none. */}
       <span class="where-bar">
@@ -829,7 +825,7 @@ function WhereMoneyIs({ composition, lens, usdNow }: {
           <span key={kind} class="where-kind">
             <span class="dot" style={{ background: BAR_TINT[kind] }} />
             <span class="name">{KIND_FA[kind]}</span>
-            <span class="figure">{`${sharePercent(v / total)}٪`}</span>
+            <span class="figure">{faShare(v / total)}</span>
           </span>
         ))}
       </span>

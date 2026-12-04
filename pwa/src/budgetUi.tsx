@@ -19,7 +19,7 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import {
   BUDGET_PERIODS, BUDGET_TOTAL_FA, BudgetLevel, BudgetPeriod, budgetConflicts, budgetDaysLeftFa, budgetNoteFa,
-  budgetScopeFa, budgetScopeNoteFa, budgetTotalNoteFa,
+  budgetScopeFa, budgetScopeNoteFa, budgetShareFa, budgetTotalNoteFa,
 } from './budget';
 import type { BudgetProgress } from './budget';
 import { catalog } from './catalog';
@@ -32,7 +32,7 @@ import type { CategoryGlyph } from './categoryIcon';
 import { useLedger } from './derived';
 import type { LedgerView } from './derived';
 import { requestFamilySync, useFamily } from './family';
-import { bidi, faCompact, faDate, faDay, faDigits, faNumber, faOrdinal, faWeekdayDate, parseAmount, today as tehranToday, tomanOf, moneyUnit } from './format';
+import { bidi, faCompact, faDate, faDay, faDigits, faNumber, faOrdinal, faWeekdayDate, parseAmount, spokenFa, today as tehranToday, tomanOf, moneyUnit } from './format';
 import { GOAL_COUNTING_FA, GOAL_HORIZONS, GoalHorizon, GoalKind, WORTH_IT_ANSWERS, goalNoteFa, goalWindowFa } from './goals';
 import type { GoalProgress } from './goals';
 import {
@@ -342,7 +342,7 @@ function BudgetCard({ budget, radius, custom, onOpen }: {
   const subtitle = [budget.period.everyFa, budget.window.fa, budgetScopeFa(budget)].filter((s) => s !== '').join(' • ');
   const spent = faCompact(tomanOf(budget.spentRial));
   const cap = faCompact(tomanOf(budget.capRial));
-  const label = `${budget.categoryFa}، ${subtitle}: ${spent} از ${cap} ${moneyUnit()}، ${faNumber(budget.percent)} درصد. ` +
+  const label = `${budget.categoryFa}، ${subtitle}: ${spent} از ${cap} ${moneyUnit()}، ${spokenFa(budgetShareFa(budget))}. ` +
     `${budgetDaysLeftFa(budget)}. ${note}`;
   return (
     <BandCard radius={radius} onOpen={onOpen} label={label} tone={budgetTone(budget.level)}>
@@ -356,7 +356,7 @@ function BudgetCard({ budget, radius, custom, onOpen }: {
       </span>
       <span class="plan-figure-row mt-m">
         <FitFigure text={bidi(`${spent} از ${cap}`)} />
-        <span class="figure plan-percent">{faNumber(budget.percent)}٪</span>
+        <span class="figure plan-percent">{budgetShareFa(budget)}</span>
       </span>
       <span class="mt-s"><Bar share={budget.share} /></span>
       <span class="plan-sub mt-s">{budgetDaysLeftFa(budget)}</span>

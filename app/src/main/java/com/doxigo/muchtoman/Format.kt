@@ -8,6 +8,7 @@ import java.math.RoundingMode
 import java.text.NumberFormat
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.round
 import kotlin.math.roundToLong
 
 private val FA: Locale = Locale.forLanguageTag("fa-IR")
@@ -298,6 +299,43 @@ fun bidi(s: String): String = "⁨$s⁩"
 // Same reasoning as above: LRI and PDI, balanced, wrapping exactly the argument.
 @Suppress("BidiSpoofing")
 fun ltrFigure(s: String): String = "⁦$s⁩"
+
+/**
+ * A share of a whole, as a percent: «۰٪» only for nothing at all, «<۱٪» for a real sliver a whole
+ * percent would print as nothing, «>۹۹٪» for all-but-all, where «۱۰۰٪» would sit beside shares that
+ * are not nothing — otherwise the whole percent, rounded. [whole] is that whole percent where the
+ * caller already has it: a split that must add up to ۱۰۰ ([wholePercents]), a budget's truncated
+ * [BudgetProgress.percent]. Past a whole — a budget over its cap — it is just the percent.
+ *
+ * The «<» and «>» are one left-to-right island with their digits, like a sign ([ltrFigure]): bare in a
+ * right-to-left line, the bidi algorithm mirrors the mark and sets it after the figure. [spokenFa]
+ * says them in words.
+ */
+fun faShare(share: Double, whole: Int? = null): String = when {
+    share > 0.0 && share < 0.01 -> ltrFigure("<۱٪")
+    share > 0.99 && share < 1.0 -> ltrFigure(">۹۹٪")
+    else -> "${faNumber(whole?.toDouble() ?: round(share * 100))}٪"
+}
+
+/**
+ * A change's percent, sign dropped — the word or the caret beside it says which way — as [digits]
+ * puts it, one place by default. Where that place prints «۰» for a move that is not nothing it says
+ * «<۰٫۱٪», [faShare]'s rule at the precision shown: a caret over a bare «۰٪» contradicts itself.
+ */
+fun faChange(percent: Double, digits: String = faDecimal(abs(percent), 1)): String =
+    if (digits == "۰" && percent != 0.0) ltrFigure("<۰٫۱٪") else "$digits٪"
+
+// The isolates [ltrFigure] sets the mark in, as escapes: the characters themselves here would need
+// a second BidiSpoofing suppression, and the check should keep watching everything but [bidi]/[ltrFigure].
+private val EDGE_FIGURE = Regex("\u2066([<>])([^\u2069]*)٪\u2069")
+
+/**
+ * [text] as a screen reader should say it: the «<۱٪» of [faShare] and [faChange] in words — «کمتر از
+ * ۱ درصد» — and every «٪» as «درصد». Aloud, «<» is a symbol's name at best, and not a Persian one.
+ */
+fun spokenFa(text: String): String =
+    EDGE_FIGURE.replace(text) { "${if (it.groupValues[1] == "<") "کمتر از" else "بیشتر از"} ${it.groupValues[2]}٪" }
+        .replace("٪", " درصد")
 
 /**
  * «−۴۰۰ میلیون»: signed, compact, and laid out the way Persian actually reads it.

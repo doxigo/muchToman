@@ -7,7 +7,7 @@
  *  - Spending here is the same number the report shows ([budgetRows]).
  *  - It states facts, never verdicts, and never celebrates spending fewer Toman.
  */
-import { MONTHS, faCompact, faNumber, tomanOf, moneyUnit } from './format';
+import { MONTHS, faCompact, faNumber, faShare, tomanOf, moneyUnit } from './format';
 import { GoalKind, isTotal, scopedTo } from './goals';
 import {
   jalaliMonthEnd, jalaliMonthStart, jalaliOf, jalaliQuarter, jalaliQuarterEnd, jalaliQuarterStart, weekEnd, weekStart,
@@ -289,6 +289,9 @@ export function budgetNews(budgets: BudgetProgress[], said: BudgetMark[]): Budge
 }
 
 // ─────────────────────────── how it is said ───────────────────────────
+
+/** How much of the cap is gone, as the card and خانه's row print it (Budget.kt budgetShareFa). */
+export const budgetShareFa = (budget: BudgetProgress): string => faShare(budget.share, budget.percent);
 
 /** The notification's first line: the real percent, not the threshold it crossed. */
 export function budgetAlertTitle(budget: BudgetProgress): string {

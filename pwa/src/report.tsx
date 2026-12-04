@@ -19,7 +19,7 @@ import type { Change } from './data';
 import { ledger, useLedger } from './derived';
 import type { LedgerView } from './derived';
 import { setReportExcluded, useFamily } from './family';
-import { MONTHS, WEEKDAYS, bidi, faCompact, faDecimal, faNumber, faRate, faUsd, faWeekday, tomanOf, usdOf, moneyUnit, shownOf } from './format';
+import { MONTHS, WEEKDAYS, bidi, faChange, faCompact, faDecimal, faNumber, faRate, faShare, faUsd, faWeekday, spokenFa, tomanOf, usdOf, moneyUnit, shownOf } from './format';
 import { isTotal, worthItAnswers, worthItSummary } from './goals';
 import type { WorthItSummary } from './goals';
 import { Chevron, TrendCaret } from './icons';
@@ -32,15 +32,9 @@ import type { CashFlowReport, Insight, MemberShare, PeriodReport, RunningSpend, 
 import { CAT_UNCATEGORISED } from './rules';
 import { pref, rows, setPref, textSize } from './state';
 import { FilterCategoryChip, MemberFace, TimelineRow, openTxn } from './timeline';
-import { ChipChoice, Panel, PillButton, PillToggle, ScreenTitle, SegmentedChoice, Sheet, SheetLabel, SheetTitle } from './ui';
+import { ChipChoice, Panel, PillButton, PillToggle, Said, ScreenTitle, SegmentedChoice, Sheet, SheetLabel, SheetTitle } from './ui';
 
 // ─────────────────────────── small shared pieces ───────────────────────────
-
-/** Kotlin's `round`: half to even, so a share of exactly 12.5٪ prints as the phone prints it. */
-export function roundEven(x: number): number {
-  const r = Math.round(x);
-  return Math.abs(x % 1) === 0.5 && r % 2 !== 0 ? r - 1 : r;
-}
 
 /** `(rial.toFloat() / total).coerceIn(0f, 1f)` — in Float, as the rows compute it. */
 const shareOf = (rial: number, total: number): number =>
@@ -154,7 +148,7 @@ export function InsightCard({ insight, why = false, action, onAction, class: cls
     <Panel class={`rp-insight ${cls}`}>
       <div class="rp-insight-head">
         <span class="rp-dot" style={{ background: INSIGHT_ACCENT[insight.tone] }} />
-        <p>{insight.text}</p>
+        <p><Said text={insight.text} /></p>
       </div>
       {why && <p class="rp-insight-why">{insight.why}</p>}
       {action && <button type="button" class="pill primary rp-insight-action" onClick={onAction}>{action}</button>}
@@ -356,7 +350,7 @@ function CompositionBar({ composition, usd }: { composition: Array<[Kind, number
           <span class="rp-legend-dot" style={{ background: BAR_TINT[kind] }} />
           <span class="grow">{KIND_FA[kind]}</span>
           {/* Parentheses, not a middot: beside Persian digits «·» reads as a zero. */}
-          <span class="muted">{`${usd != null ? faUsd(value / usd) : `${faCompact(value, 2, true)} ${moneyUnit()}`} (${faNumber(roundEven(value / total * 100))}٪)`}</span>
+          <span class="muted"><Said text={`${usd != null ? faUsd(value / usd) : `${faCompact(value, 2, true)} ${moneyUnit()}`} (${faShare(value / total)})`} /></span>
         </div>
       ))}
     </div>
@@ -378,7 +372,7 @@ function ChangeFigure({ change, usd }: { change: Change; usd: boolean }) {
           <div class="rp-verdict">
             <span class="rp-verdict-pill" style={{ background: alpha(tone, 14), color: tone }}>
               <TrendCaret up={gained} color={tone} size={10} />
-              <span class="figure">{change.percent != null ? `${faDecimal(Math.abs(change.percent), 1)}٪` : gained ? 'بیشتر' : 'کمتر'}</span>
+              <span class="figure"><Said text={change.percent != null ? faChange(change.percent) : gained ? 'بیشتر' : 'کمتر'} /></span>
             </span>
             <span class="muted">{gained ? 'بیشتر شده' : 'کمتر شده'}</span>
           </div>
@@ -1042,7 +1036,7 @@ function ShareRow({ name, rial, total, tint, lead, onOpen, rate = null, pct, asi
   aside?: number | null;
 }) {
   const share = shareOf(rial, total);
-  const percent = faNumber(pct ?? roundEven(share * 100));
+  const percent = faShare(rial / total, pct);
   const usd = usdOf(tomanOf(rial), aside);
   const body = (
     <>
@@ -1055,13 +1049,13 @@ function ShareRow({ name, rial, total, tint, lead, onOpen, rate = null, pct, asi
           {/* Its dollars under it, hugging the edge the amounts line up on. */}
           {usd != null && <span class="rp-share-usd muted">{faUsd(usd)}</span>}
         </span>
-        <span class="figure rp-share-pct">{`${percent}٪`}</span>
+        <span class="figure rp-share-pct">{percent}</span>
         {onOpen && <span class="muted"><Chevron size={18} /></span>}
       </span>
       <span class="rp-track"><span style={{ width: `${share * 100}%`, background: tint ?? 'var(--primary)' }} /></span>
     </>
   );
-  const label = `${name}: ${spokenOf(rial, rate)}${usd != null ? `، ${faRate(usd)} دلار` : ''}، ${percent} درصد`;
+  const label = `${name}: ${spokenOf(rial, rate)}${usd != null ? `، ${faRate(usd)} دلار` : ''}، ${spokenFa(percent)}`;
   return onOpen
     ? <button type="button" class="rp-btn rp-share" aria-label={label} onClick={onOpen}>{body}</button>
     : <div class="rp-share" role="group" aria-label={label}>{body}</div>;
@@ -1210,7 +1204,7 @@ function ReportCategorySheet({ name, income, range, sideRial, member, countPassT
       </div>
       <UsdAside rial={win.totalRial} rate={aside} />
       {win.share != null && (
-        <p class="muted rp-sheet-share">{`${faNumber(roundEven(win.share * 100))}٪ از ${income ? 'درآمد' : 'خرج'} این بازه`}</p>
+        <p class="muted rp-sheet-share"><Said text={`${faShare(win.share)} از ${income ? 'درآمد' : 'خرج'} این بازه`} /></p>
       )}
       {/* A member's money regrouped by where it went — the question their sheet is opened for. */}
       {win.breakdown.length > 0 && (

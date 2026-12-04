@@ -1619,4 +1619,62 @@ class MoneyTest {
         assertEquals("۱٫۲ میلیون", faCompact(1_234_567.8))
         assertEquals("12345.7", rialToField(123_457L))
     }
+
+    // ─────────────────────────── shares and changes ───────────────────────────
+
+    @Test
+    fun `a share is never a bare zero for something, nor a hundred short of all`() {
+        assertEquals("۰٪", faShare(0.0))
+        assertEquals(ltrFigure("<۱٪"), faShare(0.00004))
+        assertEquals(ltrFigure("<۱٪"), faShare(0.004))
+        assertEquals(ltrFigure("<۱٪"), faShare(0.005))
+        assertEquals("۱٪", faShare(0.01))
+        assertEquals("۴۲٪", faShare(0.42))
+        assertEquals("۹۹٪", faShare(0.99))
+        assertEquals(ltrFigure(">۹۹٪"), faShare(0.994))
+        assertEquals(ltrFigure(">۹۹٪"), faShare(0.996))
+        assertEquals("۱۰۰٪", faShare(1.0))
+        assertEquals("۱۹۰٪", faShare(1.9)) // spent past what came in: just the percent
+        // The caller's own whole percent stands in the middle, never at the edges.
+        assertEquals("۴۱٪", faShare(0.415, whole = 41))
+        assertEquals(ltrFigure("<۱٪"), faShare(0.004, whole = 1))
+        assertEquals(ltrFigure(">۹۹٪"), faShare(0.996, whole = 100))
+        assertEquals("۱۳۰٪", faShare(1.0, whole = 130)) // a budget past its cap
+    }
+
+    @Test
+    fun `a change that moved is never a bare zero under its caret`() {
+        assertEquals("۰٪", faChange(0.0))
+        assertEquals(ltrFigure("<۰٫۱٪"), faChange(0.04))
+        assertEquals(ltrFigure("<۰٫۱٪"), faChange(-0.04))
+        assertEquals("۰٫۱٪", faChange(0.06))
+        assertEquals("۱۲٫۵٪", faChange(-12.5))
+        assertEquals(ltrFigure("<۰٫۱٪"), faChange(0.09, digits = "۰")) // a caller that truncates
+    }
+
+    @Test
+    fun `the less-than sits left of its digits in a right-to-left line, unmirrored`() {
+        for (figure in listOf(faShare(0.004), faShare(0.996), faChange(0.04))) {
+            val line = "سهم «خوراکی» از خرجت: $figure از کل."
+            val mark = line.indexOfFirst { it == '<' || it == '>' }
+            val bidi = java.text.Bidi(line, java.text.Bidi.DIRECTION_RIGHT_TO_LEFT)
+            // An even level: laid out left to right, before its digits, and drawn as typed.
+            assertEquals(line, 2, bidi.getLevelAt(mark))
+            assertEquals(line, 2, bidi.getLevelAt(mark + 1))
+        }
+        // Bare, it takes the line's odd level: mirrored to «>» and set after the figure.
+        val bare = "سهم «خوراکی» از خرجت: <۱٪ از کل."
+        assertEquals(1, java.text.Bidi(bare, java.text.Bidi.DIRECTION_RIGHT_TO_LEFT).getLevelAt(bare.indexOf('<')))
+    }
+
+    @Test
+    fun `a screen reader hears the edges in words`() {
+        assertEquals("کمتر از ۱ درصد", spokenFa(faShare(0.004)))
+        assertEquals("بیشتر از ۹۹ درصد", spokenFa(faShare(0.996)))
+        assertEquals("کمتر از ۰٫۱ درصد", spokenFa(faChange(0.04)))
+        assertEquals("۴۲ درصد از کل", spokenFa("${faShare(0.42)} از کل"))
+        assertEquals("سهم «خوراکی»: کمتر از ۱ درصد از کل.", spokenFa("سهم «خوراکی»: ${faShare(0.004)} از کل."))
+        // A signed figure's isolate is not a share's, and is left as it is.
+        assertEquals(faSignedCompact(400.0, positive = false), spokenFa(faSignedCompact(400.0, positive = false)))
+    }
 }

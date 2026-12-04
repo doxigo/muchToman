@@ -472,6 +472,35 @@ test('a budget counts this month against its cap', async ({ page }) => {
   await expect(card).toContainText('۲۵٪');
 });
 
+test('a budget barely touched says «<۱٪», the mark left of its digit, and in words to a screen reader', async ({ page }) => {
+  await onboard(page);
+  await addManual(page, '5000', 'نون', 'خواربار');
+  await page.getByRole('tab', { name: 'آینده' }).click();
+  await page.getByRole('button', { name: 'اولین بودجه' }).click();
+  const sheet = page.getByRole('dialog', { name: 'بودجهٔ تازه' });
+  await sheet.getByRole('button', { name: 'خواربار', exact: true }).click();
+  await sheet.getByRole('textbox', { name: 'سقف خرج به تومان' }).fill('1000000');
+  await sheet.getByRole('button', { name: 'ذخیره بودجه' }).click();
+  await expect(sheet).toHaveCount(0);
+  const card = page.getByRole('button', { name: /^خواربار،/ });
+  const percent = card.locator('.plan-percent');
+  await expect(percent).toHaveText('\u2066<۱٪\u2069');
+  await expect(card).toHaveAccessibleName(/کمتر از ۱ درصد\./);
+  // Laid out by the browser, not just typed: in this right-to-left card the «<» is drawn on the left
+  // of its «۱», pointing at nothing — bare, it would be mirrored and set after the figure.
+  const left = await percent.evaluate((el) => {
+    const text = el.firstChild as Text;
+    const at = (ch: string): number => {
+      const range = document.createRange();
+      range.setStart(text, text.data.indexOf(ch));
+      range.setEnd(text, text.data.indexOf(ch) + 1);
+      return range.getBoundingClientRect().left;
+    };
+    return at('<') < at('۱');
+  });
+  expect(left).toBe(true);
+});
+
 test('a bill has no count to ask and says this month\'s on its card', async ({ page }) => {
   await onboard(page);
   await page.getByRole('tab', { name: 'آینده' }).click();
