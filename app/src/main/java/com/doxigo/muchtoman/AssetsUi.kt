@@ -911,6 +911,8 @@ internal fun EditSheet(
     onDismiss: () -> Unit,
     /** «به کسی قرض دادم» — null where this holding is not something one lends. See `Loans.kt`. */
     onLend: (() -> Unit)? = null,
+    /** Its rate day by day, for [RateTrend] — see [rateSeries]. */
+    rateSeries: Map<Long, Double> = emptyMap(),
 ) {
     // Cash, a bank and a house are typed as money, so in her unit ([showRial]). Everything below
     // works in what the field holds; only this seed and the save convert.
@@ -1495,6 +1497,9 @@ internal fun EditSheet(
                     }
                 }
             }
+
+            // A holding priced by a market, not one she values in Toman herself.
+            if (holding != null && !type.valuedInToman) RateTrend(holding.nameOr(type.fa), rateSeries)
 
             if (current != null) {
                 Spacer(Modifier.height(Space.m))

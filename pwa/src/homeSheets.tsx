@@ -14,19 +14,21 @@ import { KINDS, KIND_FA, TOMAN_ID, catalog, matchesSearch, resolveType, valuedIn
 import type { AssetType, Kind } from './catalog';
 import { AssetGlyph, assetGlyph } from './assetGlyph';
 import {
-  clearWalletError, connectWallet, currentEffective, currentTotals, isWalletAddressFormatValid, newHoldingId, recordSnapshot,
+  clearWalletError, connectWallet, currentEffective, currentTotals, isWalletAddressFormatValid, nameOr, newHoldingId, rateSeries, recordSnapshot,
   reinstateHolding, removeHolding, setExcluded, setHolding, setLabel, setOverride, useWealthStatus,
 } from './data';
 import { bankCaptionFa, bankStaleDays, bankStaleFa, bankSwitchFa, useLedger } from './derived';
 import type { BankAccountView } from './derived';
 import { ActRow, DeleteRow } from './editsUi';
 import { bidi, faAgo, faCompact, faHeld, faNumber, faWords, faWordsToman, fieldNumber, parseAmount, tomanOf, trimNumber, moneyUnit, shownOf, tomanOfShown, showRial } from './format';
+import { DAY_MS } from './jalali';
 import { forgetAccount, setBankBalance, toggleBankDisabled } from './ledger';
 import { BankLogo, FundLogo, WalletNetworkLogo, hasFundLogo } from './logos';
 import { holdingKey } from './model';
 import type { WalletOption } from './model';
 import { closePage, closeSheet, openPage, openSheet, registerPage, registerSheet, showNotice } from './nav';
 import { SettingCard } from './settings';
+import { RateTrend } from './rateTrend';
 import { pref, textSize, useData } from './state';
 import { AmountField, PillButton, Screen, SegmentedChoice, Sheet, SheetDelete, SheetLabel, SheetTitle, TextField } from './ui';
 import './home.css';
@@ -501,6 +503,12 @@ function EditHoldingSheet(props: { typeId: string; holdingKey: string }) {
             </div>
           </div>
         ))}
+
+        {/* A holding priced by a market, not one she values in Toman herself. */}
+        {holding != null && !valued && (
+          <RateTrend assetFa={nameOr(holding, type.fa)}
+            series={rateSeries(typeId, pref('assetRates'), pref('rateHistory'), rateIn(pref('rates')?.toman ?? {}, typeId), Math.trunc(Date.now() / DAY_MS))} />
+        )}
 
         {current != null && (
           <div style={{ marginTop: 'var(--m)' }}>

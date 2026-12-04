@@ -89,7 +89,9 @@ class DailySnapshotWorker(context: Context, params: WorkerParameters) :
                 // while the phone was abroad or the fetch above failed — passed so a stockholder's
                 // "good" daily point cannot value shares at week-old prices. See [snapshotHistory].
                 store.cachedStocks.updatedAt,
-            )?.let { store.history = it.history; store.rateHistory = it.rates }
+                assetRates = store.assetRates,
+                live = store.cachedRates.toman + store.cachedStocks.toman,
+            )?.let { store.history = it.history; store.rateHistory = it.rates; store.assetRates = it.assets }
         }
         // AndWait: doWork returning is what makes this process killable again, and a
         // fire-and-forget redraw would race that.

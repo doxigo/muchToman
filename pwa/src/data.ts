@@ -10,6 +10,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { BANK_ID, TOMAN_BY_DEFINITION, TOMAN_ID, catalogOrdered, resolveType } from './catalog';
 import type { Stock } from './catalog';
+import { faCompact, faNumber, moneyUnit } from './format';
 import { DAY_MS } from './jalali';
 import { holdingKey } from './model';
 import type { Coin, Holding, Rates, WalletLink, WalletOption } from './model';
@@ -21,7 +22,10 @@ import { batch, pref, setPref } from './state';
 
 export interface Totals { toman: number; missing: string[] }
 export interface Change { delta: number; percent: number | null; sinceDay: number }
-export interface DayRecord { history: Record<string, number>; rates: Record<string, number> }
+/** What one recordable day adds to the histories; `assets` is the assetRates pref. */
+export interface DayRecord { history: Record<string, number>; rates: Record<string, number>; assets: AssetRates }
+/** Asset id → UTC epoch day → Toman per unit (Data.kt Store.assetRates). */
+export type AssetRates = Record<string, Record<string, number>>;
 export interface WalletBalance { amount: number; updatedAt: number }
 export interface AssetShareItem { name: string; toman: number }
 /** One bank balance as the family share needs it: Sms.kt BankAccount's fields, balance in Toman. */
@@ -156,12 +160,52 @@ export function snapshotHistory(
 export function snapshotDay(
   history: Record<string, number>, rateHistory: Record<string, number>, list: Holding[],
   rates: Record<string, number>, ratesUpdatedAt: number, now: number,
+  // Required: a caller that forgot them would write an empty map over every series. The per-asset
+  // rates ride the dollar's gate, for the dollar's reason. `live` is the market's, never an override.
+  assetRates: AssetRates, live: Record<string, number>,
+  /** Whose rates to keep — today the types on the list; see recordRates. */
+  ids: Iterable<string> = list.map((h) => h.typeId),
 ): DayRecord | null {
   const next = snapshotHistory(history, list, rates, ratesUpdatedAt, now);
   if (!next) return null;
   const usd = rateOf(rates, 'usd');
   const good = usd !== undefined && usd > 0 && Number.isFinite(usd);
-  return { history: next, rates: good ? recordDay(rateHistory, Math.trunc(now / DAY_MS), usd) : rateHistory };
+  const day = Math.trunc(now / DAY_MS);
+  return { history: next, rates: good ? recordDay(rateHistory, day, usd) : rateHistory, assets: recordRates(assetRates, ids, live, day) };
+}
+
+/** How many recent days recordRates keeps every point of: the sheet's 30 days and their edge. */
+export const DAILY_RATE_DAYS = 35;
+
+/**
+ * Today's rate for every asset in `ids`, one point a day per asset (Data.kt recordRates). The
+ * dollar keeps its own rateHistory, so "usd" is skipped, as is everything priced in Toman by
+ * definition; an asset with no live rate today records nothing, never a zero. Past
+ * DAILY_RATE_DAYS a series keeps one point a week (the last day of each epoch week) — the phone's
+ * prefs sizing, kept here so both store the same thing — and every series is pruned to the
+ * horizon on each call, held or not, so an asset she sold ages out.
+ */
+export function recordRates(series: AssetRates, ids: Iterable<string>, live: Record<string, number>, epochDay: number): AssetRates {
+  const next: AssetRates = Object.assign(Object.create(null), series);
+  for (const id of ids) {
+    if (id === 'usd' || Object.hasOwn(TOMAN_BY_DEFINITION, id)) continue;
+    const rate = rateOf(live, id);
+    if (rate === undefined || !(rate > 0) || !Number.isFinite(rate)) continue;
+    next[id] = { ...(Object.hasOwn(series, id) ? series[id] : {}), [epochDay]: rate };
+  }
+  const horizon = epochDay - HISTORY_KEEP_DAYS;
+  const daily = epochDay - DAILY_RATE_DAYS;
+  const out: AssetRates = Object.create(null);
+  for (const [id, days] of Object.entries(next)) {
+    const weekly = new Map<number, number>();
+    for (const d of Object.keys(days).map(Number)) {
+      if (d > horizon && d <= daily) weekly.set(Math.floor(d / 7), Math.max(weekly.get(Math.floor(d / 7)) ?? -Infinity, d));
+    }
+    const keep = new Set(weekly.values());
+    const kept = Object.fromEntries(Object.entries(days).filter(([d]) => Number(d) > daily || keep.has(Number(d))));
+    if (Object.keys(kept).length) out[id] = kept;
+  }
+  return out;
 }
 
 /** Due after thirty days, or at once when the file she has holds one-time codes. */
@@ -220,6 +264,53 @@ export function changeAcross(points: Array<[number, number]>): Change | null {
   const delta = points[points.length - 1][1] - base;
   return { delta, percent: base > 0 ? delta / base * 100 : null, sinceDay: day };
 }
+
+/**
+ * An asset's rate as its sheet charts it (Data.kt rateSeries): what recordRates kept — the
+ * dollar's own rateHistory for "usd" — closed with today's live rate. Only real rates survive.
+ */
+export function rateSeries(id: string, assetRates: AssetRates, rateHistory: Record<string, number>,
+  live: number | null | undefined, today: number): Record<string, number> {
+  const recorded = id === 'usd' ? rateHistory : Object.hasOwn(assetRates, id) ? assetRates[id] : {};
+  const all: Record<string, unknown> = live != null ? { ...recorded, [today]: live } : { ...recorded };
+  return Object.fromEntries(Object.entries(all).filter((e): e is [string, number] =>
+    /^\d+$/.test(e[0]) && typeof e[1] === 'number' && e[1] > 0 && Number.isFinite(e[1])));
+}
+
+/** One window of an asset's rate: its points oldest first, and whether they reach the window's edge. */
+export interface RateWindow { points: Array<[number, number]>; change: Change; full: boolean }
+
+/**
+ * The last `windowDays` of `series`, from changeOver's own day when the series reaches it (Data.kt
+ * rateWindow). A `partial` window settles for what it has; a whole one (the year) is null until
+ * there is a year. Null too under two points.
+ */
+export function rateWindow(series: Record<string, number>, today: number, windowDays: number, partial = false): RateWindow | null {
+  const edge = changeOver(series, today, windowDays, 0)?.sinceDay ?? null;
+  const inside = Object.keys(series).map(Number).filter((d) => d >= today - windowDays);
+  const since = edge ?? (partial && inside.length ? Math.min(...inside) : null);
+  if (since === null) return null;
+  const points = Object.keys(series).map(Number).filter((d) => d >= since).sort((a, b) => a - b)
+    .map((d): [number, number] => [d, series[d]]);
+  const change = changeAcross(points);
+  return change ? { points, change, full: edge !== null } : null;
+}
+
+/**
+ * «۳۰ روز: ۱۲٪ بالا رفته» — the window's move in words, its percent truncated (Data.kt rateMoveFa).
+ * A window short of its edge names the days it covers; a move under a whole percent says so.
+ */
+export function rateMoveFa(window: RateWindow, windowFa: string): string {
+  const { points, change } = window;
+  const label = window.full ? windowFa : `${faNumber(points[points.length - 1][0] - points[0][0])} روز`;
+  const way = change.delta > 0 ? 'بالا رفته' : 'پایین اومده';
+  const percent = Math.abs(change.percent ?? 0);
+  return `${label}: ${change.delta === 0 ? 'ثابت مونده' : percent < 1 ? `کمتر از ۱٪ ${way}` : `${faNumber(percent)}٪ ${way}`}`;
+}
+
+/** The chart said as one sentence, for a screen reader (Data.kt rateSpokenFa). */
+export const rateSpokenFa = (assetFa: string, window: RateWindow, move: string): string =>
+  `نمودار نرخ ${assetFa}، ${move}؛ از ${faCompact(window.points[0][1])} به ${faCompact(window.points[window.points.length - 1][1])} ${moneyUnit()}.`;
 
 /**
  * Her total against the dollar over one window, in percent: what the Toman figure did, what the
@@ -629,10 +720,12 @@ export function recordSnapshot(countedBefore?: Totals, now = Date.now()): void {
   const base = countedBefore ? rebaseHistory(history, countedBefore, currentTotals()) : history;
   const rates = pref('rates');
   // Stale rates refuse today's point, but the rebase still stands.
-  const day = snapshotDay(base, pref('rateHistory'), currentList(), currentEffective(), rates?.updatedAt ?? 0, now);
+  const day = snapshotDay(base, pref('rateHistory'), currentList(), currentEffective(), rates?.updatedAt ?? 0, now,
+    pref('assetRates'), rates?.toman ?? {});
   const next = day?.history ?? base;
   if (!sameRecord(next, history)) setPref('history', next);
   if (day && !sameRecord(day.rates, pref('rateHistory'))) setPref('rateHistory', day.rates);
+  if (day && JSON.stringify(day.assets) !== JSON.stringify(pref('assetRates'))) setPref('assetRates', day.assets);
   afterSnapshot();
 }
 

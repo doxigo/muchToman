@@ -96,6 +96,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
             quipTone = store.quipTone,
             history = store.history,
             rateHistory = store.rateHistory,
+            assetRates = store.assetRates,
             onboarded = store.onboarded,
             smsEnabled = store.smsEnabled,
             notified = canReadNotifications(app),
@@ -2949,6 +2950,9 @@ class AppVm(app: Application) : AndroidViewModel(app) {
                     s.tse.updatedAt,
                     // Stale rates refuse today's point, but the rebase still stands: what the
                     // total counts changed whether or not the day could be recorded.
+                    assetRates = store.assetRates,
+                    // The market's own, not [UiState.effective]: an override is not the asset's rate.
+                    live = s.rates.toman + s.tse.toman,
                 )
                 val next = day?.history ?: base
                 if (next != store.history) {
@@ -2960,6 +2964,10 @@ class AppVm(app: Application) : AndroidViewModel(app) {
                 day?.rates?.takeIf { it != store.rateHistory }?.let {
                     store.rateHistory = it
                     _state.update { s2 -> s2.copy(rateHistory = it) }
+                }
+                day?.assets?.takeIf { it != store.assetRates }?.let {
+                    store.assetRates = it
+                    _state.update { s2 -> s2.copy(assetRates = it) }
                 }
             }
             updateTotalWidget(getApplication())
@@ -2991,6 +2999,8 @@ data class UiState(
     val history: Map<Long, Double> = emptyMap(),
     /** One dollar rate per day — what a closed month's «$» is frozen at. See [Store.rateHistory]. */
     val rateHistory: Map<Long, Double> = emptyMap(),
+    /** One rate per day for each asset she holds, for its sheet's chart. See [Store.assetRates]. */
+    val assetRates: Map<String, Map<Long, Double>> = emptyMap(),
     /** False only on a phone that has never been past the first-run sheet. See [Store.onboarded]. */
     val onboarded: Boolean = true,
     val smsEnabled: Boolean = false,

@@ -240,6 +240,8 @@ export interface Prefs {
   /** UTC epoch day → Toman total, ≤ 400 days (Data.kt recordDay). */
   history: Record<string, number>;
   rateHistory: Record<string, number>;
+  /** Asset id → UTC epoch day → Toman per unit, for each holding's chart (data.ts recordRates). Hers, so backed up. */
+  assetRates: Record<string, Record<string, number>>;
   lockEnabled: boolean;
   familyTotal: boolean;
   /** Whether گزارش‌ها states every figure in dollars (Data.kt reportUsd). */
@@ -301,6 +303,7 @@ export const PREF_DEFAULTS: Prefs = {
   rates: null,
   history: {},
   rateHistory: {},
+  assetRates: {},
   lockEnabled: false,
   familyTotal: false,
   reportUsd: false,
