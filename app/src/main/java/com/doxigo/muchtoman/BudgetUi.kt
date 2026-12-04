@@ -151,6 +151,8 @@ fun BudgetScreen(
      * basis points, null for none.
      */
     onAddInstallment: (String, Long, Int, Int, String, Double, Int?) -> Unit,
+    /** Plan id, then [onAddInstallment]'s answers — the count the whole plan's. See [editedInstallment]. */
+    onEditInstallment: (String, String, Long, Int, Int, String, Double, Int?) -> Unit,
     /** What a plan can be stated in besides Toman — [installmentUnits] — and their rates. */
     installmentUnits: List<AssetType>,
     rates: Map<String, Double>,
@@ -190,6 +192,7 @@ fun BudgetScreen(
     var editingGoal by rememberSaveable { mutableStateOf<String?>(null) }
     var addingInstallment by rememberSaveable { mutableStateOf(false) }
     var openInstallment by rememberSaveable { mutableStateOf<String?>(null) }
+    var editingInstallment by rememberSaveable { mutableStateOf<String?>(null) }
     var addingCheque by rememberSaveable { mutableStateOf(false) }
     var editingCheque by rememberSaveable { mutableStateOf<String?>(null) }
     var addingBank by rememberSaveable { mutableStateOf(false) }
@@ -518,6 +521,21 @@ fun BudgetScreen(
                 onDelete(progress.plan.id)
             },
             onDismiss = { openInstallment = null },
+            onEdit = { openInstallment = null; editingInstallment = progress.plan.id },
+        )
+    }
+    // Out of the form, saved or not, she is back on the plan's sheet she opened it from.
+    installments.firstOrNull { it.plan.id == editingInstallment }?.let { progress ->
+        InstallmentSheet(
+            editing = progress,
+            units = installmentUnits,
+            rates = rates,
+            onSave = { name, payment, count, day, unit, units, rate ->
+                editingInstallment = null
+                openInstallment = progress.plan.id
+                onEditInstallment(progress.plan.id, name, payment, count, day, unit, units, rate)
+            },
+            onDismiss = { editingInstallment = null; openInstallment = progress.plan.id },
         )
     }
 }
@@ -1592,10 +1610,15 @@ private fun GoalSheet(
  * The amount can be in another unit — twenty dollars, a gram of gold — picked beside it from what
  * the catalog prices ([InstallmentUnitChoice]); the line under it then says what that is in Toman
  * today, and that it moves with the rate.
+ *
+ * Editing ([editing]) is the same sheet filled in — [editedInstallment] keeps the plan's id, so its
+ * links stay. The count is then the whole plan's; once a payment is linked the day is not asked and
+ * the sheet says why; and a line under the amount says what the answers do to the whole and to
+ * what is behind ([installmentEditFa]).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun InstallmentSheet(
+internal fun InstallmentSheet(
     /**
      * Name, one payment in Rial today, the count or [NO_END], the day, the unit (blank for Toman), the
      * amount in it, and the yearly rate in basis points (null for none, always for a bill).
@@ -1611,6 +1634,8 @@ private fun InstallmentSheet(
     /** What the amount can be stated in besides Toman — [installmentUnits]. Empty asks in Toman only. */
     units: List<AssetType> = emptyList(),
     rates: Map<String, Double> = emptyMap(),
+    /** The plan she is editing, as the screen behind shows it. The count saved is then the whole plan's. */
+    editing: InstallmentProgress? = null,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val focus = LocalFocusManager.current
@@ -1618,24 +1643,40 @@ private fun InstallmentSheet(
     fun close(then: () -> Unit) = scope.hideThen(sheetState, then)
 
     val today = remember { tehranDay(System.currentTimeMillis()) }
-    var name by rememberSaveable { mutableStateOf("") }
+    val plan = editing?.plan
+    val linked = editing?.links?.size ?: 0
+    // A plan's unit with no price today is still its unit: dropped from the chips, the amount would
+    // be read as Toman and twenty dollars saved as twenty Toman.
+    val offered = remember(units, plan) {
+        if (plan == null || !plan.inUnit || units.any { it.id == plan.unitId }) units
+        else units + resolveType(plan.unitId, emptyMap<String, AssetType>())
+    }
+    var name by rememberSaveable { mutableStateOf(plan?.nameFa ?: "") }
     // Blank for Toman, the default; otherwise a catalog id.
-    var unit by rememberSaveable { mutableStateOf("") }
-    val unitType = units.firstOrNull { it.id == unit }
-    var amount by rememberSaveable { mutableStateOf(fromPayment?.txn?.amountRial?.let(::rialToField) ?: "") }
-    var countText by rememberSaveable { mutableStateOf("") }
-    var rateText by rememberSaveable { mutableStateOf("") }
-    var bill by rememberSaveable { mutableStateOf(false) }
+    var unit by rememberSaveable { mutableStateOf(plan?.unitId ?: "") }
+    val unitType = offered.firstOrNull { it.id == unit }
+    var amount by rememberSaveable {
+        mutableStateOf(
+            plan?.let { if (it.inUnit) fieldNumber(it.unitAmount) else rialToField(it.targetRial) }
+                ?: fromPayment?.txn?.amountRial?.let(::rialToField) ?: ""
+        )
+    }
+    var countText by rememberSaveable { mutableStateOf(plan?.let(::installmentCount)?.toString() ?: "") }
+    var rateText by rememberSaveable { mutableStateOf(plan?.rateBp?.let { fieldNumber(it / 100.0) } ?: "") }
+    var bill by rememberSaveable { mutableStateOf(plan?.isBill ?: false) }
     val firstDue = fromPayment?.txn?.day
     // Today's day, because the likeliest moment to add a plan is the day a payment has just gone.
-    var dayText by rememberSaveable { mutableStateOf(jalaliOf(firstDue ?: today).day.toString()) }
+    var dayText by rememberSaveable { mutableStateOf(jalaliOf(plan?.startsOn ?: firstDue ?: today).day.toString()) }
     val unitAmount = remember(amount, unitType) {
         parseAmount(amount)?.takeIf { unitType != null && it > 0.0 && it.isFinite() }
     }
     // In a unit, what one payment is in Toman today — the same arithmetic the plan is read with.
-    val paymentRial = remember(amount, unitType, rates) {
+    val todayRial = remember(amount, unitType, rates) {
         if (unitType == null) tomanFieldToRial(amount) else unitAmount?.let { rialAt(it, rates[unitType.id]) }
     }
+    // Edited in a unit with no price today: the price it was saved at, which on a plan in a unit is
+    // only ever a souvenir — no figure reads it — so the edit can still be saved.
+    val paymentRial = todayRial ?: plan?.targetRial?.takeIf { unitAmount != null && plan.inUnit && unit == plan.unitId }
     val count = remember(countText) { wholeIn(countText, 1..MAX_INSTALLMENTS) }
     // Blank is no rate; anything else has to be one.
     val rateBp = remember(rateText) { rateBpOf(rateText) }
@@ -1644,6 +1685,19 @@ private fun InstallmentSheet(
     // Raised by a save tap that could not save, as in [BudgetSheet].
     var tried by remember { mutableStateOf(false) }
     val countBad = !bill && count == null && (tried || countText.isNotBlank())
+    // Each linked payment paid a due the plan has to still have.
+    val belowLinked = !bill && count != null && count < linked
+    val rate = rateBp.takeIf { !bill && rateText.isNotBlank() }
+    // While editing, the plan these answers make, read off the same links — null until they make one.
+    val change = editing?.let { before ->
+        val n = if (bill) NO_END else count
+        if (n == null || paymentRial == null || dayOfMonth == null || rateBad) return@let null
+        val edited = editedInstallment(
+            before.plan, linked, name.ifBlank { before.plan.nameFa }, paymentRial, n, dayOfMonth, System.currentTimeMillis(),
+            unitId = unitType?.id.orEmpty(), unitAmount = unitAmount ?: 0.0, rateBp = rate,
+        ) ?: return@let null
+        installmentEditFa(before, installmentProgress(edited, before.links, before.payments, today, rates = rates))
+    }
 
     AppSheet(
         onDismissRequest = onDismiss,
@@ -1660,7 +1714,13 @@ private fun InstallmentSheet(
                 .padding(horizontal = Space.xl)
                 .padding(bottom = Space.l),
         ) {
-            SheetTitle(if (bill) "خرج ثابت تازه" else "قسط تازه")
+            SheetTitle(
+                when {
+                    plan != null -> if (bill) "ویرایش خرج ثابت" else "ویرایش قسط"
+                    bill -> "خرج ثابت تازه"
+                    else -> "قسط تازه"
+                }
+            )
             SegmentedChoice(
                 options = listOf(false, true),
                 selected = bill,
@@ -1685,7 +1745,7 @@ private fun InstallmentSheet(
 
             val unitWord = unitType?.let(::installmentUnitWordFa) ?: moneyUnit
             SheetLabel(if (bill) "هر ماه چقدره، به $unitWord" else "هر قسط چقدره، به $unitWord")
-            if (units.isNotEmpty()) InstallmentUnitChoice(units, unit) { unit = it }
+            if (offered.isNotEmpty()) InstallmentUnitChoice(offered, unit) { unit = it }
             AmountField(
                 value = amount,
                 onValueChange = { amount = it },
@@ -1696,14 +1756,28 @@ private fun InstallmentSheet(
                     amount.isNotBlank() && paymentRial == null -> "این عدد قابل خوندن نیست. فقط عدد وارد کن."
                     else -> null
                 },
-                support = paymentRial?.let {
+                support = todayRial?.let {
                     if (unitType == null) faWordsToman(tomanOf(it)).orEmpty() else installmentUnitTodayFa(it)
                 },
-                modifier = Modifier.padding(top = if (units.isNotEmpty()) Space.s else 0.dp),
+                modifier = Modifier.padding(top = if (offered.isNotEmpty()) Space.s else 0.dp),
             )
+            // What the edit does to the whole and to what is behind: the amount counts for every due.
+            change?.let {
+                Text(
+                    it,
+                    fontSize = 13.sp,
+                    lineHeight = 22.sp,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.padding(top = Space.xs, start = Space.xs),
+                )
+            }
 
             if (!bill) {
-                val countAsk = if (firstDue != null) "چند قسط، با همین یکی؟" else "چند قسط مونده؟"
+                val countAsk = when {
+                    plan != null -> "کلاً چند قسطه؟"
+                    firstDue != null -> "چند قسط، با همین یکی؟"
+                    else -> "چند قسط مونده؟"
+                }
                 SheetLabel(countAsk)
                 AmountField(
                     value = countText,
@@ -1711,14 +1785,23 @@ private fun InstallmentSheet(
                     description = countAsk,
                     keyboardType = KeyboardType.Number,
                     // The range names the fix for a blank count as well as a wrong one.
-                    error = if (countBad) "یه عدد بین ۱ و ${faNumber(MAX_INSTALLMENTS.toDouble())} بنویس." else null,
-                    support = if (firstDue != null) "همین پرداخت می‌شه قسط اول؛ قسط‌های قبلش رو نشمار."
-                    else "اگه چندتاش رو قبلاً دادی، فقط باقی‌مونده‌ها رو بشمار.",
+                    error = when {
+                        countBad -> "یه عدد بین ۱ و ${faNumber(MAX_INSTALLMENTS.toDouble())} بنویس."
+                        belowLinked -> installmentBelowLinkedFa(linked)
+                        else -> null
+                    },
+                    support = when {
+                        plan != null -> "از اولین سررسید تا آخری، با اونایی که دادی."
+                        firstDue != null -> "همین پرداخت می‌شه قسط اول؛ قسط‌های قبلش رو نشمار."
+                        else -> "اگه چندتاش رو قبلاً دادی، فقط باقی‌مونده‌ها رو بشمار."
+                    },
                 )
-                InstallmentRateField(rateText, { rateText = it }, rateBad, paymentRial, count, rateBp)
+                InstallmentRateField(rateText, { rateText = it }, rateBad, todayRial, count, rateBp)
             }
 
-            if (firstDue == null) {
+            // Once a payment is linked the day is the first due's, and the line under the dates says why.
+            val locked = plan != null && linked > 0
+            if (firstDue == null && !locked) {
                 SheetLabel("چندمِ هر ماه سررسیده؟")
                 AmountField(
                     value = dayText,
@@ -1728,9 +1811,15 @@ private fun InstallmentSheet(
                     // not one.
                     isError = dayOfMonth == null && (tried || dayText.isNotBlank()),
                 )
+            } else if (locked) {
+                SheetLabel("سررسیدها")
             }
             // The two dates the answers imply, so a wrong count or day is caught before it is saved.
-            val first = firstDue ?: dayOfMonth?.let { firstInstallmentDue(it, today) }
+            val first = when {
+                firstDue != null -> firstDue
+                plan != null -> dayOfMonth?.let { editedFirstDue(plan, linked, it) }
+                else -> dayOfMonth?.let { firstInstallmentDue(it, today) }
+            }
             Text(
                 when {
                     first == null -> "یه روز بین ۱ و ۳۱."
@@ -1746,10 +1835,23 @@ private fun InstallmentSheet(
                     // digit of the count and would chatter.
                     .semantics { if (first == null) liveRegion = LiveRegionMode.Polite },
             )
+            if (locked) {
+                Text(
+                    INSTALLMENT_FIRST_LOCKED_FA,
+                    fontSize = 12.sp,
+                    lineHeight = 20.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = Space.xs, start = Space.xs),
+                )
+            }
 
             Spacer(Modifier.height(Space.xl))
             PillButton(
-                if (bill) "ذخیره خرج ثابت" else "ذخیره قسط",
+                when {
+                    plan != null -> "ذخیره تغییرات"
+                    bill -> "ذخیره خرج ثابت"
+                    else -> "ذخیره قسط"
+                },
                 {
                     // Never dimmed: a tap that cannot save says why, as [BudgetSheet]'s does.
                     focus.clearFocus()
@@ -1757,8 +1859,7 @@ private fun InstallmentSheet(
                     val payment = paymentRial ?: return@PillButton
                     val n = if (bill) NO_END else count ?: return@PillButton
                     val day = dayOfMonth ?: return@PillButton
-                    if (name.isBlank() || rateBad) return@PillButton
-                    val rate = rateBp.takeIf { !bill && rateText.isNotBlank() }
+                    if (name.isBlank() || rateBad || belowLinked) return@PillButton
                     close { onSave(name.trim(), payment, n, day, unitType?.id.orEmpty(), unitAmount ?: 0.0, rate) }
                 },
                 Modifier.fillMaxWidth(),
@@ -2032,7 +2133,7 @@ private fun wholeIn(text: String, range: IntRange): Int? =
         ?.toInt()
 
 /**
- * Which transactions paid this plan — the whole of what editing a plan means, plus delete.
+ * Which transactions paid this plan, and the doors to editing it ([InstallmentSheet]) and deleting it.
  *
  * Two lists of the same row: the ones she has linked, ticked, and the ones that could be a payment,
  * unticked, the plan's exact amount first. A tap moves a row from one to the other. Cash has no
@@ -2046,6 +2147,8 @@ internal fun InstallmentPaymentsSheet(
     onChange: (LedgerEntry, Boolean) -> Unit,
     onDelete: () -> Unit,
     onDismiss: () -> Unit,
+    /** Opens the plan's own form, its answers filled in. */
+    onEdit: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
@@ -2110,6 +2213,12 @@ internal fun InstallmentPaymentsSheet(
             }
 
             Spacer(Modifier.height(Space.l))
+            PillButton(
+                if (progress.plan.isBill) "ویرایش خرج ثابت" else "ویرایش قسط",
+                { close(onEdit) },
+                Modifier.fillMaxWidth(),
+                block = true,
+            )
             SheetDelete(if (progress.plan.isBill) "حذف این خرج ثابت" else "حذف این قسط") { close(onDelete) }
         }
     }

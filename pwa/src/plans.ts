@@ -17,7 +17,7 @@ import { faNumber } from './format';
 import { GoalKind, GoalPeriod, goalProgress, worthItAnswers } from './goals';
 import type { GoalHorizon, GoalProgress } from './goals';
 import {
-  encodeInstallmentLink, installmentLinks, installmentNews, installmentProgress, installmentPublicTitle,
+  editedInstallment, encodeInstallmentLink, installmentLinks, installmentNews, installmentProgress, installmentPublicTitle,
   installmentReminderBody, installmentReminderTitle, installmentsByDue, isBill, newInstallment,
 } from './installments';
 import type { InstallmentProgress } from './installments';
@@ -240,6 +240,22 @@ export function addInstallment(
   const now = Date.now();
   const plan = newInstallment(uuid7(now), name, paymentRial, count, dayOfMonth, now, mineId(), null, unitId, unitAmount, rateBp);
   if (plan) put('goals', plan);
+}
+
+/**
+ * Plan [id] with her edited answers, in place (AppVm.kt editInstallment, installments.ts editedInstallment):
+ * the same row, so every payment linked to it stays linked. The links are counted here, off the
+ * table, so a count below them is refused even if the sheet read an older copy. Private.
+ */
+export function editInstallment(
+  id: string, name: string, paymentRial: number, count: number, dayOfMonth: number,
+  unitId: string, unitAmount: number, rateBp: number | null,
+): void {
+  const plan = liveGoal(id);
+  if (!plan || plan.kind !== GoalKind.INSTALLMENT) return;
+  const linked = installmentLinks(rows('decisions'), [plan]).size;
+  const next = editedInstallment(plan, linked, name, paymentRial, count, dayOfMonth, Date.now(), mineId(), unitId, unitAmount, rateBp);
+  if (next) put('goals', next);
 }
 
 /** Says this transaction paid plan [planId], or with null that it paid none. */

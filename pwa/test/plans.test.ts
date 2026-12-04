@@ -106,6 +106,49 @@ describe('plans', () => {
     expect(view.installments.map((i) => [i.plan.id, i.paidRial, i.overdueRial])).toEqual([['plan', 10_000_000, 0]]);
   });
 
+  it('a plan edited in place keeps its links, and a count below them is refused', async () => {
+    const { newInstallment } = await import('../src/installments');
+    const now = tehranDayStart(first) + 1;
+    const plan = newInstallment('plan', 'گوشی', 10_000_000, 3, 1, now)!;
+    state.put('goals', plan);
+    const a = entry(first, -10_000_000);
+    const b = entry(first, -10_000_000);
+    plans.writeInstallmentLink(a, 'plan');
+    plans.writeInstallmentLink(b, 'plan');
+    // The day asked for is not read: two payments are counted from the first due.
+    plans.editInstallment('plan', 'گوشی نو', 5_000_000, 6, 9, '', 0, null);
+    const edited = state.row('goals', 'plan')!;
+    expect(edited).toMatchObject({ id: 'plan', nameFa: 'گوشی نو', targetRial: 5_000_000, startsOn: plan.startsOn, createdAt: plan.createdAt });
+    const view = plans.plansOf({ goals: [edited], decisions: state.rows('decisions'), entries: [a, b], today: first });
+    expect(view.installments[0].payments.map((e) => e.txn.ref).sort()).toEqual([a.txn.ref, b.txn.ref].sort());
+    expect(view.installments[0].paidCount).toBe(4);
+    // Fewer payments than are linked: refused, the row as it was.
+    plans.editInstallment('plan', 'گوشی نو', 5_000_000, 1, 1, '', 0, null);
+    expect(state.row('goals', 'plan')).toEqual(edited);
+  });
+
+  it("an edited plan's reminder says the amount it was edited to", async () => {
+    const { newInstallment } = await import('../src/installments');
+    const { faDate } = await import('../src/format');
+    const shown: Array<{ title: string; options: NotificationOptions }> = [];
+    const reg = {
+      showNotification: async (title: string, options: NotificationOptions) => { shown.push({ title, options }); },
+      getNotifications: async () => [],
+    };
+    vi.stubGlobal('Notification', { permission: 'granted' });
+    vi.stubGlobal('navigator', { serviceWorker: { getRegistration: async () => reg, ready: Promise.resolve(reg) } });
+    try {
+      state.setPref('quipTone', 'PLAIN');
+      const now = tehranDayStart(first) + 10 * 3_600_000;
+      state.put('goals', newInstallment('phone', 'گوشی', 10_000_000, 3, 2, now)!);
+      plans.editInstallment('phone', 'گوشی', 12_000_000, 3, 2, '', 0, null);
+      await plans.announce([], [], state.rows('goals'), now);
+      expect(shown.map((s) => [s.title, s.options.body])).toEqual([['گوشی: سررسید قسط فرداست', `۱٫۲ میلیون تومان • ${faDate(first + 1)}`]]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('announces a crossing once, and shows it only when the browser may', async () => {
     const shown: Array<{ title: string; options: NotificationOptions }> = [];
     const reg = {

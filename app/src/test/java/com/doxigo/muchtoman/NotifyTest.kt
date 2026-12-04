@@ -1,6 +1,7 @@
 package com.doxigo.muchtoman
 
 import android.app.Notification
+import android.app.NotificationManager
 import android.content.Context
 import androidx.core.app.NotificationCompat
 import androidx.test.core.app.ApplicationProvider
@@ -174,6 +175,23 @@ class NotifyTest {
             assertEquals(fullTitle, title(note))
         }
         assertEquals(landedBody(entry), text(landedNote(context, entry)))
+    }
+
+    // ─────────── a plan edited in place ───────────
+
+    @Test
+    fun `an edited plan's reminder says the amount it was edited to`() {
+        val due = jalaliDay(1405, 6, 31)
+        val now = tehranDayStart(due - 1) + 10 * 3_600_000L
+        val plan = newInstallment("phone", "گوشی", 10_000_000, 3, 31, now)!!
+        val edited = editedInstallment(plan, 0, "گوشی", 12_000_000, 3, 31, now)!!
+        val progress = installmentProgress(edited, emptyMap(), emptyList(), due - 1)
+        val (said, on) = installmentNews(listOf(progress), 1, emptyMap(), now).due.single()
+        notifyInstallment(context, said, on, now)
+        val note = context.getSystemService(NotificationManager::class.java)
+            .activeNotifications.single { it.tag == "phone" }.notification
+        assertEquals("گوشی: سررسید قسط فرداست", title(note))
+        assertEquals("۱٫۲ میلیون تومان • ${faDate(due)}", text(note))
     }
 
     // ─────────── the public words themselves ───────────

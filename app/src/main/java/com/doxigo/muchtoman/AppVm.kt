@@ -2306,6 +2306,39 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     }
 
     /**
+     * Plan [id] with her edited answers, in place — [editedInstallment]: the same row, so every
+     * payment linked to it stays linked. [count] is the whole plan's, or [NO_END]. The links are
+     * counted here, off the table, so an answer the sheet let through on an older read is still
+     * refused if it asks for fewer payments than are linked now. Private, so no sync.
+     */
+    fun editInstallment(
+        id: String,
+        name: String,
+        paymentRial: Long,
+        count: Int,
+        dayOfMonth: Int,
+        unitId: String,
+        unitAmount: Double,
+        rateBp: Int?,
+    ) {
+        val app = getApplication<Application>()
+        viewModelScope.launch(Dispatchers.Default) {
+            val durable = DurableDb.get(app)
+            val now = System.currentTimeMillis()
+            runCatching {
+                val plan = durable.goals().byId(id)?.takeIf { it.kind == GoalKind.INSTALLMENT } ?: return@runCatching
+                val linked = installmentLinks(durable.decisions().ofKind(DecisionKind.INSTALLMENT), listOf(plan)).size
+                val mineId = durable.meta().get(META_SYNC_MEMBER).orEmpty()
+                val next = editedInstallment(
+                    plan, linked, name, paymentRial, count, dayOfMonth, now, mineId, unitId, unitAmount, rateBp,
+                ) ?: return@runCatching
+                durable.goals().put(next)
+                publishLedger(durable, DerivedDb.get(app))
+            }.onFailure { logFailure("editInstallment failed", it) }
+        }
+    }
+
+    /**
      * A cheque she has written, or with [id] one she is correcting. Private like a plan, so there is
      * no sync to ask for. A moved date is a new date to remind her of: the mark is the date.
      */
