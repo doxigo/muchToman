@@ -1238,10 +1238,11 @@ private fun BudgetSheet(
     onUpdate: (BudgetPeriod, Long, Boolean) -> Unit = { _, _, _ -> },
     onDelete: () -> Unit = {},
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val guard = remember { SheetGuard() }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = guard::allows)
     val focus = LocalFocusManager.current
     val scope = rememberCoroutineScope()
-    fun close(then: () -> Unit) = scope.hideThen(sheetState, then)
+    fun close(then: () -> Unit) = scope.hideThen(sheetState, guard, then)
 
     var pickedId by rememberSaveable { mutableStateOf<String?>(null) }
     val picked = choices.firstOrNull { it.id == pickedId }
@@ -1275,6 +1276,8 @@ private fun BudgetSheet(
         sheetState = sheetState,
         shape = RoundedCornerShape(topStart = Radius.sheet, topEnd = Radius.sheet),
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        guard = guard,
+        dirty = changedSinceOpen(pickedId, wantsTotal, shared, period, amount),
     ) {
         Column(
             Modifier
@@ -1483,10 +1486,11 @@ private fun GoalSheet(
     onUpdate: (String, Long, GoalHorizon?, Boolean) -> Unit = { _, _, _, _ -> },
     onDelete: () -> Unit = {},
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val guard = remember { SheetGuard() }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = guard::allows)
     val focus = LocalFocusManager.current
     val scope = rememberCoroutineScope()
-    fun close(then: () -> Unit) = scope.hideThen(sheetState, then)
+    fun close(then: () -> Unit) = scope.hideThen(sheetState, guard, then)
 
     var shared by rememberSaveable { mutableStateOf(editing?.shared ?: false) }
     var name by rememberSaveable { mutableStateOf(editing?.goal?.nameFa ?: "") }
@@ -1502,6 +1506,8 @@ private fun GoalSheet(
         sheetState = sheetState,
         shape = RoundedCornerShape(topStart = Radius.sheet, topEnd = Radius.sheet),
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        guard = guard,
+        dirty = changedSinceOpen(shared, name, amount, horizon),
     ) {
         Column(
             Modifier
@@ -1640,10 +1646,11 @@ internal fun InstallmentSheet(
     /** The plan she is editing, as the screen behind shows it. The count saved is then the whole plan's. */
     editing: InstallmentProgress? = null,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val guard = remember { SheetGuard() }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = guard::allows)
     val focus = LocalFocusManager.current
     val scope = rememberCoroutineScope()
-    fun close(then: () -> Unit) = scope.hideThen(sheetState, then)
+    fun close(then: () -> Unit) = scope.hideThen(sheetState, guard, then)
 
     val today = remember { tehranDay(System.currentTimeMillis()) }
     val plan = editing?.plan
@@ -1707,6 +1714,8 @@ internal fun InstallmentSheet(
         sheetState = sheetState,
         shape = RoundedCornerShape(topStart = Radius.sheet, topEnd = Radius.sheet),
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        guard = guard,
+        dirty = changedSinceOpen(name, unit, amount, countText, rateText, bill, dayText),
     ) {
         Column(
             Modifier
@@ -1987,10 +1996,11 @@ internal fun ChequeSheet(
     /** Opens the add-a-bank-by-hand sheet, for a new cheque with no account to draw it on. */
     onAddBank: () -> Unit = {},
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val guard = remember { SheetGuard() }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = guard::allows)
     val focus = LocalFocusManager.current
     val scope = rememberCoroutineScope()
-    fun close(then: () -> Unit) = scope.hideThen(sheetState, then)
+    fun close(then: () -> Unit) = scope.hideThen(sheetState, guard, then)
 
     var amount by rememberSaveable { mutableStateOf(editing?.let { rialToField(it.targetRial) } ?: "") }
     var dateDigits by rememberSaveable { mutableStateOf(editing?.let { chequeDateDigits(it.startsOn) } ?: "") }
@@ -2010,6 +2020,8 @@ internal fun ChequeSheet(
         sheetState = sheetState,
         shape = RoundedCornerShape(topStart = Radius.sheet, topEnd = Radius.sheet),
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        guard = guard,
+        dirty = changedSinceOpen(amount, dateDigits, bank, name),
     ) {
         Column(
             Modifier

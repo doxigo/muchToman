@@ -7,7 +7,7 @@
  */
 import type { ComponentChildren, JSX } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { closePage, closeSheet } from './nav';
+import { closePage, closeSheet, guardSheetBack } from './nav';
 import { faWordsToman, groupDigits, parseAmount, spokenFa, tomanOfShown } from './format';
 import { PlusMark } from './icons';
 
@@ -223,34 +223,98 @@ export function refocus(origin: HTMLElement | null): void {
 }
 
 /**
+ * How a sheet is asked to go: by a gesture — the scrim, Escape, the handle, the browser's back — or
+ * by one of its own answers (save, delete, «انصراف»), which call `onClose` themselves.
+ */
+export type SheetExit = 'scrim' | 'escape' | 'handle' | 'back' | 'answer';
+/** Over unsaved input a gesture asks first; an answer never does (SheetGuard, Ui.kt). */
+export const sheetAsks = (exit: SheetExit, dirty: boolean): boolean => dirty && exit !== 'answer';
+
+// The app's SheetGuard asks in the same words (Ui.kt).
+const UNSAVED_TITLE = 'بدون ذخیره ببندیم؟';
+
+/**
+ * Whether any of `now` — a sheet's fields — differs from what it held when the sheet opened: a
+ * Sheet's `dirty` (changedSinceOpen, Ui.kt). Call it before any early return, like any hook.
+ */
+export function useChangedSinceOpen(...now: unknown[]): boolean {
+  const said = JSON.stringify(now);
+  const [opened] = useState(said);
+  return said !== opened;
+}
+
+/**
  * A bottom sheet's body: the handle, then whatever the sheet says. Registered sheets wrap in it.
  * The handle is a button: on an iPhone there is no Escape, and the scrim is outside the dialog, so a
  * read-only sheet otherwise has no way out a screen reader can reach. Focus moves in on opening —
  * unless a field already took it — and goes back to what opened it on closing.
+ *
+ * A sheet she fills in says whether it is `dirty` — anything differs from what it opened with — and
+ * then every gesture asks first, the handle too: a tap on it is as easy to make by accident as one
+ * on the scrim, and the question still holds «بستن بدون ذخیره», so a screen reader is never left
+ * without a way out. However the question is put away, the answer is «بمونه».
  */
-export function Sheet({ children, onClose = closeSheet, label }: { children: ComponentChildren; onClose?: () => void; label?: string }) {
+export function Sheet({ children, onClose = closeSheet, label, dirty = false }: {
+  children: ComponentChildren; onClose?: () => void; label?: string; dirty?: boolean;
+}) {
   const dialog = useRef<HTMLDivElement>(null);
+  const question = useRef<HTMLDivElement>(null);
   const [opener] = useState(focusOrigin);
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
-    addEventListener('keydown', key);
-    const prev = document.body.style.overflow; document.body.style.overflow = 'hidden';
-    return () => { removeEventListener('keydown', key); document.body.style.overflow = prev; };
-  }, [onClose]);
+  const [asking, setAsking] = useState(false);
+  const leave = (exit: SheetExit) => { if (sheetAsks(exit, dirty)) setAsking(true); else onClose(); };
+  const stay = () => setAsking(false);
+  // Escape and back read this render's answers when they happen, not the last effect's: an answer
+  // and a back press can land in the same frame, before the effects have caught up.
+  const now = useRef({ escape: () => {}, back: (): boolean => false });
+  now.current = {
+    escape: () => (asking ? stay() : leave('escape')),
+    back: () => {
+      if (asking) stay();
+      else if (sheetAsks('back', dirty)) setAsking(true);
+      else return false;
+      return true;
+    },
+  };
   useEffect(() => {
     const el = dialog.current;
     if (!el) return;
     openers.set(el, opener);
     if (!el.contains(document.activeElement)) el.focus({ preventScroll: true });
-    return () => refocus(opener);
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') now.current.escape(); };
+    addEventListener('keydown', key);
+    guardSheetBack(() => now.current.back());
+    const prev = document.body.style.overflow; document.body.style.overflow = 'hidden';
+    return () => { removeEventListener('keydown', key); guardSheetBack(null); document.body.style.overflow = prev; refocus(opener); };
   }, []);
+  // Into the question on «بمونه» first; back into the sheet once it is answered (it was inert meanwhile).
+  const asked = useRef(false);
+  useEffect(() => {
+    if (asking) question.current?.querySelector<HTMLElement>('.pill')?.focus({ preventScroll: true });
+    else if (asked.current) dialog.current?.focus({ preventScroll: true });
+    asked.current ||= asking;
+  }, [asking]);
   return (
     <>
-      <div class="scrim" onClick={onClose} />
-      <div ref={dialog} class="sheet" role="dialog" aria-modal="true" aria-label={label} tabIndex={-1}>
-        <button type="button" class="handle" aria-label="بستن" onClick={onClose} />
+      <div class="scrim" onClick={() => leave('scrim')} />
+      <div ref={dialog} class="sheet" role="dialog" aria-modal="true" aria-label={label} tabIndex={-1} inert={asking}>
+        <button type="button" class="handle" aria-label="بستن" onClick={() => leave('handle')} />
         {children}
       </div>
+      {asking && (
+        <>
+          <div class="scrim" onClick={stay} />
+          <div ref={question} class="sheet" role="dialog" aria-modal="true" aria-label={UNSAVED_TITLE}>
+            {/* Only drawn: «بمونه» below is the one a screen reader needs, said once. */}
+            <div class="handle" aria-hidden="true" onClick={stay} />
+            <SheetTitle>{UNSAVED_TITLE}</SheetTitle>
+            <p class="muted sheet-line">هرچی اینجا نوشتی یا عوض کردی پاک می‌شه.</p>
+            <div class="sheet-actions">
+              <PillButton block voice="primary" label="بمونه" onClick={stay} />
+              <PillButton block voice="danger" label="بستن بدون ذخیره" onClick={onClose} />
+            </div>
+          </div>
+        </>
+      )}
     </>
   );
 }

@@ -34,7 +34,7 @@ import { PaidSection, usePaidDraft } from './paidUi';
 import { SettingCard } from './settings';
 import { RateTrend } from './rateTrend';
 import { pref, textSize, useData } from './state';
-import { AmountField, PillButton, Screen, SegmentedChoice, Sheet, SheetDelete, SheetLabel, SheetTitle, TextField } from './ui';
+import { AmountField, PillButton, Screen, SegmentedChoice, Sheet, SheetDelete, SheetLabel, SheetTitle, TextField, useChangedSinceOpen } from './ui';
 import './home.css';
 
 // ---- shared row pieces ------------------------------------------------------------------------
@@ -359,6 +359,7 @@ function EditHoldingSheet(props: { typeId: string; holdingKey: string }) {
   // Cash has no price to have paid: Toman is Toman.
   const buys = typeId !== TOMAN_ID;
   const paid = usePaidDraft(holding);
+  const dirty = useChangedSinceOpen(text, editingRate && rateText !== rateSeed, holding ? null : labelText, walletAddress, selectedNetwork, car, carToman, paid.text, paid.digits, paid.coverAll);
   const day = today();
   const amountHeld = amount == null ? null : inMoney ? tomanOfShown(amount) : amount;
   // After the amount, like the name: while adding there is no row to write to until then.
@@ -419,7 +420,7 @@ function EditHoldingSheet(props: { typeId: string; holdingKey: string }) {
   // The picker takes the sheet over until she picks or backs out, as «خریدمش» does its own.
   if (pickingCar) {
     return (
-      <Sheet label={holding ? holding.label.trim() || type.fa : type.fa}>
+      <Sheet dirty={dirty} label={holding ? holding.label.trim() || type.fa : type.fa}>
         <div class="home-sheet">
           {head}
           <CarPicker onPick={(picked, toman) => { setCarDraft(picked); setCarToman(toman); setPickingCar(false); }}
@@ -431,7 +432,7 @@ function EditHoldingSheet(props: { typeId: string; holdingKey: string }) {
   }
 
   return (
-    <Sheet label={holding ? holding.label.trim() || type.fa : type.fa}>
+    <Sheet dirty={dirty} label={holding ? holding.label.trim() || type.fa : type.fa}>
       <div class="home-sheet">
         {head}
 

@@ -134,15 +134,18 @@ internal fun WantedSheet(
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val focus = LocalFocusManager.current
 
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val guard = remember { SheetGuard() }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = guard::allows)
     val scope = rememberCoroutineScope()
-    fun close(then: () -> Unit) = scope.hideThen(sheetState, then)
+    fun close(then: () -> Unit) = scope.hideThen(sheetState, guard, then)
 
     AppSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         shape = RoundedCornerShape(topStart = Radius.sheet, topEnd = Radius.sheet),
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        guard = guard,
+        dirty = changedSinceOpen(text, labelText, buying, car, carToman),
     ) {
         Column(
             Modifier

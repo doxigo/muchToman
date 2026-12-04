@@ -33,8 +33,7 @@ import { closePage, closeSheet, openPage, openSheet, registerPage, registerSheet
 import { batch, pref, useData } from './state';
 import {
   AmountField, ChipChoice, EmptyState, PillButton, Screen, ScreenTitle, Section, SegmentedChoice, Sheet, SheetDelete,
-  SheetLabel, SheetTitle, SignedFigure, SwitchRow, TextField,
-} from './ui';
+  SheetLabel, SheetTitle, SignedFigure, SwitchRow, TextField, useChangedSinceOpen } from './ui';
 import './loans.css';
 
 // ─────────────────────────── shared reads ───────────────────────────
@@ -489,6 +488,7 @@ function PersonSheet({ id }: { id?: string }) {
   const [unit, setUnit] = useState('');
   const [text, setText] = useState('');
   const [promise, setPromise] = useState<number | null>(editing?.promise ?? null);
+  const dirty = useChangedSinceOpen(name, promise, opening, unit, text);
   // Raised by a save tap that could not save: from then on every blank answer says so.
   const [tried, setTried] = useState(false);
   if (id != null && editing == null) return null;
@@ -511,7 +511,7 @@ function PersonSheet({ id }: { id?: string }) {
     if (made) openPage('loanPerson', { id: made });
   };
   return (
-    <Sheet onClose={() => close()} label={title}>
+    <Sheet dirty={dirty} onClose={() => close()} label={title}>
       <SheetTitle>{title}</SheetTitle>
       <div style={{ marginTop: 'var(--l)' }}>
         <TextField label="اسم" placeholder="مثلاً مهدی، یا خاله مریم" value={name} maxLength={MAX_LOAN_NAME} onInput={(v) => setName(v.slice(0, MAX_LOAN_NAME))} autoFocus={!editing}
@@ -566,6 +566,7 @@ function MoveSheet({ personId, giving, typeId }: { personId?: string; giving: bo
   const [unit, setUnit] = useState(!typeId || typeId === TOMAN_ID ? owed[0] ?? '' : typeId);
   const [text, setText] = useState(() => (opened && repaying ? owedField(opened, unit) : ''));
   const [moveHolding, setMoveHolding] = useState(true);
+  const dirty = useChangedSinceOpen(who, newName, unit, text, moveHolding);
   // Raised by a save tap that could not save: from then on every blank answer says so.
   const [tried, setTried] = useState(false);
   const person = views.find((v) => v.person.id === who) ?? null;
@@ -608,7 +609,7 @@ function MoveSheet({ personId, giving, typeId }: { personId?: string; giving: bo
   };
 
   return (
-    <Sheet onClose={() => close()} label={title}>
+    <Sheet dirty={dirty} onClose={() => close()} label={title}>
       <SheetTitle>{title}</SheetTitle>
       {personId == null && (
         <>
@@ -651,6 +652,7 @@ function MoveLineSheet({ moveId }: { moveId: string }) {
   const close = useClose();
   const move = pref('loans').moves.find((m) => m.id === moveId) ?? null;
   const [text, setText] = useState(() => (move ? (move.typeId ? fieldNumber(Math.abs(move.amount)) : rialToField(Math.abs(move.rial))) : ''));
+  const dirty = useChangedSinceOpen(text);
   const [tried, setTried] = useState(false);
   useGone(move == null, close);
   if (!move) return null;
@@ -678,7 +680,7 @@ function MoveLineSheet({ moveId }: { moveId: string }) {
   };
 
   return (
-    <Sheet onClose={() => close()} label={title}>
+    <Sheet dirty={dirty} onClose={() => close()} label={title}>
       <SheetTitle>{title}</SheetTitle>
       <p class="loan-sheet-sub">{sub}</p>
       <UnitAmount units={[]} unit={move.typeId} onUnit={() => {}} text={text} onText={setText}
@@ -714,6 +716,7 @@ function LinkSheet({ txnRef }: { txnRef: string }) {
   const [picked, setPicked] = useState<string | null>(current);
   const [fresh, setFresh] = useState(views.length === 0);
   const [name, setName] = useState('');
+  const dirty = useChangedSinceOpen(picked, name);
   // Raised by a save tap that could not save: from then on every blank answer says so.
   const [tried, setTried] = useState(false);
   useGone(entry == null, close);
@@ -731,7 +734,7 @@ function LinkSheet({ txnRef }: { txnRef: string }) {
   };
 
   return (
-    <Sheet onClose={() => close()} label={title}>
+    <Sheet dirty={dirty} onClose={() => close()} label={title}>
       <SheetTitle>{title}</SheetTitle>
       <p class="loan-sheet-sub">{[txnTitleFa(entry.txn), ...amount, faDay(entry.txn.day)].join('، ')}</p>
       {views.length > 0 && (

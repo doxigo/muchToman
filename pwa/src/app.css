@@ -303,6 +303,7 @@ h1, h2, h3 { margin: 0; }
 .empty p + p { margin-top: var(--xs); }
 .progress { height: 8px; border-radius: var(--r-pill); background: var(--surface-lowest); overflow: hidden; direction: ltr; }
 .progress > span { display: block; height: 100%; border-radius: var(--r-pill); background: var(--primary); transition: width var(--medium) var(--enter); }
+.sheet-line { margin-top: var(--xs); font-size: calc(15px * var(--text)); line-height: calc(26px * var(--text)); }
 .sheet-actions { display: flex; flex-direction: column; gap: var(--s); margin-top: var(--xl); }
 .pill.wide { display: flex; width: 100%; }
 .grid-error { margin-top: var(--s); padding-inline-start: var(--xs); font-size: calc(13px * var(--text)); color: var(--error); }

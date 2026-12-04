@@ -64,8 +64,7 @@ import { bankFa } from './sms';
 import { dataVersion, pref } from './state';
 import {
   AmountField, ArmedButton, Panel, PillButton, Screen, SegmentedChoice, Sheet, SheetDelete, SheetLabel, SheetTitle, SuggestionStrip,
-  TextField,
-} from './ui';
+  TextField, useChangedSinceOpen } from './ui';
 import './budgetUi.css';
 
 // ─────────────────────────── shared reads ───────────────────────────
@@ -563,6 +562,7 @@ function BudgetSheet({ id }: { id?: string }) {
   // A month: what her salary, her rent and every bill already run on.
   const [period, setPeriod] = useState<BudgetPeriod>(editing?.period ?? BudgetPeriod.MONTH);
   const [amount, setAmount] = useState(editing ? rialToField(editing.capRial) : '');
+  const dirty = useChangedSinceOpen(picked?.id, wantsTotal, shared, period, amount);
   // Raised by a save tap that could not save: from then on every blank answer says so.
   const [tried, setTried] = useState(false);
   if (id != null && editing == null) return null;
@@ -591,7 +591,7 @@ function BudgetSheet({ id }: { id?: string }) {
   };
 
   return (
-    <Sheet onClose={() => close()} label={title}>
+    <Sheet dirty={dirty} onClose={() => close()} label={title}>
       <SheetTitle>{title}</SheetTitle>
       {editing ? (
         <>
@@ -672,6 +672,7 @@ function GoalSheet({ id }: { id?: string }) {
   const [name, setName] = useState(editing?.goal.nameFa ?? '');
   const [amount, setAmount] = useState(editing ? rialToField(editing.targetRial) : '');
   const [horizon, setHorizon] = useState<GoalHorizon | null>(editing ? null : GoalHorizon.HALF);
+  const dirty = useChangedSinceOpen(shared, name, amount, horizon);
   // Raised by a save tap that could not save, as in BudgetSheet.
   const [tried, setTried] = useState(false);
   if (id != null && editing == null) return null;
@@ -691,7 +692,7 @@ function GoalSheet({ id }: { id?: string }) {
   };
 
   return (
-    <Sheet onClose={() => close()} label={title}>
+    <Sheet dirty={dirty} onClose={() => close()} label={title}>
       <SheetTitle>{title}</SheetTitle>
       <SheetLabel>هدفت چیه؟</SheetLabel>
       <TextField label="مثلاً سفر، یا پیش‌پرداخت خونه" value={name} onInput={(v) => setName(v.slice(0, 40))} maxLength={40}
@@ -735,6 +736,7 @@ function ChequeSheet({ id }: { id?: string }) {
   // The only account there is, when there is only one.
   const [bank, setBank] = useState(editing?.categoryId ?? (accounts.length === 1 ? accounts[0].bank : ''));
   const [name, setName] = useState(editing?.nameFa ?? '');
+  const dirty = useChangedSinceOpen(amount, dateDigits, bank, name);
   // Raised by a save tap that could not save, as in BudgetSheet.
   const [tried, setTried] = useState(false);
   if (id != null && editing == null) return null;
@@ -754,7 +756,7 @@ function ChequeSheet({ id }: { id?: string }) {
 
   // A cheque is drawn on an account, so with none yet there is nothing to fill in: only the way to one.
   if (!editing && banks.length === 0) return (
-    <Sheet onClose={() => close()} label={title}>
+    <Sheet dirty={dirty} onClose={() => close()} label={title}>
       <SheetTitle>{title}</SheetTitle>
       <p class="sheet-body">چک از یه حساب بانکی کشیده می‌شه و هنوز حسابی اینجا نیست. با اولین پیامک بانک خودش میاد، یا همین حالا دستی اضافه‌اش کن.</p>
       <div class="sheet-actions">
@@ -764,7 +766,7 @@ function ChequeSheet({ id }: { id?: string }) {
   );
 
   return (
-    <Sheet onClose={() => close()} label={title}>
+    <Sheet dirty={dirty} onClose={() => close()} label={title}>
       <SheetTitle>{title}</SheetTitle>
       <SheetLabel>چقدر، به {moneyUnit()}</SheetLabel>
       <AmountField label="مبلغ چک" ariaLabel={`مبلغ چک به ${moneyUnit()}`} raw={amount} onRaw={setAmount} decimals={1}
@@ -844,6 +846,7 @@ function InstallmentSheet({ fromPayment, onSave, onDismiss, units = [], rates = 
   const [dayText, setDayText] = useState(String(jalaliOf(plan?.startsOn ?? firstDue ?? today).day));
   // Blank for Toman, the default; otherwise a catalog id.
   const [unit, setUnit] = useState(plan?.unitId ?? '');
+  const dirty = useChangedSinceOpen(name, unit, amount, countText, rateText, bill, dayText);
   const unitType = offered.find((t) => t.id === unit) ?? null;
   const typed = parseAmount(amount);
   const unitAmount = unitType && typed != null && typed > 0 && Number.isFinite(typed) ? typed : null;
@@ -885,7 +888,7 @@ function InstallmentSheet({ fromPayment, onSave, onDismiss, units = [], rates = 
   };
 
   return (
-    <Sheet onClose={onDismiss} label={title}>
+    <Sheet dirty={dirty} onClose={onDismiss} label={title}>
       <SheetTitle>{title}</SheetTitle>
       <div class="mt-m">
         <SegmentedChoice options={[false, true]} selected={bill} label={(b) => (b ? 'خرج ثابت' : 'قسط')} onSelect={setBill} />

@@ -252,9 +252,10 @@ fun CategorySheet(
     editing: Category? = null,
     onDelete: () -> Unit = {},
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val guard = remember { SheetGuard() }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = guard::allows)
     val scope = rememberCoroutineScope()
-    fun close(then: () -> Unit) = scope.hideThen(sheetState, then)
+    fun close(then: () -> Unit) = scope.hideThen(sheetState, guard, then)
 
     // The mark it wears now, which on a shipped category is looked up by name rather than stored.
     val worn = editing?.let { glyphOf(it.nameFa) }
@@ -282,6 +283,8 @@ fun CategorySheet(
         sheetState = sheetState,
         shape = RoundedCornerShape(topStart = Radius.sheet, topEnd = Radius.sheet),
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        guard = guard,
+        dirty = changedSinceOpen(draft, glyph),
     ) {
         Column(
             Modifier

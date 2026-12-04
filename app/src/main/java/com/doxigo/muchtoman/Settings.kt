@@ -1244,7 +1244,8 @@ private fun SmsPage(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun AddBankSheet(taken: Set<String>, onAdd: (String, Double) -> Unit, onDismiss: () -> Unit) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val guard = remember { SheetGuard() }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = guard::allows)
     val banks = remember(taken) {
         val order = Collator.getInstance(Locale("fa"))
         PICKABLE_BANKS.filter { it.name !in taken }.sortedWith(compareBy(order) { it.fa.removePrefix("بانک ").removePrefix("مؤسسه اعتباری ") })
@@ -1256,6 +1257,8 @@ internal fun AddBankSheet(taken: Set<String>, onAdd: (String, Double) -> Unit, o
         sheetState = sheetState,
         shape = RoundedCornerShape(topStart = Radius.sheet, topEnd = Radius.sheet),
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        guard = guard,
+        dirty = changedSinceOpen(picked),
     ) {
         val bank = picked?.let { name -> banks.firstOrNull { it.name == name } }
         if (bank == null) {
@@ -2387,7 +2390,8 @@ private fun backupFileName(): String {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ExportPassSheet(onDismiss: () -> Unit, onDone: (String) -> Unit) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val guard = remember { SheetGuard() }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = guard::allows)
     var pass by remember { mutableStateOf("") }
     var again by remember { mutableStateOf("") }
     var problem by remember { mutableStateOf<String?>(null) }
@@ -2398,6 +2402,8 @@ private fun ExportPassSheet(onDismiss: () -> Unit, onDone: (String) -> Unit) {
         sheetState = sheetState,
         shape = RoundedCornerShape(topStart = Radius.sheet, topEnd = Radius.sheet),
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        guard = guard,
+        dirty = changedSinceOpen(pass, again),
     ) {
         Column(
             Modifier
@@ -2489,7 +2495,8 @@ private fun RestoreSheet(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val guard = remember { SheetGuard() }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = guard::allows)
     var pass by remember { mutableStateOf("") }
     var problem by remember { mutableStateOf<String?>(null) }
     val focusManager = LocalFocusManager.current
@@ -2501,6 +2508,8 @@ private fun RestoreSheet(
         sheetState = sheetState,
         shape = RoundedCornerShape(topStart = Radius.sheet, topEnd = Radius.sheet),
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        guard = guard,
+        dirty = changedSinceOpen(pass),
     ) {
         Column(
             Modifier

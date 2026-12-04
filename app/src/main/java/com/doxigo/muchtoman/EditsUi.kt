@@ -74,6 +74,16 @@ internal fun CoroutineScope.hideThen(sheetState: SheetState, then: () -> Unit) {
     launch { sheetState.hide() }.invokeOnCompletion { then() }
 }
 
+/**
+ * [hideThen] for a sheet with a [SheetGuard]: this is the sheet's own answer, which a gesture's
+ * question must not stand in front of — `hide()` asks the guard like any gesture does.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+internal fun CoroutineScope.hideThen(sheetState: SheetState, guard: SheetGuard, then: () -> Unit) {
+    guard.leaving = true
+    hideThen(sheetState, then)
+}
+
 /** A Rial figure as the amount field holds it: in her unit ([showRial]); in Toman, a tenth only when there is one. */
 internal fun rialToField(rial: Long): String = when {
     showRial -> rial.toString()
@@ -99,9 +109,10 @@ fun EditTxnSheet(
     onRevert: (() -> Unit)?,
     onDismiss: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val guard = remember { SheetGuard() }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = guard::allows)
     val scope = rememberCoroutineScope()
-    fun close(then: () -> Unit) = scope.hideThen(sheetState, then)
+    fun close(then: () -> Unit) = scope.hideThen(sheetState, guard, then)
 
     val txn = entry.txn
     val today = remember { tehranDay(System.currentTimeMillis()) }
@@ -118,6 +129,8 @@ fun EditTxnSheet(
         sheetState = sheetState,
         shape = RoundedCornerShape(topStart = Radius.sheet, topEnd = Radius.sheet),
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        guard = guard,
+        dirty = changedSinceOpen(amount, day, member, outgoing),
     ) {
         Column(
             Modifier
@@ -240,9 +253,10 @@ fun SplitSheet(
     onSave: (List<Pair<String, Long>>) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val guard = remember { SheetGuard() }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = guard::allows)
     val scope = rememberCoroutineScope()
-    fun close(then: () -> Unit) = scope.hideThen(sheetState, then)
+    fun close(then: () -> Unit) = scope.hideThen(sheetState, guard, then)
 
     val total = entry.txn.amountRial ?: 0L
     val choices = remember(categories, categoryUse) {
@@ -279,6 +293,8 @@ fun SplitSheet(
         sheetState = sheetState,
         shape = RoundedCornerShape(topStart = Radius.sheet, topEnd = Radius.sheet),
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        guard = guard,
+        dirty = changedSinceOpen(ids.toList(), amounts.toList()),
     ) {
         Column(
             Modifier

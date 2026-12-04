@@ -41,7 +41,7 @@ import { BANKS, PICKABLE_BANKS } from './sms';
 import type { Bank } from './sms';
 import { StepButton } from './report';
 import { pref, setPref, textSize, useData } from './state';
-import { AmountField, ArmedButton, Live, PillButton, Screen, SegmentedChoice, Sheet, SheetLabel, SheetTitle, TextField } from './ui';
+import { AmountField, ArmedButton, Live, PillButton, Screen, SegmentedChoice, Sheet, SheetLabel, SheetTitle, TextField, useChangedSinceOpen } from './ui';
 
 type Room = 'INDEX' | 'SMS' | 'SECURITY' | 'BACKUP' | 'CACHE' | 'HEALTH' | 'FEEDBACK';
 
@@ -407,12 +407,13 @@ function SmsPage() {
 function AddBankSheet() {
   const view = useLedger();
   const [picked, setPicked] = useState<string | null>(null);
+  const dirty = useChangedSinceOpen(picked);
   const taken = new Set(view.bankAccounts.map((a) => a.bank));
   const bare = (b: Bank) => b.fa.replace(/^(بانک|مؤسسه اعتباری) /, '');
   const banks = PICKABLE_BANKS.filter((b) => !taken.has(b.name)).sort((a, b) => bare(a).localeCompare(bare(b), 'fa'));
   const bank = banks.find((b) => b.name === picked);
   return (
-    <Sheet label="اضافه کردن بانک">
+    <Sheet dirty={dirty} label="اضافه کردن بانک">
       <SheetTitle>اضافه کردن بانک</SheetTitle>
       {bank ? <BankBalanceStep bank={bank} onOther={() => setPicked(null)} /> : (
         <>
@@ -617,6 +618,7 @@ function LedgerCsvExport() {
 function ExportPassSheet() {
   const [pass, setPass] = useState('');
   const [again, setAgain] = useState('');
+  const dirty = useChangedSinceOpen(pass, again);
   const [problem, setProblem] = useState<string | null>(null);
   const done = () => {
     // Focus lets go first: the keyboard was covering the line that says why not.
@@ -627,7 +629,7 @@ function ExportPassSheet() {
     else { closeSheet(); void runExport(pass); }
   };
   return (
-    <Sheet label="رمز فایل پشتیبان">
+    <Sheet dirty={dirty} label="رمز فایل پشتیبان">
       <SheetTitle>رمز فایل پشتیبان</SheetTitle>
       <p class="sheet-body">فایل با همین رمز قفل می‌شه و بدون اون هیچ‌کس — حتی خود برنامه — نمی‌تونه بازش کنه. اگه یادت بره، هیچ راهی برای باز کردنش نیست.</p>
       <div style={{ height: 'var(--l)' }} />
@@ -649,6 +651,7 @@ function ExportPassSheet() {
  */
 function RestoreSheet({ file }: { file: File }) {
   const [pass, setPass] = useState('');
+  const dirty = useChangedSinceOpen(pass);
   const [problem, setProblem] = useState<string | null>(null);
   const [working, setWorking] = useState(false);
   const [ready, setReady] = useState<{ payload: BrowserPayload; words: string } | null>(null);
@@ -678,7 +681,7 @@ function RestoreSheet({ file }: { file: File }) {
     }
   };
   return (
-    <Sheet label="بازگردانی از پشتیبان">
+    <Sheet dirty={dirty} label="بازگردانی از پشتیبان">
       <SheetTitle>بازگردانی از پشتیبان</SheetTitle>
       {!ready ? (
         <>

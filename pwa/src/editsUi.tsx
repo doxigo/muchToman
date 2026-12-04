@@ -18,7 +18,7 @@ import { CAT_TRANSFER, CAT_UNCATEGORISED, categoryChoices } from './rules';
 import { closeSheet, registerSheet } from './nav';
 import { DayStepper } from './manualTxn';
 import { CategoryDisc, MemberFace, glyphsOf, useTehranDay } from './timeline';
-import { AmountField, PillButton, SegmentedChoice, Sheet, SheetLabel, SheetTitle } from './ui';
+import { AmountField, PillButton, SegmentedChoice, Sheet, SheetLabel, SheetTitle, useChangedSinceOpen } from './ui';
 import { Chevron, PlusMark } from './icons';
 import type { LedgerEntry, SplitPart } from './model';
 
@@ -38,6 +38,7 @@ function EditTxnSheet({ txnRef }: { txnRef: string }) {
   const [member, setMember] = useState(entry?.ownerMemberId ?? '');
   // Null on a row whose message named no direction: neither side is lit until she picks one.
   const [outgoing, setOutgoing] = useState<boolean | null>(txn?.direction == null ? null : txn.direction === 'out');
+  const dirty = useChangedSinceOpen(amount, day, member, outgoing);
   if (!entry || !txn) return null;
   const rial = tomanFieldToRial(amount);
   const members = family.members;
@@ -55,7 +56,7 @@ function EditTxnSheet({ txnRef }: { txnRef: string }) {
   };
 
   return (
-    <Sheet label="ویرایش تراکنش">
+    <Sheet label="ویرایش تراکنش" dirty={dirty}>
       <SheetTitle>ویرایش تراکنش</SheetTitle>
 
       {/* Where a deposit read as a spend is put right — in the words «نوع» shows on the transaction page. */}
@@ -120,6 +121,7 @@ function SplitSheet({ txnRef }: { txnRef: string }) {
   // Raised by a save tap: a part with no category or no figure is only wrong once she has asked for
   // the split to be saved — until then it is just not filled in yet.
   const [missing, setMissing] = useState(false);
+  const dirty = useChangedSinceOpen(ids, amounts);
   if (!entry) return null;
 
   const total = entry.txn.amountRial ?? 0;
@@ -144,7 +146,7 @@ function SplitSheet({ txnRef }: { txnRef: string }) {
   };
 
   return (
-    <Sheet label="تقسیم بین دسته‌ها">
+    <Sheet label="تقسیم بین دسته‌ها" dirty={dirty}>
       <SheetTitle>تقسیم بین دسته‌ها</SheetTitle>
       {/* Exact, not compact: she is reconciling a receipt, and «۶ میلیون» over parts that add to
           ۶٬۰۱۲٬۰۰۰ would read as a split that does not add up. */}

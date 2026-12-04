@@ -1011,9 +1011,10 @@ internal fun EditSheet(
     // After the amount, like the name: while adding there is no row to write to until then.
     val paidIt = { onPaid(paid.paidRial, paid.boughtOn, paidForOnSave(paid.paidRial, paid.edited, amountHeld, holding, inMoney)) }
 
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val guard = remember { SheetGuard() }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = guard::allows)
     val scope = rememberCoroutineScope()
-    fun close(then: () -> Unit) = scope.hideThen(sheetState, then)
+    fun close(then: () -> Unit) = scope.hideThen(sheetState, guard, then)
 
     AppSheet(
         // Nothing to write to while adding: there is no row until ذخیره makes one.
@@ -1021,6 +1022,11 @@ internal fun EditSheet(
         sheetState = sheetState,
         shape = RoundedCornerShape(topStart = Radius.sheet, topEnd = Radius.sheet),
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        guard = guard,
+        dirty = changedSinceOpen(
+            text, editingRate && rateText != rateSeed, labelText.takeIf { holding == null },
+            walletAddress, selectedNetwork, car, carToman, paid.text, paid.digits, paid.coverAll,
+        ),
     ) {
         Column(
             // Scrolls: with the keyboard up — and it comes up on its own when adding — the

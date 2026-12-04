@@ -12,7 +12,7 @@ import { CategoryIcon, PICKABLE_GLYPHS, categoryGlyph, customGlyphs, glyphOf, hu
 import type { CategoryGlyph } from './categoryIcon';
 import { faLetters } from './catalog';
 import { closeSheet, openSheet, registerPage, registerSheet } from './nav';
-import { PillButton, Screen, SegmentedChoice, Sheet, SheetDelete, SheetLabel, SheetTitle } from './ui';
+import { PillButton, Screen, SegmentedChoice, Sheet, SheetDelete, SheetLabel, SheetTitle, useChangedSinceOpen } from './ui';
 import { usePageTop } from './timeline';
 import type { Category, CategoryKindId } from './model';
 
@@ -84,6 +84,7 @@ function CategorySheet({ id, kind = CategoryKind.EXPENSE, grid = false }: { id?:
   // The mark it wears now, which on a shipped category is looked up by name rather than stored.
   const [glyph, setGlyph] = useState<CategoryGlyph>(() => (editing ? glyphOf(editing.nameFa, customGlyphs(view.managedCategories)) : PICKABLE_GLYPHS[0]));
   const [glyphChosen, setGlyphChosen] = useState(editing != null);
+  const dirty = useChangedSinceOpen(draft, glyph);
   // Its own name is not a clash — keeping it while changing the mark is a real edit.
   const taken = (grid ? view.categories : view.managedCategories).filter((c) => c.id !== editing?.id).map((c) => c.nameFa);
   const clash = draft.trim() !== '' && taken.some((t) => nameKey(t) === nameKey(draft));
@@ -101,7 +102,7 @@ function CategorySheet({ id, kind = CategoryKind.EXPENSE, grid = false }: { id?:
     closeSheet();
   };
   return (
-    <Sheet label={editing ? 'ویرایش دسته' : 'دستهٔ تازه'}>
+    <Sheet dirty={dirty} label={editing ? 'ویرایش دسته' : 'دستهٔ تازه'}>
       <SheetTitle>{editing ? 'ویرایش دسته' : 'دستهٔ تازه'}</SheetTitle>
       <SheetLabel>اسمش چی باشه؟</SheetLabel>
       <label class={`field${problem ? ' error' : ''}`}>
