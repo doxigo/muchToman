@@ -159,4 +159,12 @@ class DuesCalendarTest {
         assertEquals("این ماه ۱ سررسید داری", duesDoorFa(duesMonth(mehr, listOf(progress(plan(), today)), emptyList(), today, 14)))
         assertEquals("این ماه سررسیدی نداری", duesDoorFa(duesMonth(azar, emptyList(), emptyList(), today, 14)))
     }
+
+    @Test
+    fun `home's door adds how many are paid, and says nothing of none`() {
+        val today = jalaliDay(1405, 8, 1)
+        val one = listOf(progress(plan(), today, paid = 1))
+        assertEquals("این ماه ۱ سررسید داری، ۱ تا پرداخت شده", duesHomeFa(duesMonth(shahrivar, one, emptyList(), today, 14)))
+        assertEquals("این ماه ۱ سررسید داری", duesHomeFa(duesMonth(mehr, one, emptyList(), today, 14)))
+    }
 }

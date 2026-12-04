@@ -7,27 +7,41 @@
 .dc-door-sub { margin-top: var(--xs); font-size: calc(13px * var(--text)); color: var(--on-surface-variant); }
 .dc-door > svg { color: var(--on-surface-variant); }
 
-.dc-month { font-size: calc(26px * var(--text)); font-weight: 800; }
+.dc-nav { display: flex; align-items: center; }
+.dc-month { flex: 1; text-align: center; font-size: calc(22px * var(--text)); font-weight: 800; }
+.dc-back { display: flex; justify-content: center; margin-top: var(--xs); }
 
 /* Seven equal columns; the page's RTL puts شنبه on the right. */
 .dc-grid { display: grid; grid-template-columns: repeat(7, 1fr); margin-top: var(--m); }
 .dc-weekday { text-align: center; font-size: calc(12px * var(--text)); color: var(--on-surface-variant); padding-bottom: var(--xs); }
-.dc-day {
-  margin: 2px; min-height: 48px; display: flex; flex-direction: column; align-items: center; justify-content: center;
-  border-radius: var(--r-field); border: 1.5px solid transparent;
+.dc-day { padding: 2px 0; display: flex; flex-direction: column; align-items: center; }
+/* The number on the ledger's category disc, at its 16%, in the tone of what falls due; today is ringed. */
+.dc-num {
+  width: 34px; height: 34px; display: grid; place-items: center; border-radius: 50%;
+  font-size: calc(15px * var(--text)); color: var(--on-surface-variant);
 }
-.dc-day.today { border-color: var(--primary); }
-.dc-num { font-size: calc(15px * var(--text)); color: var(--on-surface-variant); }
-.dc-day.has .dc-num { font-weight: 700; color: var(--on-surface); }
-.dc-mark { height: 14px; display: flex; align-items: center; font-size: calc(11px * var(--text)); font-weight: 700; color: var(--tone); }
-.dc-dot { display: block; width: 6px; height: 6px; border-radius: 50%; background: var(--tone); }
+.dc-day.today .dc-num { font-weight: 800; color: var(--on-surface); box-shadow: inset 0 0 0 1.5px var(--primary); }
+/* The digits in the tone, not ink: at 16% a disc alone reads as mud on the dark theme. */
+.dc-day.has .dc-num { font-weight: 800; color: var(--tone); background: color-mix(in srgb, var(--tone) 16%, transparent); }
+.dc-dots { display: flex; gap: 3px; height: 5px; margin-top: 3px; }
+.dc-dots > i { width: 5px; height: 5px; border-radius: 50%; }
 
+/* A row leads with its day, on the grid's own disc. */
 .dc-rows { margin-top: var(--l); }
-.dc-state { margin-top: 2px; font-size: calc(12px * var(--text)); }
+.dc-date {
+  flex: none; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%;
+  background: color-mix(in srgb, var(--tone) 16%, transparent); color: var(--tone); font-size: calc(16px * var(--text)); font-weight: 800;
+}
+.dc-state { font-weight: 500; }
 .dc-state.late { font-weight: 700; }
 
-.dc-total-label { margin-top: var(--l); font-size: calc(13px * var(--text)); color: var(--on-surface-variant); }
-.dc-total { font-size: calc(20px * var(--text)); font-weight: 800; color: var(--on-surface); }
+/* The total, as a statement closes: a hairline, then the month and its figure in the rows' figure column. */
+.dc-total {
+  display: flex; align-items: center; margin-top: var(--s); padding: var(--m) var(--xs) 0; border-top: 1px solid var(--outline-variant);
+  font-size: calc(15px * var(--text)); font-weight: 700; color: var(--on-surface);
+}
+.dc-total .figure { font-size: calc(20px * var(--text)); font-weight: 800; }
+.dc-sum { margin-top: var(--xs); padding: 0 var(--xs); }
 .dc-note { font-size: calc(13px * var(--text)); line-height: calc(22px * var(--text)); color: var(--on-surface-variant); }
 .dc-note.ink { color: var(--on-surface); }
 .dc-grid + .dc-note { margin-top: var(--l); }

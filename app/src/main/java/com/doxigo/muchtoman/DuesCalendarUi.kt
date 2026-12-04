@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -24,6 +23,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -44,9 +44,12 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -146,18 +149,36 @@ internal fun DuesCalendarScreen(
                 dues.dues.forEach { due ->
                     DueLine(due, today) { if (due.kind == DueKind.CHEQUE) openCheque = due.id else openPlan = due.id }
                 }
-                Spacer(Modifier.height(Space.l))
+                // The total closes the rows as a statement does: under a hairline, its figure in the
+                // rows' own figure column, so the month adds up where the eye already is.
                 dues.totalRial?.let {
-                    Text("جمع ${MONTHS[month.month - 1]}", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(
-                        bidi("${faCompact(tomanOf(it))} $moneyUnit"),
-                        style = figureStyle(MaterialTheme.colorScheme.onSurface, FontWeight.ExtraBold),
-                        fontSize = 20.sp,
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant,
+                        modifier = Modifier.padding(top = Space.s),
                     )
+                    Row(
+                        Modifier.fillMaxWidth().padding(top = Space.m, start = Space.xs, end = Space.xs),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "جمع ${MONTHS[month.month - 1]}",
+                            Modifier.weight(1f),
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            bidi("${faCompact(tomanOf(it))} $moneyUnit"),
+                            style = figureStyle(MaterialTheme.colorScheme.onSurface, FontWeight.ExtraBold),
+                            fontSize = 20.sp,
+                        )
+                    }
                 }
-                Text(duesPaidFa(dues), fontSize = 13.sp, lineHeight = 22.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (dues.unpriced.isNotEmpty()) {
-                    Text(installmentsUnpricedFa(dues.unpriced), fontSize = 13.sp, lineHeight = 22.sp, color = MaterialTheme.colorScheme.onSurface)
+                Column(Modifier.padding(top = Space.xs, start = Space.xs, end = Space.xs)) {
+                    Text(duesPaidFa(dues), fontSize = 13.sp, lineHeight = 22.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (dues.unpriced.isNotEmpty()) {
+                        Text(installmentsUnpricedFa(dues.unpriced), fontSize = 13.sp, lineHeight = 22.sp, color = MaterialTheme.colorScheme.onSurface)
+                    }
                 }
             }
             // Once, quietly, on the months the schedule is only a projection of.
@@ -216,33 +237,39 @@ internal fun DuesCalendarScreen(
     }
 }
 
-/** The month as a heading, the way back to this one when away from it, and the report's own steps. */
+/**
+ * The month between its two steps, as a calendar heads its grid — the earlier month on the page's
+ * start side, the later on its end — and under it, away from this month, the way back. The report's
+ * stepper puts its steps at the end of a title; here the month *is* the grid's heading, and a name at
+ * one edge with its arrows at the other read as two things.
+ */
 @Composable
 private fun MonthStepper(month: ReportMonth, here: ReportMonth, bounds: ClosedRange<ReportMonth>, onMonth: (ReportMonth) -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(
-                bidi(month.fa),
-                style = figureStyle(MaterialTheme.colorScheme.onSurface, FontWeight.ExtraBold),
-                fontSize = 26.sp,
-                modifier = Modifier.semantics { heading() },
-            )
-            if (month != here) PillButton("برگشت به این ماه", { onMonth(here) }, Modifier.padding(top = Space.xs))
-        }
-        Spacer(Modifier.width(Space.m))
         StepButton(
             icon = { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = null) },
             label = "ماه قبل",
             enabled = month > bounds.start,
             onClick = { onMonth(month.previous()) },
         )
-        Spacer(Modifier.width(Space.s))
+        Text(
+            bidi(month.fa),
+            Modifier.weight(1f).semantics { heading() },
+            style = figureStyle(MaterialTheme.colorScheme.onSurface, FontWeight.ExtraBold),
+            fontSize = 22.sp,
+            textAlign = TextAlign.Center,
+        )
         StepButton(
             icon = { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null) },
             label = "ماه بعد",
             enabled = month < bounds.endInclusive,
             onClick = { onMonth(month.next()) },
         )
+    }
+    if (month != here) {
+        Box(Modifier.fillMaxWidth().padding(top = Space.xs), contentAlignment = Alignment.Center) {
+            PillButton("برگشت به این ماه", { onMonth(here) })
+        }
     }
 }
 
@@ -287,43 +314,67 @@ private fun MonthGrid(month: DuesMonth, today: Long) {
     }
 }
 
-/** One day: its number, a dot for one due or the count for several, and one sentence for all of it. */
+/**
+ * One day: its number on a disc in the tone of what falls due on it (the ledger's category disc, at
+ * the same 16%), ringed when it is today as the asset chart rings today, a dot under it per due in
+ * that due's own tone — and one sentence for all of it.
+ */
 @Composable
 private fun DayCell(day: Long, dues: List<MonthDue>, today: Long, modifier: Modifier) {
-    val shape = RoundedCornerShape(Radius.field)
     val tone = dueTone(dues.map { it.state })
     Column(
         modifier
-            .padding(2.dp)
-            .heightIn(min = 48.dp)
-            .then(if (day == today) Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, shape) else Modifier)
+            .padding(vertical = 2.dp)
             .clearAndSetSemantics { contentDescription = duesDayFa(day, dues, today) },
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
     ) {
-        Text(
-            faNumber(jalaliOf(day).day.toDouble()),
-            fontSize = 15.sp,
-            fontWeight = if (dues.isEmpty()) FontWeight.Normal else FontWeight.Bold,
-            color = if (dues.isEmpty()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-        )
-        Box(Modifier.height(14.dp), contentAlignment = Alignment.Center) {
-            when {
-                dues.size == 1 -> Box(Modifier.size(6.dp).clip(CircleShape).background(tone))
-                dues.size > 1 -> Text(faNumber(dues.size.toDouble()), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = tone)
-            }
+        Box(
+            Modifier
+                .size(34.dp)
+                .clip(CircleShape)
+                .background(if (dues.isEmpty()) Color.Transparent else tone.copy(alpha = DISC_ALPHA))
+                .then(if (day == today) Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, CircleShape) else Modifier),
+            contentAlignment = Alignment.Center,
+        ) {
+            // The digits in the tone, not ink: at 16% a disc alone reads as mud on the dark theme.
+            Text(
+                faNumber(jalaliOf(day).day.toDouble()),
+                style = figureStyle(
+                    when {
+                        dues.isNotEmpty() -> tone
+                        day == today -> MaterialTheme.colorScheme.onSurface
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    if (dues.isEmpty() && day != today) FontWeight.Normal else FontWeight.ExtraBold,
+                ),
+                fontSize = 15.sp,
+            )
+        }
+        // ponytail: three dots at most — four dues on one day is rare, and the day's sentence and the
+        // rows under the grid still count every one of them.
+        Row(
+            Modifier.padding(top = 3.dp).height(5.dp),
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            dues.take(3).forEach { Box(Modifier.size(5.dp).clip(CircleShape).background(dueTone(listOf(it.state)))) }
         }
     }
 }
 
+/** The day's disc behind its number, in the grid and leading each row: the category disc's 16%. */
+private const val DISC_ALPHA = 0.16f
+
 /**
- * One due, خانه's due row made over: what, from which bank and on which day, then the figure — its own
- * amount under a plan in another unit, or «نرخش رو نداریم» in place of a Toman it does not have — and
- * where it stands in words. The row opens the plan's payments sheet, or the cheque's own.
+ * One due, read as one thought: the day on the grid's own disc, so a row finds its cell above; the
+ * name; where it stands in words, in the colour that confirms them, with the bank a cheque draws on
+ * after it; and the figure at the row's end — its own amount under a plan in another unit, or
+ * «نرخش رو نداریم» in place of a Toman it does not have. The month and year are the heading's, so
+ * the row says only the day. It opens the plan's payments sheet, or the cheque's own.
  */
 @Composable
 private fun DueLine(due: MonthDue, today: Long, onOpen: () -> Unit) {
-    val late = due.state == DueState.LATE
+    val tone = dueTone(listOf(due.state))
+    val date = jalaliOf(due.day)
     Row(
         Modifier
             .fillMaxWidth()
@@ -332,16 +383,17 @@ private fun DueLine(due: MonthDue, today: Long, onOpen: () -> Unit) {
             .padding(vertical = Space.s, horizontal = Space.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (due.bank != null) {
-            BankLogo(due.bank, size = 36.dp)
-        } else {
-            Box(
-                Modifier
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceVariant),
-                contentAlignment = Alignment.Center,
-            ) { GlyphIcon(CategoryGlyph.INSTALMENT, MaterialTheme.colorScheme.onSurfaceVariant, size = 20.dp) }
+        Box(
+            Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(tone.copy(alpha = DISC_ALPHA))
+                .clearAndSetSemantics {
+                    contentDescription = "${faWeekday(due.day)} ${faNumber(date.day.toDouble())} ${MONTHS[date.month - 1]}"
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(faNumber(date.day.toDouble()), style = figureStyle(tone, FontWeight.ExtraBold), fontSize = 16.sp)
         }
         Spacer(Modifier.width(Space.m))
         Column(Modifier.weight(1f)) {
@@ -354,9 +406,16 @@ private fun DueLine(due: MonthDue, today: Long, onOpen: () -> Unit) {
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                due.bank?.let { "از ${bankNameOf(it)} • ${faDate(due.day)}" } ?: faDate(due.day),
+                buildAnnotatedString {
+                    withStyle(SpanStyle(color = tone, fontWeight = if (due.state == DueState.LATE) FontWeight.Bold else FontWeight.Medium)) {
+                        append(dueStateFa(due, today))
+                    }
+                    due.bank?.let { append(" • از ${bankNameOf(it)}") }
+                },
                 fontSize = 13.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(top = 2.dp),
             )
         }
@@ -368,20 +427,13 @@ private fun DueLine(due: MonthDue, today: Long, onOpen: () -> Unit) {
                 fontSize = 15.sp,
             )
             due.units?.let { units ->
-                DueSmall(if (due.rial == null) "نرخش رو نداریم" else units, MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    if (due.rial == null) "نرخش رو نداریم" else units,
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
             }
-            DueSmall(dueStateFa(due, today), dueTone(listOf(due.state)), bold = late)
         }
     }
-}
-
-@Composable
-private fun DueSmall(text: String, color: Color, bold: Boolean = false) {
-    Text(
-        text,
-        fontSize = 12.sp,
-        fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
-        color = color,
-        modifier = Modifier.padding(top = 2.dp),
-    )
 }

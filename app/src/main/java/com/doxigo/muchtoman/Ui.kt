@@ -987,6 +987,14 @@ private fun AppScreens(
             days = maxOf(14, state.installmentReminder),
         )
     }
+    // This month in the dues calendar, for خانه's door to it — null with nothing falling due in it.
+    val duesNow = remember(state.ledger, state.installmentReminder) {
+        val today = tehranDay(System.currentTimeMillis())
+        duesMonth(
+            reportMonthOf(today), state.ledger.installments, state.ledger.cheques + state.ledger.passedCheques,
+            today, soonDays = maxOf(14, state.installmentReminder),
+        ).takeIf { it.dues.isNotEmpty() }
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -1401,11 +1409,14 @@ private fun AppScreens(
                 // آینده: what falls due soon, with the warnings آینده's own cards carry, and the caps
                 // furthest along. The one thing asking for her used to be a card of its own here;
                 // now it is the row it is about, said in that row.
-                if (due.isNotEmpty() || state.ledger.budgets.isNotEmpty()) {
+                if (due.isNotEmpty() || duesNow != null || state.ledger.budgets.isNotEmpty()) {
                     item(key = "tab_future") {
                         Column(Modifier.padding(edge).padding(top = Space.xxl)) {
                             TabSectionHead(Tab.BUDGET, onOpen = { tab = Tab.BUDGET })
-                            FutureSummary(due, state.ledger.budgets, onOpen = { tab = Tab.BUDGET })
+                            FutureSummary(
+                                due, state.ledger.budgets, onOpen = { tab = Tab.BUDGET },
+                                month = duesNow, onOpenDues = { duesPage = true },
+                            )
                         }
                     }
                 }

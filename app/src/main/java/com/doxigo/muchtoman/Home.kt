@@ -707,19 +707,79 @@ private const val FUTURE_CAPS = 3
 
 /**
  * آینده at a glance: what falls due soon — the cheques with their banks' logos as آینده draws
- * them, the next payment of each plan — and then the caps furthest along. Every row is a way into
- * آینده, the same door as the head over it.
+ * them, the next payment of each plan — then the door to the dues calendar with the month as a
+ * whole, and then the caps furthest along. Every row is a way into آینده, the same door as the head
+ * over it; the calendar's row is the way into the calendar.
+ *
+ * Not a strip of the week's days: the rows already say when each due falls, in words, so a strip
+ * would draw the same dates a second time. What the rows cannot say is the month — how many fall in
+ * it, how many are paid — and that is the calendar's line here.
  */
 @Composable
-fun FutureSummary(due: List<DueItem>, budgets: List<BudgetProgress>, onOpen: () -> Unit, modifier: Modifier = Modifier) {
+fun FutureSummary(
+    due: List<DueItem>,
+    budgets: List<BudgetProgress>,
+    onOpen: () -> Unit,
+    modifier: Modifier = Modifier,
+    /** This month in the calendar, or null when nothing falls due in it. */
+    month: DuesMonth? = null,
+    onOpenDues: () -> Unit = {},
+) {
     val today = rememberTehranDay()
     Column(modifier) {
         due.take(FUTURE_ROWS).forEach { DueRow(it, today, onOpen) }
+        month?.let { DuesHomeDoor(it, onOpenDues) }
         val caps = budgets.sortedByDescending { it.percent }.take(FUTURE_CAPS)
         if (caps.isNotEmpty()) {
-            if (due.isNotEmpty()) Spacer(Modifier.height(Space.s))
+            if (due.isNotEmpty() || month != null) Spacer(Modifier.height(Space.s))
             caps.forEach { BudgetLine(it, onOpen) }
         }
+    }
+}
+
+/**
+ * The dues calendar's door, in the rows' own make: a `primaryContainer` disc — a door, never a
+ * control — with the calendar's mark, its name, the month in a line, and the chevron.
+ */
+@Composable
+private fun DuesHomeDoor(month: DuesMonth, onOpen: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(Radius.field))
+            .clickable(role = Role.Button, onClick = onOpen)
+            .padding(vertical = Space.s, horizontal = Space.xs),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .size(36.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.primaryContainer),
+            contentAlignment = Alignment.Center,
+        ) { GlyphIcon(CategoryGlyph.INSTALMENT, MaterialTheme.colorScheme.onPrimaryContainer, size = 20.dp) }
+        Spacer(Modifier.width(Space.m))
+        Column(Modifier.weight(1f)) {
+            Text(
+                "تقویم سررسیدها",
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                duesHomeFa(month),
+                fontSize = 13.sp,
+                lineHeight = 20.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 2.dp),
+            )
+        }
+        Icon(
+            Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(18.dp),
+        )
     }
 }
 

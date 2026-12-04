@@ -161,3 +161,10 @@ const val DUES_AHEAD_FA = "ماه‌های بعد رو از روی برنامه�
 /** The door's line on آینده: «این ماه ۵ سررسید داری» or «این ماه سررسیدی نداری». */
 fun duesDoorFa(now: DuesMonth): String =
     if (now.dues.isEmpty()) "این ماه سررسیدی نداری" else "این ماه ${faNumber(now.dues.size.toDouble())} سررسید داری"
+
+/**
+ * The door's line on خانه, under what falls due soon: the month as a whole, which the rows above it —
+ * only what is still to pay, four at most — never say. «این ماه ۷ سررسید داری، ۲ تا پرداخت شده».
+ */
+fun duesHomeFa(now: DuesMonth): String =
+    duesDoorFa(now) + if (now.paid > 0) "، ${faNumber(now.paid.toDouble())} تا پرداخت شده" else ""

@@ -8,16 +8,14 @@
  */
 import { useState } from 'preact/hooks';
 import { usePlans } from './budgetUi';
-import { CategoryIcon } from './categoryIcon';
 import {
   DUES_AHEAD_FA, duesBounds, duesDayFa, duesDoorFa, duesEmptyFa, duesMonth, duesPaidFa, dueStateFa,
 } from './duesCalendar';
 import type { DueState, MonthDue } from './duesCalendar';
-import { MONTHS, WEEKDAYS, bidi, faCompact, faDate, faNumber, moneyUnit, today as tehranToday, tomanOf } from './format';
+import { MONTHS, WEEKDAYS, bidi, faCompact, faNumber, faWeekday, moneyUnit, today as tehranToday, tomanOf } from './format';
 import { Chevron } from './icons';
 import { installmentsUnpricedFa } from './installments';
 import { jalaliOf, weekStart } from './jalali';
-import { BankLogo } from './logos';
 import { openPage, openSheet, registerPage } from './nav';
 import type { Plans } from './plans';
 import { StepButton } from './report';
@@ -78,14 +76,13 @@ function DuesPage() {
 
   return (
     <Screen title="تقویم سررسیدها" back tabs={false}>
-      <div class="rp-nav">
-        <div class="rp-nav-title">
-          <h2 class="figure dc-month">{bidi(month.fa)}</h2>
-          {!month.equals(here) && <div class="mt-xs"><PillButton label="برگشت به این ماه" onClick={() => setShown(here.startDay)} /></div>}
-        </div>
+      {/* The month between its steps, as a calendar heads its grid: the earlier month on the start side. */}
+      <div class="dc-nav">
         <StepButton label="ماه قبل" enabled={month.compareTo(bounds.first) > 0} previous onClick={() => setShown(month.previous().startDay)} />
+        <h2 class="figure dc-month">{bidi(month.fa)}</h2>
         <StepButton label="ماه بعد" enabled={month.compareTo(bounds.last) < 0} onClick={() => setShown(month.next().startDay)} />
       </div>
+      {!month.equals(here) && <div class="dc-back"><PillButton label="برگشت به این ماه" onClick={() => setShown(here.startDay)} /></div>}
 
       {/* شنبه first, laid right to left by the page's own direction. The letters are not read out: every cell says its date. */}
       <div class="dc-grid">
@@ -97,14 +94,17 @@ function DuesPage() {
       {dues.dues.length === 0 ? <p class="dc-note">{duesEmptyFa(month)}</p> : (
         <>
           <div class="dc-rows">{dues.dues.map((due) => <DueLine key={`${due.kind}:${due.id}`} due={due} today={today} />)}</div>
+          {/* The total closes the rows as a statement does: under a hairline, in the rows' own figure column. */}
           {dues.totalRial != null && (
-            <>
-              <p class="dc-total-label">{`جمع ${MONTHS[month.month - 1]}`}</p>
-              <p class="figure dc-total">{bidi(`${faCompact(tomanOf(dues.totalRial))} ${moneyUnit()}`)}</p>
-            </>
+            <p class="dc-total">
+              <span class="grow">{`جمع ${MONTHS[month.month - 1]}`}</span>
+              <span class="figure">{bidi(`${faCompact(tomanOf(dues.totalRial))} ${moneyUnit()}`)}</span>
+            </p>
           )}
-          <p class="dc-note">{duesPaidFa(dues)}</p>
-          {dues.unpriced.length > 0 && <p class="dc-note ink">{installmentsUnpricedFa(dues.unpriced)}</p>}
+          <div class="dc-sum">
+            <p class="dc-note">{duesPaidFa(dues)}</p>
+            {dues.unpriced.length > 0 && <p class="dc-note ink">{installmentsUnpricedFa(dues.unpriced)}</p>}
+          </div>
         </>
       )}
       {/* Once, quietly, on the months the schedule is only a projection of. */}
@@ -113,37 +113,50 @@ function DuesPage() {
   );
 }
 
-/** One day: its number, a dot for one due or the count for several, and one sentence for all of it. */
+/**
+ * One day (DuesCalendarUi.kt DayCell): its number on a disc in the tone of what falls due on it (the
+ * ledger's category disc, at 16%), ringed when it is today, a dot under it per due in that due's own
+ * tone — and one sentence for all of it.
+ */
 function DayCell({ day, dues, today }: { day: number; dues: MonthDue[]; today: number }) {
   return (
     <div class={`dc-day${day === today ? ' today' : ''}${dues.length ? ' has' : ''}`} style={{ '--tone': toneOf(dues.map((d) => d.state)) }}>
       <span class="sr">{duesDayFa(day, dues, today)}</span>
       <span class="figure dc-num" aria-hidden="true">{faNumber(jalaliOf(day).day)}</span>
-      <span class="dc-mark" aria-hidden="true">
-        {dues.length === 1 ? <i class="dc-dot" /> : dues.length > 1 ? faNumber(dues.length) : null}
+      {/* ponytail: three dots at most — four dues on one day is rare, and the sentence and the rows count them all. */}
+      <span class="dc-dots" aria-hidden="true">
+        {dues.slice(0, 3).map((d, i) => <i key={i} style={{ background: toneOf([d.state]) }} />)}
       </span>
     </div>
   );
 }
 
 /**
- * One due, خانه's due row made over: what, from which bank and on which day, then the figure — its own
- * amount under a plan in another unit, or «نرخش رو نداریم» in place of a Toman it does not have — and
- * where it stands in words. The row opens the plan's payments sheet, or the cheque's own.
+ * One due, read as one thought (DuesCalendarUi.kt DueLine): the day on the grid's own disc, the name,
+ * where it stands in words in the colour that confirms them with a cheque's bank after it, and the
+ * figure at the end — its own amount under a plan in another unit, or «نرخش رو نداریم» in place of a
+ * Toman it does not have. The month is the heading's. It opens the plan's payments sheet, or the cheque's.
  */
 function DueLine({ due, today }: { due: MonthDue; today: number }) {
   const open = () => openSheet(due.kind === 'CHEQUE' ? 'cheque' : 'installmentPayments', { id: due.id });
+  const date = jalaliOf(due.day);
+  const tone = toneOf([due.state]);
   return (
     <button type="button" class="due-row" onClick={open}>
-      {due.bank != null ? <BankLogo bank={due.bank} size={36} /> : <span class="due-mark"><CategoryIcon glyph="INSTALMENT" size={20} /></span>}
+      <span class="figure dc-date" style={{ '--tone': tone }}>
+        <span class="sr">{`${faWeekday(due.day)} ${faNumber(date.day)} ${MONTHS[date.month - 1]}`}</span>
+        <span aria-hidden="true">{faNumber(date.day)}</span>
+      </span>
       <span class="grow due-text">
         <span class="due-title ellipsis">{due.title}</span>
-        <span class="due-line">{due.bank != null ? `از ${bankFa(due.bank)} • ${faDate(due.day)}` : faDate(due.day)}</span>
+        <span class="due-line ellipsis">
+          <span class={`dc-state${due.state === 'LATE' ? ' late' : ''}`} style={{ color: tone }}>{dueStateFa(due, today)}</span>
+          {due.bank != null && ` • از ${bankFa(due.bank)}`}
+        </span>
       </span>
       <span class="due-end">
         <span class="figure due-amount">{bidi(due.rial != null ? faCompact(tomanOf(due.rial)) : due.units ?? '')}</span>
         {due.units && <span class="due-units">{due.rial == null ? 'نرخش رو نداریم' : due.units}</span>}
-        <span class={`dc-state${due.state === 'LATE' ? ' late' : ''}`} style={{ color: toneOf([due.state]) }}>{dueStateFa(due, today)}</span>
       </span>
     </button>
   );

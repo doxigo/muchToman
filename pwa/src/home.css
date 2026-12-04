@@ -127,6 +127,9 @@
 .future-gap { display: block; height: var(--s); }
 .due-row { display: flex; align-items: center; gap: var(--m); width: 100%; padding: var(--s) var(--xs); border: 0; border-radius: var(--r-field); background: none; color: var(--on-surface); text-align: start; }
 .due-mark { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: 50%; background: var(--surface-variant); color: var(--on-surface-variant); }
+/* A primaryContainer disc is a door: the dues calendar's row, with its chevron muted at the end. */
+.due-mark.door { background: var(--primary-container); color: var(--on-primary-container); }
+.due-row > svg:last-child { flex: none; color: var(--on-surface-variant); }
 .due-text { display: flex; flex-direction: column; }
 .due-title { font-size: calc(16px * var(--text)); font-weight: 600; }
 .due-line { margin-top: 2px; font-size: calc(13px * var(--text)); line-height: calc(20px * var(--text)); color: var(--on-surface-variant); }

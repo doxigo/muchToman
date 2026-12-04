@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { newCheque } from '../src/cheques';
 import {
-  duesBounds, duesDayFa, duesDoorFa, duesEmptyFa, duesMonth, duesPaidFa, dueStateFa,
+  duesBounds, duesDayFa, duesDoorFa, duesEmptyFa, duesHomeFa, duesMonth, duesPaidFa, dueStateFa,
 } from '../src/duesCalendar';
 import { GoalKind, GoalPeriod } from '../src/goals';
 import { installmentProgress } from '../src/installments';
@@ -144,5 +144,12 @@ describe('dues calendar', () => {
     const today = jalaliDay(1405, 7, 1);
     expect(duesDoorFa(duesMonth(mehr, [progress(plan(), today)], [], today, 14))).toBe('این ماه ۱ سررسید داری');
     expect(duesDoorFa(duesMonth(azar, [], [], today, 14))).toBe('این ماه سررسیدی نداری');
+  });
+
+  it("home's door adds how many are paid, and says nothing of none", () => {
+    const today = jalaliDay(1405, 8, 1);
+    const one = [progress(plan(), today, 1)];
+    expect(duesHomeFa(duesMonth(shahrivar, one, [], today, 14))).toBe('این ماه ۱ سررسید داری، ۱ تا پرداخت شده');
+    expect(duesHomeFa(duesMonth(mehr, one, [], today, 14))).toBe('این ماه ۱ سررسید داری');
   });
 });
