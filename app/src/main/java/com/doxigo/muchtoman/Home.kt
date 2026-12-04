@@ -386,42 +386,100 @@ fun QuietStart(
  * report gives spending shares and the dollar's in the muted one, because the dollar is the yard
  * stick and not a second account. The verdict wears the asset report's colours, the report this
  * card opens — green for more, red for less, muted for none.
+ *
+ * [unit] re-reads the card in coins or grams of gold ([AssetLensBody]); the small choice on its
+ * own line under the title is a [PillToggle], since it re-reads one figure rather than the page.
+ * Its own line because three words do not fit beside the title on a small phone.
  */
 @Composable
-fun DollarLensCard(lens: DollarLens, onOpen: () -> Unit, modifier: Modifier = Modifier) {
+fun DollarLensCard(
+    lens: DollarLens,
+    onOpen: () -> Unit,
+    modifier: Modifier = Modifier,
+    unit: LensUnit = LensUnit.USD,
+    /** The coin or gold reading — see [assetLens]; null with no rate for [unit] today. */
+    asset: AssetLens? = null,
+    onUnit: (LensUnit) -> Unit = {},
+) {
+    val (figure, tail) = lensChangeFa(lens.real)
+    HomeCard(
+        title = unit.title,
+        description = if (unit == LensUnit.USD) {
+            "به دلار: $figure $tail. دارایی‌ات ${lensWords(lens.wealth)}، " +
+                "نرخ دلار ${lensWords(lens.dollar)}. برای گزارش دارایی باز کن"
+        } else {
+            assetLensSpokenFa(unit, asset)
+        },
+        onOpen = onOpen,
+        modifier = modifier,
+    ) {
+        PillToggle(LensUnit.entries, unit, { it.fa }, onUnit)
+        Spacer(Modifier.height(Space.m))
+        if (unit == LensUnit.USD) {
+            LensChange(lens, LensUnit.USD, lead = true)
+        } else {
+            AssetLensBody(unit, asset)
+        }
+    }
+}
+
+/** The verdict and its two bars, against whichever rate [unit] names. */
+@Composable
+private fun LensChange(lens: DollarLens, unit: LensUnit, lead: Boolean) {
     val flat = abs(lens.real) < 0.05
     val tone = when {
         flat -> MaterialTheme.colorScheme.onSurfaceVariant
         lens.real > 0 -> MaterialTheme.colorScheme.tertiary
         else -> MaterialTheme.colorScheme.error
     }
-    val figure = if (flat) "بدون تغییر" else "${faDecimal(abs(lens.real), 1)}٪"
-    val tail = when {
-        flat -> "در ۳۰ روز گذشته"
-        lens.real > 0 -> "بیشتر از ۳۰ روز پیش"
-        else -> "کمتر از ۳۰ روز پیش"
+    val (figure, tail) = lensChangeFa(lens.real)
+    val up = if (flat) null else lens.real > 0
+    if (lead) {
+        LeadFigure(figure, tone, tail, up)
+    } else {
+        // Under the coin count it is the evidence, not the answer: the same words a size down.
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = Space.xs)) {
+            up?.let {
+                TrendCaret(up = it, tint = tone, box = 8.dp)
+                Spacer(Modifier.width(Space.xs))
+            }
+            Text(figure, style = figureStyle(tone, FontWeight.Bold), fontSize = 15.sp, maxLines = 1)
+            Spacer(Modifier.width(Space.xs))
+            Text(tail, fontSize = 13.sp, lineHeight = 20.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
-    HomeCard(
-        title = "به دلار",
-        description = "به دلار: $figure $tail. دارایی‌ات ${lensWords(lens.wealth)}، " +
-            "نرخ دلار ${lensWords(lens.dollar)}. برای گزارش دارایی باز کن",
-        onOpen = onOpen,
-        modifier = modifier,
-    ) {
-        LeadFigure(figure, tone, tail, up = if (flat) null else lens.real > 0)
-        Spacer(Modifier.height(Space.l))
-        // One scale for both, so the longer bar is the bigger move whichever it belongs to.
-        val top = maxOf(abs(lens.wealth), abs(lens.dollar))
-        LensBar("دارایی‌ات", lens.wealth, top, MaterialTheme.colorScheme.primary)
-        Spacer(Modifier.height(Space.s))
-        LensBar("نرخ دلار", lens.dollar, top, MaterialTheme.colorScheme.onSurfaceVariant)
-    }
+    Spacer(Modifier.height(Space.l))
+    // One scale for both, so the longer bar is the bigger move whichever it belongs to.
+    val top = maxOf(abs(lens.wealth), abs(lens.dollar))
+    LensBar("دارایی‌ات", lens.wealth, top, MaterialTheme.colorScheme.primary)
+    Spacer(Modifier.height(Space.s))
+    LensBar(unit.rateFa, lens.dollar, top, MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
-private fun lensWords(percent: Double): String = when {
-    abs(percent) < 0.05 -> "بدون تغییر"
-    percent > 0 -> "${faDecimal(percent, 1)} درصد بیشتر"
-    else -> "${faDecimal(-percent, 1)} درصد کمتر"
+/**
+ * The total in coins or grams — «۱۲٫۴ سکه امامی» — then the dollar card's own comparison against
+ * that asset's rate, when its rate of the base day was recorded. Without it, one quiet line says
+ * why; with no rate today, the words say that instead of a figure.
+ */
+@Composable
+private fun AssetLensBody(unit: LensUnit, asset: AssetLens?) {
+    if (asset == null) {
+        Text(lensNoRateFa(unit), fontSize = 13.sp, lineHeight = 21.sp, color = MaterialTheme.colorScheme.onSurface)
+        return
+    }
+    LeadFigure(lensAmountFa(asset.amount), MaterialTheme.colorScheme.onSurface, unit.fa)
+    val change = asset.change
+    if (change == null) {
+        Text(
+            lensNoHistoryFa(unit),
+            fontSize = 13.sp,
+            lineHeight = 21.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = Space.xs),
+        )
+    } else {
+        LensChange(change, unit, lead = false)
+    }
 }
 
 /** The shortest a lens bar is drawn while it still reads as a move rather than as none. */

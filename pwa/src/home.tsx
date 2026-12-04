@@ -18,8 +18,8 @@ import { ActIcon, CategoryIcon, categoryHue, customGlyphs, glyphOf } from './cat
 import type { CategoryGlyph } from './categoryIcon';
 import { BANK_ID, KIND_FA, compositionByKind, holdingsByKind, resolveType, valuedInToman } from './catalog';
 import type { AssetType, Kind } from './catalog';
-import { changeOver, computeTotals, backupReminderDue, currentEffective, currentList, dollarLens, heldTomanCostUsd, nameOr, refreshAll, useWealthStatus } from './data';
-import type { Change, DollarLens, Totals } from './data';
+import { LENS_UNITS, assetLens, assetLensSpokenFa, changeOver, computeTotals, backupReminderDue, currentEffective, currentList, dollarLens, heldTomanCostUsd, lensAmountFa, lensChangeFa, lensNoHistoryFa, lensNoRateFa, lensUnitOf, lensWords, nameOr, refreshAll, useWealthStatus } from './data';
+import type { AssetLens, Change, DollarLens, LensUnit, Totals } from './data';
 import { bankCountNoteFa, useLedger } from './derived';
 import type { LedgerView } from './derived';
 import { familyAssetViews, setFamilyTotal, useFamily } from './family';
@@ -40,7 +40,7 @@ import { BankLogo } from './logos';
 import { buildStory, monthLeftFa } from './reports';
 import type { HomeStory } from './reports';
 import { BAR_TINT, CategoryShareRow, InsightCard, QuietStart, roundEven } from './report';
-import { dataVersion, pref, useData } from './state';
+import { dataVersion, pref, setPref, useData } from './state';
 import { ActionCircle, HeroPanel, PillToggle, ScreenTitle, Section, TitleAddButton } from './ui';
 import { AssetIcon, RowAmount, RowTitle, rateIn, useAutoSize, useNow } from './homeSheets';
 import { LoansHeroStrip } from './loansUi';
@@ -325,6 +325,13 @@ function TabSections({ view, total, effective, list, coins }: {
   const usd = rateIn(effective, 'usd');
   const lens = useMemo(() => dollarLens(history, rateHistory, Math.trunc(Date.now() / DAY_MS), total, usd),
     [history, rateHistory, total, usd]);
+  // The same card read in coins or grams, when she has picked one (data.ts assetLens).
+  const unit = lensUnitOf(pref('lensUnit'));
+  const assetRates = pref('assetRates');
+  const unitRate = rateIn(effective, unit.id);
+  const asset = useMemo(() => unit.id === 'usd' ? null
+    : assetLens(history, Object.hasOwn(assetRates, unit.id) ? assetRates[unit.id] : {}, Math.trunc(Date.now() / DAY_MS), total, unitRate),
+  [history, assetRates, total, unitRate, unit]);
   const composition = compositionByKind(list, coins, effective);
   return (
     <>
@@ -348,7 +355,7 @@ function TabSections({ view, total, effective, list, coins }: {
       {(lens || composition.length > 1) && (
         <section class="tab-section">
           <TabSectionHead tab="ASSETS" onOpen={() => selectTab('ASSETS')} />
-          {lens && <DollarLensCard lens={lens} />}
+          {lens && <DollarLensCard lens={lens} unit={unit} asset={asset} />}
           {composition.length > 1 && <WhereMoneyIs composition={composition} lens={lens} usdNow={usd} />}
         </section>
       )}
@@ -706,28 +713,67 @@ registerTab('ASSETS', { Component: AssetsTab });
  * Whether she is any richer, or the dollar simply went up (Home.kt DollarLensCard): the answer
  * first, then the two moves on one scale — hers in the spending-share colour, the dollar's muted,
  * because the dollar is the yardstick and not a second account.
+ *
+ * `unit` re-reads it in coins or grams of gold, chosen by the PillToggle on its own line under the
+ * title. A button cannot hold buttons, so this card alone is a div: its door is a button stretched
+ * under everything, and the toggle sits above the door (home.css .lens-card).
  */
-function DollarLensCard({ lens }: { lens: DollarLens }) {
-  const flat = Math.abs(lens.real) < 0.05;
-  const tone = flat ? 'var(--on-surface-variant)' : lens.real > 0 ? 'var(--tertiary)' : 'var(--error)';
-  const figure = flat ? 'بدون تغییر' : `${faDecimal(Math.abs(lens.real), 1)}٪`;
-  const tail = flat ? 'در ۳۰ روز گذشته' : lens.real > 0 ? 'بیشتر از ۳۰ روز پیش' : 'کمتر از ۳۰ روز پیش';
-  const top = Math.max(Math.abs(lens.wealth), Math.abs(lens.dollar));
+function DollarLensCard({ lens, unit, asset }: { lens: DollarLens; unit: LensUnit; asset: AssetLens | null }) {
+  const usd = unit.id === 'usd';
+  const [figure, tail] = lensChangeFa(lens.real);
+  const label = usd
+    ? `به دلار: ${figure} ${tail}. دارایی‌ات ${lensWords(lens.wealth)}، نرخ دلار ${lensWords(lens.dollar)}. برای گزارش دارایی باز کن`
+    : assetLensSpokenFa(unit, asset);
   return (
-    <HomeCard title="به دلار" onOpen={() => openReport('ASSETS')}
-      label={`به دلار: ${figure} ${tail}. دارایی‌ات ${lensWords(lens.wealth)}، نرخ دلار ${lensWords(lens.dollar)}. برای گزارش دارایی باز کن`}>
-      <LeadFigure figure={figure} tone={tone} tail={tail} up={flat ? undefined : lens.real > 0} />
-      <span class="lens-bars">
-        <LensBar label="دارایی‌ات" percent={lens.wealth} top={top} tint="var(--primary)" />
-        <LensBar label="نرخ دلار" percent={lens.dollar} top={top} tint="var(--on-surface-variant)" />
+    <div class="home-card lens-card">
+      <button type="button" class="lens-door" onClick={() => openReport('ASSETS')} aria-label={label} />
+      <span class="head" aria-hidden="true"><span>{unit.title}</span><Chevron size={18} /></span>
+      <PillToggle options={LENS_UNITS} selected={unit} label={(u) => u.fa} onSelect={(u) => setPref('lensUnit', u.id)} />
+      <span class="lens-body" aria-hidden="true">
+        {usd ? <LensChange lens={lens} unit={unit} lead /> : <AssetLensBody unit={unit} asset={asset} />}
       </span>
-    </HomeCard>
+    </div>
   );
 }
 
-const lensWords = (percent: number): string =>
-  Math.abs(percent) < 0.05 ? 'بدون تغییر'
-    : percent > 0 ? `${faDecimal(percent, 1)} درصد بیشتر` : `${faDecimal(-percent, 1)} درصد کمتر`;
+/** The verdict and its two bars, against whichever rate `unit` names (Home.kt LensChange). */
+function LensChange({ lens, unit, lead }: { lens: DollarLens; unit: LensUnit; lead: boolean }) {
+  const flat = Math.abs(lens.real) < 0.05;
+  const tone = flat ? 'var(--on-surface-variant)' : lens.real > 0 ? 'var(--tertiary)' : 'var(--error)';
+  const [figure, tail] = lensChangeFa(lens.real);
+  const up = flat ? undefined : lens.real > 0;
+  const top = Math.max(Math.abs(lens.wealth), Math.abs(lens.dollar));
+  return (
+    <>
+      {lead ? <LeadFigure figure={figure} tone={tone} tail={tail} up={up} /> : (
+        // Under the coin count it is the evidence, not the answer: the same words a size down.
+        <span class="lens-change">
+          <span class="figure" style={{ color: tone }}>{up != null && <TrendCaret up={up} color={tone} size={8} />}{figure}</span>
+          <span class="tail">{tail}</span>
+        </span>
+      )}
+      <span class="lens-bars">
+        <LensBar label="دارایی‌ات" percent={lens.wealth} top={top} tint="var(--primary)" />
+        <LensBar label={unit.rateFa} percent={lens.dollar} top={top} tint="var(--on-surface-variant)" />
+      </span>
+    </>
+  );
+}
+
+/**
+ * The total in coins or grams — «۱۲٫۴ سکه امامی» — then the dollar card's comparison against that
+ * asset's rate, when the base day's rate was recorded (Home.kt AssetLensBody). Without it, one
+ * quiet line says why; with no rate today, the words say that instead of a figure.
+ */
+function AssetLensBody({ unit, asset }: { unit: LensUnit; asset: AssetLens | null }) {
+  if (!asset) return <span class="lead-note ink">{lensNoRateFa(unit)}</span>;
+  return (
+    <>
+      <LeadFigure figure={lensAmountFa(asset.amount)} tone="var(--on-surface)" tail={unit.fa} />
+      {asset.change ? <LensChange lens={asset.change} unit={unit} lead={false} /> : <span class="lead-note">{lensNoHistoryFa(unit)}</span>}
+    </>
+  );
+}
 
 /** The shortest a lens bar is drawn while it still reads as a move rather than as none. */
 const LENS_FLOOR = 0.04;

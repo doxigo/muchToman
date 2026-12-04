@@ -715,6 +715,82 @@ fun dollarLens(
 fun DollarLens.heldTomanCostUsd(toman: Double, usdNow: Double): Double = toman / usdNow * dollar / 100
 
 /**
+ * What خانه's «به دلار» card reads the total in. Dollars unless she picks otherwise, so nobody's
+ * card changes on its own; the coin and the gram of gold are the other two yardsticks savings are
+ * counted in. [id] is the asset's catalog id, and what [Store.lensUnit] keeps.
+ */
+enum class LensUnit(val id: String, val fa: String, val title: String, val asset: String, val rateFa: String) {
+    USD("usd", "دلار", "به دلار", "دلار", "نرخ دلار"),
+    COIN("coin_emami", "سکه امامی", "به سکه", "سکه امامی", "نرخ سکه"),
+    GOLD("gold18", "گرم طلای ۱۸", "به طلا", "طلای ۱۸", "نرخ طلا"),
+}
+
+/** A stored choice back to its unit: nothing stored, or anything unknown, is dollars. */
+fun lensUnitOf(id: String?): LensUnit = LensUnit.entries.firstOrNull { it.id == id } ?: LensUnit.USD
+
+/**
+ * The total in coins or grams: [amount] is today's total over today's rate, and [change] the
+ * dollar card's own comparison made against this asset's recorded rate ([Store.assetRates]) —
+ * null when the base day's rate is not on file, which the card says rather than borrowing a
+ * neighbour's.
+ */
+data class AssetLens(val amount: Double, val change: DollarLens?)
+
+/** Null with no rate today: no figure at all, never a zero. */
+fun assetLens(
+    history: Map<Long, Double>,
+    series: Map<Long, Double>,
+    today: Long,
+    current: Double,
+    rateNow: Double?,
+    windowDays: Int = 30,
+): AssetLens? {
+    if (rateNow == null || rateNow <= 0.0 || !rateNow.isFinite()) return null
+    return AssetLens(current / rateNow, dollarLens(history, series, today, current, rateNow, windowDays))
+}
+
+/** «۱۲٫۴»: truncated to one place, two under one, and never a bare «۰». */
+fun lensAmountFa(amount: Double): String = when {
+    amount >= 1 -> faHeld(amount, 1)
+    amount >= 0.01 -> faHeld(amount, 2)
+    else -> "کمتر از ${faHeld(0.01, 2)}"
+}
+
+/** No rate for [unit] today, in the paid line's words ([PAID_NO_USD_FA]). */
+fun lensNoRateFa(unit: LensUnit): String = "نرخ امروز ${unit.asset} رو نداریم؛ ${unit.title} حساب نشد."
+
+/** Why a coin or gold card has no comparison: the base day's rate was never recorded. */
+fun lensNoHistoryFa(unit: LensUnit): String = "نرخ ۳۰ روز پیش ${unit.asset} رو نداریم؛ برای همین مقایسه‌ای نیست."
+
+/** «۴٫۲٪ کمتر از ۳۰ روز پیش» split as the card sets it: the figure, then the words it finishes. */
+fun lensChangeFa(real: Double): Pair<String, String> = when {
+    abs(real) < 0.05 -> "بدون تغییر" to "در ۳۰ روز گذشته"
+    real > 0 -> "${faDecimal(abs(real), 1)}٪" to "بیشتر از ۳۰ روز پیش"
+    else -> "${faDecimal(abs(real), 1)}٪" to "کمتر از ۳۰ روز پیش"
+}
+
+/** «۸ درصد بیشتر»: one bar's move, as the card's sentence says it. */
+fun lensWords(percent: Double): String = when {
+    abs(percent) < 0.05 -> "بدون تغییر"
+    percent > 0 -> "${faDecimal(percent, 1)} درصد بیشتر"
+    else -> "${faDecimal(-percent, 1)} درصد کمتر"
+}
+
+/** The coin or gold card as one spoken sentence — what the eye gets from it, in order. */
+fun assetLensSpokenFa(unit: LensUnit, lens: AssetLens?): String {
+    val body = when {
+        lens == null -> lensNoRateFa(unit)
+        lens.change == null -> "${lensAmountFa(lens.amount)} ${unit.fa}. ${lensNoHistoryFa(unit)}"
+        else -> {
+            val (figure, tail) = lensChangeFa(lens.change.real)
+            "${lensAmountFa(lens.amount)} ${unit.fa}، $figure $tail. " +
+                "دارایی‌ات ${lensWords(lens.change.wealth)}، ${unit.rateFa} ${lensWords(lens.change.dollar)}."
+        }
+    }
+    return "${unit.title}: $body برای گزارش دارایی باز کن"
+}
+
+/**
  * The fold's figures are Toman by the time [parseBankSms] is done; the ledger states its bound
  * in Rial ([MAX_PLAUSIBLE_RIAL], Derived.kt), so this is the same line in the fold's unit.
  */
@@ -1301,6 +1377,11 @@ class Store(context: Context) {
     var reportUsd: Boolean
         get() = prefs.getBoolean("reportUsd", false)
         set(v) { prefs.edit().putBoolean("reportUsd", v).apply() }
+
+    /** What خانه's «به دلار» card reads the total in. A reading preference, like [reportUsd]. */
+    var lensUnit: LensUnit
+        get() = lensUnitOf(prefs.getString("lensUnit", null))
+        set(v) { prefs.edit().putString("lensUnit", v.id).apply() }
 
     /**
      * Whether the first-run sheet has had its one turn.

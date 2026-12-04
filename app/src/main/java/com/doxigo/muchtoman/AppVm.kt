@@ -109,6 +109,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
             familyTotal = store.familyTotal,
             family = FamilyState(notes = store.familyNotes),
             reportUsd = store.reportUsd,
+            lensUnit = store.lensUnit,
             crashReport = pendingCrash(app),
         )
     )
@@ -704,6 +705,12 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     fun setReportUsd(on: Boolean) {
         store.reportUsd = on
         _state.update { it.copy(reportUsd = on) }
+    }
+
+    /** What خانه's «به دلار» card reads the total in — see [Store.lensUnit]. */
+    fun setLensUnit(unit: LensUnit) {
+        store.lensUnit = unit
+        _state.update { it.copy(lensUnit = unit) }
     }
 
     /**
@@ -3099,6 +3106,8 @@ data class UiState(
     val familyTotal: Boolean = false,
     /** Whether گزارش‌ها reads in dollars. Mirrored from [Store.reportUsd]. */
     val reportUsd: Boolean = false,
+    /** What خانه's «به دلار» card reads the total in. Mirrored from [Store.lensUnit]. */
+    val lensUnit: LensUnit = LensUnit.USD,
     /** Where a tapped notification wants her, until the composition has taken her there. */
     val openTab: Tab? = null,
     /** Whether that notification wanted the review deck in particular. Same one-shot life. */
