@@ -25,7 +25,7 @@ import { bankCountNoteFa, useLedger } from './derived';
 import type { LedgerView } from './derived';
 import { familyAssetViews, setFamilyTotal, useFamily } from './family';
 import type { FamilyAssetView } from './family';
-import { bidi, faAgo, faChange, faCompact, faDay, faDecimal, faHeld, faNumber, faRate, faShare, faUsd, faWordsToman, spokenFa, tomanOf, usdOf, moneyUnit, shownOf } from './format';
+import { bidi, faAgo, faChange, faCompact, faDay, faHeld, faNumber, faRate, faShare, faUsd, faWordsToman, spokenFa, tomanOf, usdOf, moneyUnit, shownOf } from './format';
 import { Chevron, PersonMark, PlusMark, TabIcon, TrendCaret } from './icons';
 import type { TabId } from './icons';
 import { DAY_MS, tehranDay } from './jalali';
@@ -788,7 +788,7 @@ function LensBar({ label, percent, top, tint }: { label: string; percent: number
       <span class="lens-track">{width > 0 && <span style={{ width: `${width * 100}%`, background: tint }} />}</span>
       <span class="lens-pct figure">
         {!flat && <TrendCaret up={percent > 0} color="var(--on-surface-variant)" size={8} />}
-        {`${faDecimal(Math.abs(percent), 1)}٪`}
+        {faChange(percent)}
       </span>
     </span>
   );

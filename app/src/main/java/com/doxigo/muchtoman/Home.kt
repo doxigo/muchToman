@@ -526,7 +526,7 @@ private fun LensBar(label: String, percent: Double, top: Double, tint: Color) {
                 Spacer(Modifier.width(Space.xs))
             }
             Text(
-                "${faDecimal(abs(percent), 1)}٪",
+                faChange(percent),
                 style = figureStyle(MaterialTheme.colorScheme.onSurface, FontWeight.Bold),
                 fontSize = 13.sp,
             )
