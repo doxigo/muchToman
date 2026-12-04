@@ -10,7 +10,7 @@ import {
   BUDGET_TOTAL_FA, BudgetLevel, budgetAlertBody, budgetAlertTitle, budgetConflicts, budgetNews, budgetsOf, ownerNameOf,
 } from './budget';
 import type { BudgetMark, BudgetPeriod, BudgetProgress } from './budget';
-import { chequeNews, chequeReminderBody, chequeReminderTitle, newCheque, openCheques } from './cheques';
+import { chequeNews, chequeReminderBody, chequeReminderTitle, chequeWarningFa, newCheque, openCheques } from './cheques';
 import { currentEffective, rateSeries } from './data';
 import { ledger, mineId } from './derived';
 import { faNumber } from './format';
@@ -21,12 +21,13 @@ import {
   installmentReminderBody, installmentReminderTitle, installmentsByDue, isBill, newInstallment,
 } from './installments';
 import type { InstallmentProgress } from './installments';
-import { jalaliMonthStart, jalaliOf, tehranDay } from './jalali';
+import { jalaliMonthStart, jalaliOf, tehranDay, tehranDayStart } from './jalali';
 import type { Category, Decision, Goal, LedgerEntry, Prefs } from './model';
 import { addManualTxn } from './ledger';
 import { lastSpendAt, quietBody, quietDays, quietTitle, quipToneOf, takeQuip, usdRiseFa, withQuip } from './quips';
 import { DecisionKind, PASS_THROUGH_CATEGORIES } from './rules';
 import { batch, pref, put, row, rows, setPref } from './state';
+import { dailySummaryLines, dailySummaryTitle, summaryDue } from './summary';
 import { uuid7 } from './sync';
 
 // ─────────────────────────── what the tab reads ───────────────────────────
@@ -460,6 +461,8 @@ const OPEN_BUDGET = { tab: 'BUDGET' };
 /** The quiet note: one at most, opening دفتر, where a missing spend would be. */
 const QUIET_TAG = 'quiet';
 const OPEN_LEDGER = { tab: 'LEDGER' };
+/** The daily summary: one at most, today's replacing yesterday's (summary.ts). */
+const SUMMARY_TAG = 'summary';
 
 /**
  * The line over a budget note (Notify.kt budgetQuip). A total has no category to be kept for and
@@ -489,6 +492,7 @@ async function registration(): Promise<ServiceWorkerRegistration | null> {
 const BUDGET_PUBLIC_TITLE = 'خبری از بودجه';
 const CHEQUE_PUBLIC_TITLE = 'یادآوری چک';
 const QUIET_PUBLIC_TITLE = 'احوال‌پرسی';
+const SUMMARY_PUBLIC_TITLE = 'خلاصهٔ روزانه';
 const PUBLIC_BODY = 'جزئیات توی برنامه';
 
 async function showNote(title: string, body: string, publicTitle: string, tag: string, data: Record<string, unknown>): Promise<void> {
@@ -534,12 +538,17 @@ const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.str
 export async function announce(entries: LedgerEntry[], kept: LedgerEntry[], goals: Goal[], now = Date.now()): Promise<void> {
   const plans = plansOf({ ...stored(now), goals, entries, kept });
   const pending: Array<Promise<void>> = [];
+  // With the daily summary on, payments and crossings wait for it (summary.ts).
+  const summary = pref('dailySummary') >= 0;
 
-  // Budgets: marked whether or not the device can show a note (Notify.kt announceBudgets).
-  const news = budgetNews(plans.budgets, budgetMarks());
-  if (!same(news.marks, budgetMarks())) setBudgetMarks(news.marks);
-  for (const budget of news.alerts) {
-    pending.push(showNote(budgetAlertTitle(budget), withQuip(budgetQuip(budget), budgetAlertBody(budget)), BUDGET_PUBLIC_TITLE, budgetTag(budget.goal.id), OPEN_BUDGET));
+  // Budgets: marked whether or not the device can show a note (Notify.kt announceBudgets) — by
+  // the summary instead while it is on.
+  if (!summary) {
+    const news = budgetNews(plans.budgets, budgetMarks());
+    if (!same(news.marks, budgetMarks())) setBudgetMarks(news.marks);
+    for (const budget of news.alerts) {
+      pending.push(showNote(budgetAlertTitle(budget), withQuip(budgetQuip(budget), budgetAlertBody(budget)), BUDGET_PUBLIC_TITLE, budgetTag(budget.goal.id), OPEN_BUDGET));
+    }
   }
   // Back under the first threshold — a new window, a refiled receipt — has no note to keep standing.
   for (const budget of plans.budgets) if (budget.level < BudgetLevel.NEAR) pending.push(closeNote(budgetTag(budget.goal.id)));
@@ -560,11 +569,14 @@ export async function announce(entries: LedgerEntry[], kept: LedgerEntry[], goal
     const reminders = installmentNews(plans.installments, days, said, now);
     // One map for both, as on the phone: each news keeps only its own ids.
     const cheques = chequeNews(plans.cheques, days, said, now);
-    const marks = { ...reminders.marks, ...cheques.marks };
-    if (!same(marks, said)) setPref('installmentMarks', marks);
     // Read only when there is something to say: the ledger is the one figure the warning needs.
     const accounts = cheques.due.length ? ledger().bankAccounts : [];
-    for (const cheque of cheques.due) {
+    // With the summary on, only a cheque its account cannot cover speaks on its own, and only it
+    // is marked (Notify.kt announceInstallments).
+    const bounces = summary ? cheques.due.filter((c) => chequeWarningFa(c, plans.cheques, accounts, today, days) != null) : cheques.due;
+    const marks = summary ? { ...said, ...Object.fromEntries(bounces.map((c) => [c.id, c.startsOn])) } : { ...reminders.marks, ...cheques.marks };
+    if (!same(marks, said)) setPref('installmentMarks', marks);
+    for (const cheque of bounces) {
       pending.push(showNote(
         chequeReminderTitle(cheque, today),
         chequeReminderBody(cheque, plans.cheques, accounts, today, days),
@@ -573,7 +585,7 @@ export async function announce(entries: LedgerEntry[], kept: LedgerEntry[], goal
         { ...OPEN_BUDGET, due: cheque.startsOn },
       ));
     }
-    for (const [progress, due] of reminders.due) {
+    for (const [progress, due] of summary ? [] : reminders.due) {
       pending.push(showNote(
         installmentReminderTitle(progress.plan, due, today),
         // No line on a bill (Notify.kt announceInstallments): the moment's jokes are about a debt ending.
@@ -583,6 +595,27 @@ export async function announce(entries: LedgerEntry[], kept: LedgerEntry[], goal
         installmentTag(progress.plan.id),
         { ...OPEN_BUDGET, due },
       ));
+    }
+  }
+
+  // The summary (Notify.kt announceSummary): the phone's comes at her hour; a browser cannot wake
+  // itself, so here it is the first time the app is open at or after it, once a day. Marked only
+  // when it can be shown; a day with nothing on it still counts as said. Gone once its day is.
+  pending.push(closeNote(SUMMARY_TAG, (data) => ((data as { due?: number } | null)?.due ?? today) < today));
+  const hour = pref('dailySummary');
+  if (summary && pref('summaryDay') !== today && now - tehranDayStart(today) >= hour * 3_600_000 && canNotify()) {
+    const news = budgetNews(plans.budgets, budgetMarks());
+    batch(() => {
+      if (!same(news.marks, budgetMarks())) setBudgetMarks(news.marks);
+      setPref('summaryDay', today);
+    });
+    const lines = dailySummaryLines(plans.installments, plans.cheques, news.alerts, ledger().bankAccounts, days, today);
+    if (lines.length) {
+      // The voice of whatever has one: a debt's payment, else a budget. None for a bill or a cheque.
+      const plan = plans.installments.find((p) => !isBill(p.plan) && summaryDue(p, days, today) != null);
+      const quip = plan ? takeQuip('installment', null, { plan: plan.plan.nameFa }) : news.alerts.length ? budgetQuip(news.alerts[0]) : null;
+      // No inbox style in a browser: the lines are the body, one to a line, under her line.
+      pending.push(showNote(dailySummaryTitle(lines.length), withQuip(quip, lines.join('\n')), SUMMARY_PUBLIC_TITLE, SUMMARY_TAG, { ...OPEN_BUDGET, due: today }));
     }
   }
 

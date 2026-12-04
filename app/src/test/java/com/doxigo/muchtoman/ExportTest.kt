@@ -302,12 +302,14 @@ class ExportTest {
                 "textSize",
                 // «می‌خوام بخرم»: her list, which nothing could fetch back.
                 "wanted",
+                // The hour she wants her summary at is hers; the day this phone last said it is not.
+                "dailySummary",
             ),
             EXPORTED_PREFS,
         )
         // Refetchable caches and this-phone announcement marks stay off other phones for ever.
         assertEquals(
-            listOf("rates", "stocks", "budgetMarks", "filingMark", "installmentMarks", "quipsSeen", "quietMark"),
+            listOf("rates", "stocks", "budgetMarks", "filingMark", "installmentMarks", "quipsSeen", "quietMark", "summaryDay"),
             EXCLUDED_PREFS,
         )
         assertTrue(EXPORTED_PREFS.intersect(EXCLUDED_PREFS.toSet()).isEmpty())

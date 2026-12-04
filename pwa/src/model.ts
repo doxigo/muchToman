@@ -292,6 +292,10 @@ export interface Prefs {
   reportExclusions: { ids: string[]; updatedAt: number; editedByMemberId: string } | null;
   ledgerStartsOn: number;
   installmentReminder: number;
+  /** The daily summary's Tehran hour, -1 for a note per thing (summary.ts). Hers, so backed up. */
+  dailySummary: number;
+  /** The Tehran day this browser last said its summary on — a mark, kept out of backups. */
+  summaryDay: number;
   budgetMarks: Array<{ goalId: string; windowStart: number; level: number }>;
   installmentMarks: Record<string, number>;
   /** The voice notes speak in. Hers, so backed up. Unset — every browser before it existed — is شوخ. */
@@ -355,6 +359,8 @@ export const PREF_DEFAULTS: Prefs = {
   reportExclusions: null,
   ledgerStartsOn: 0,
   installmentReminder: 1,
+  dailySummary: -1,
+  summaryDay: 0,
   budgetMarks: [],
   installmentMarks: {},
   quipTone: 'WITTY',

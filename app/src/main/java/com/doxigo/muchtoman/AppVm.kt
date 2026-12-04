@@ -7,6 +7,7 @@ import android.widget.Toast
 import androidx.room.withTransaction
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.work.ExistingWorkPolicy
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -94,6 +95,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
             themeMode = store.themeMode,
             textSize = store.textSize,
             installmentReminder = store.installmentReminder,
+            dailySummary = store.dailySummary,
             quipTone = store.quipTone,
             history = store.history,
             rateHistory = store.rateHistory,
@@ -167,6 +169,8 @@ class AppVm(app: Application) : AndroidViewModel(app) {
             requestFamilySync(silent = true)
         }
         scheduleDailySnapshot(app)
+        // KEEP: a no-op on a phone that has the next one booked, and the repair on one that lost it.
+        scheduleDailySummary(app, store.dailySummary)
     }
 
     /**
@@ -679,6 +683,15 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(installmentReminder = days) }
         // It may be the only reason left to watch, or the first one.
         scheduleLedgerWatch(getApplication(), watchWanted())
+    }
+
+    /** The daily summary's hour, -1 for a note per thing — see `Summary.kt`. Moves the next one to the new hour. */
+    fun setDailySummary(hour: Int) {
+        if (hour !in DAILY_SUMMARY_HOURS) return
+        store.dailySummary = hour
+        _state.update { it.copy(dailySummary = hour) }
+        if (hour >= 0) ensureSummaryChannel(getApplication())
+        scheduleDailySummary(getApplication(), hour, ExistingWorkPolicy.REPLACE)
     }
 
     /** The voice notes speak in. Takes effect on the next note; nothing already posted is rewritten. */
@@ -3122,6 +3135,8 @@ data class UiState(
     val textSize: Int = 100,
     /** Days ahead an installment is reminded of, -1 for never. See [Store.installmentReminder]. */
     val installmentReminder: Int = INSTALLMENT_REMINDER_DEFAULT,
+    /** The daily summary's Tehran hour, -1 for a note per thing. See [Store.dailySummary]. */
+    val dailySummary: Int = DAILY_SUMMARY_DEFAULT,
     /** How notes talk — see [Store.quipTone]. */
     val quipTone: QuipTone = QUIP_TONE_DEFAULT,
     val history: Map<Long, Double> = emptyMap(),

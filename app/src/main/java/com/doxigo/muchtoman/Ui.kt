@@ -750,6 +750,12 @@ private fun AppScreens(
                 vm.setInstallmentReminder(days)
                 if (days >= 0 && !canNote) askNotify()
             },
+            dailySummary = state.dailySummary,
+            // As with the reminders: picking an hour is asking to be told, so the moment to ask.
+            onDailySummaryChange = { hour ->
+                vm.setDailySummary(hour)
+                if (hour >= 0 && !canNote) askNotify()
+            },
             quipTone = state.quipTone,
             // A voice is only heard in notifications, so picking one is the moment to ask for them.
             onQuipToneChange = { tone ->

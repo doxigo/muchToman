@@ -631,6 +631,21 @@ been said once. Editing a line's text makes it a new line. A malformed entry cos
 only, never the prices around it (`LenientQuips`). A new moment needs an app release to be said,
 but it is safe to add to the file first: old builds ignore moments they don't know.
 
+### Daily summary
+
+«خلاصهٔ روزانه» in تنظیمات is `-1` (the default, upgrades included: a note per thing, as before)
+or a Tehran hour from `DAILY_SUMMARY_HOURS` (۸ صبح، ۱ ظهر، ۹ شب). With an hour set, the payment
+and budget notes stop and one inbox-style note comes at that hour on its own «خلاصهٔ روزانه»
+channel, listing every payment and open cheque inside the «یادآوری قسط و چک» window on each day
+of it, then each budget that crossed a line since it was last said (`budgetNews`, so once). A day
+with nothing on it is silent. A cheque its account cannot cover still notifies at once as well:
+the fix is a transfer before the date, and an evening summary can be a day late for it.
+`DailySummaryWorker` is a one-time request that appends tomorrow's behind itself, not a periodic
+one (a period counts from when the last run finished, so Doze delays add up); no exact-alarm
+permission. `summaryDay` is this phone's mark and stays out of backups. The PWA cannot wake
+itself, so it says the same note the first time the app is open at or after the hour.
+`Summary.kt` and `pwa/src/summary.ts` are the words.
+
 ### Shared report exclusions
 
 Which categories دخل و خرج leaves out of its totals is one household record, `exclusion:report`

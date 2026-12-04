@@ -154,6 +154,9 @@ internal fun SettingsScreen(
     /** Days ahead an installment is reminded of, -1 for never — see [INSTALLMENT_REMINDER_DAYS]. */
     installmentReminder: Int,
     onInstallmentReminderChange: (Int) -> Unit,
+    /** The daily summary's Tehran hour, -1 for a note per thing — see `Summary.kt`. */
+    dailySummary: Int,
+    onDailySummaryChange: (Int) -> Unit,
     /** How notes talk — see [QuipTone]. */
     quipTone: QuipTone,
     onQuipToneChange: (QuipTone) -> Unit,
@@ -232,6 +235,8 @@ internal fun SettingsScreen(
             onShowRialChange = onShowRialChange,
             installmentReminder = installmentReminder,
             onInstallmentReminderChange = onInstallmentReminderChange,
+            dailySummary = dailySummary,
+            onDailySummaryChange = onDailySummaryChange,
             quipTone = quipTone,
             onQuipToneChange = onQuipToneChange,
             onCategories = onCategories,
@@ -319,6 +324,8 @@ private fun SettingsIndex(
     onShowRialChange: (Boolean) -> Unit,
     installmentReminder: Int,
     onInstallmentReminderChange: (Int) -> Unit,
+    dailySummary: Int,
+    onDailySummaryChange: (Int) -> Unit,
     quipTone: QuipTone,
     onQuipToneChange: (QuipTone) -> Unit,
     onCategories: () -> Unit,
@@ -332,6 +339,7 @@ private fun SettingsIndex(
     var themeSheet by remember { mutableStateOf(false) }
     var unitSheet by remember { mutableStateOf(false) }
     var reminderSheet by remember { mutableStateOf(false) }
+    var summarySheet by remember { mutableStateOf(false) }
     var toneSheet by remember { mutableStateOf(false) }
     val context = LocalContext.current
 
@@ -405,21 +413,21 @@ private fun SettingsIndex(
             IndexRow(
                 title = "ظاهر برنامه",
                 value = themeMode.fa,
-                shape = bandShape(0, if (full) 5 else 3),
+                shape = bandShape(0, if (full) 6 else 3),
                 divided = true,
                 onClick = { themeSheet = true },
             ) { AppearanceGlyph(MaterialTheme.colorScheme.onPrimaryContainer) }
             IndexRow(
                 title = "واحد پول",
                 value = moneyUnit,
-                shape = bandShape(1, if (full) 5 else 3),
+                shape = bandShape(1, if (full) 6 else 3),
                 divided = true,
                 onClick = { unitSheet = true },
             ) { GlyphIcon(CategoryGlyph.PIGGY, MaterialTheme.colorScheme.onPrimaryContainer, size = 22.dp) }
             IndexRow(
                 title = "قفل و امنیت",
                 value = if (lockEnabled) "روشن" else "خاموش",
-                shape = bandShape(2, if (full) 5 else 3),
+                shape = bandShape(2, if (full) 6 else 3),
                 divided = full,
                 onClick = { onOpen(SettingsRoom.SECURITY) },
             ) { LockGlyph(MaterialTheme.colorScheme.onPrimaryContainer) }
@@ -427,15 +435,23 @@ private fun SettingsIndex(
                 IndexRow(
                     title = "یادآوری قسط و چک",
                     value = installmentReminderFa(installmentReminder),
-                    shape = bandShape(3, 5),
+                    shape = bandShape(3, 6),
                     divided = true,
                     onClick = { reminderSheet = true },
                 ) { GlyphIcon(CategoryGlyph.INSTALMENT, MaterialTheme.colorScheme.onPrimaryContainer, size = 22.dp) }
+                // Beside the reminders, whose window it lists. Lite has nothing for it to list.
+                IndexRow(
+                    title = "خلاصهٔ روزانه",
+                    value = dailySummaryFa(dailySummary),
+                    shape = bandShape(4, 6),
+                    divided = true,
+                    onClick = { summarySheet = true },
+                ) { GlyphIcon(CategoryGlyph.NOTE, MaterialTheme.colorScheme.onPrimaryContainer, size = 22.dp) }
                 // Lite has neither budgets nor installments, so no note a voice could be heard in.
                 IndexRow(
                     title = "لحن اعلان‌ها",
                     value = quipTone.fa,
-                    shape = bandShape(4, 5),
+                    shape = bandShape(5, 6),
                     onClick = { toneSheet = true },
                 ) { GlyphIcon(CategoryGlyph.MUSIC, MaterialTheme.colorScheme.onPrimaryContainer, size = 22.dp) }
             }
@@ -532,6 +548,13 @@ private fun SettingsIndex(
             current = installmentReminder,
             onPick = { onInstallmentReminderChange(it); reminderSheet = false },
             onDismiss = { reminderSheet = false },
+        )
+    }
+    if (summarySheet) {
+        DailySummarySheet(
+            current = dailySummary,
+            onPick = { onDailySummaryChange(it); summarySheet = false },
+            onDismiss = { summarySheet = false },
         )
     }
     if (toneSheet) {
@@ -939,6 +962,46 @@ private fun InstallmentReminderSheet(current: Int, onPick: (Int) -> Unit, onDism
                 options = INSTALLMENT_REMINDER_DAYS,
                 selected = current,
                 label = ::installmentReminderFa,
+                onSelect = onPick,
+                fontSize = 15.sp,
+            )
+        }
+    }
+}
+
+/**
+ * «خلاصهٔ روزانه» — a note per thing, or one a day at an hour. One choice rather than a switch and
+ * an hour: «خاموش» is the separate notes, and every other answer is when the one comes.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DailySummarySheet(current: Int, onPick: (Int) -> Unit, onDismiss: () -> Unit) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    AppSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = Radius.sheet, topEnd = Radius.sheet),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+        Column(
+            Modifier
+                .navigationBarsPadding()
+                .padding(horizontal = Space.xl)
+                .padding(bottom = Space.l),
+        ) {
+            SheetTitle("خلاصهٔ روزانه")
+            Text(
+                DAILY_SUMMARY_CAPTION,
+                fontSize = 13.sp,
+                lineHeight = 22.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = Space.xs),
+            )
+            Spacer(Modifier.height(Space.l))
+            SegmentedChoice(
+                options = DAILY_SUMMARY_HOURS,
+                selected = current,
+                label = ::dailySummaryFa,
                 onSelect = onPick,
                 fontSize = 15.sp,
             )

@@ -65,7 +65,7 @@ export const MAX_PAYLOAD_BYTES = 256 * 1024 * 1024;
  * Shortcut's links carry, which no other browser's Shortcut does.
  */
 const LOCAL_PREFS: string[] = [
-  'rates', 'budgetMarks', 'installmentMarks', 'quipsSeen', 'quietMark', 'syncSeq', 'syncRead', 'syncShareSms', 'syncPrimaryMember',
+  'rates', 'budgetMarks', 'installmentMarks', 'quipsSeen', 'quietMark', 'summaryDay', 'syncSeq', 'syncRead', 'syncShareSms', 'syncPrimaryMember',
   'syncPullFirst', 'lockEnabled', 'lockCredential', 'lockUser', 'onboarded', 'usdHistoryAt', 'pasteKey',
 ];
 /**

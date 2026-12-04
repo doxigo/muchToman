@@ -275,6 +275,63 @@ describe('plans', () => {
     }
   });
 
+  it('with the daily summary on, one note at her hour and only a bouncing cheque on its own', async () => {
+    const { jalaliMonthsAfter } = await import('../src/jalali');
+    const shown: Array<{ title: string; options: NotificationOptions }> = [];
+    const reg = {
+      showNotification: async (title: string, options: NotificationOptions) => { shown.push({ title, options }); },
+      getNotifications: async () => [],
+    };
+    vi.stubGlobal('Notification', { permission: 'granted' });
+    vi.stubGlobal('navigator', { serviceWorker: { getRegistration: async () => reg, ready: Promise.resolve(reg) } });
+    try {
+      // Off unless she picks an hour: nothing changes for anyone who never did.
+      expect(state.pref('dailySummary')).toBe(-1);
+      state.setPref('quipTone', 'PLAIN');
+      state.setPref('dailySummary', 21);
+      const goal = { ...cap('b1', 50_000_000), shared: false };
+      const cheque = newCheque('c1', 'اجاره', 500_000_000, first + 1, 'MELLAT', 0)!;
+      const phone = goalRow({
+        id: 'phone', nameFa: 'گوشی', targetRial: 10_000_000, kind: GoalKind.INSTALLMENT, period: 'jmonth',
+        startsOn: first + 1, endsOn: jalaliMonthsAfter(first + 1, 2), createdAt: 0, updatedAt: 0,
+      });
+      const rows = [entry(first, -41_500_000, { categoryId: 'cat_dining', category: 'رستوران و کافه' })];
+      const at = (day: number, hour: number) => tehranDayStart(day) + hour * 3_600_000;
+
+      // Ten in the morning: the cheque its account may not cover says so at once; the payment
+      // and the crossing wait for nine at night, the crossing's mark with them.
+      await plans.announce(rows, rows, [goal, cheque, phone], at(first, 10));
+      expect(shown.map((s) => s.title)).toEqual(['سررسید چک «اجاره» فرداست']);
+      expect(state.pref('budgetMarks')).toEqual([]);
+
+      await plans.announce(rows, rows, [goal, cheque, phone], at(first, 21));
+      expect(shown.slice(1).map((s) => [s.title, s.options.body])).toEqual([[
+        'خلاصهٔ امروز: ۳ مورد',
+        [
+          'سررسید چک «اجاره» فرداست؛ موجودی حساب بانک ملت رو نمی‌دونیم؛ مطمئن شو ۵۰٬۰۰۰٬۰۰۰ تومان توش هست.',
+          'گوشی: سررسید قسط فرداست',
+          'رستوران و کافه: ۸۳٪ بودجهٔ مرداد رفته',
+        ].join('\n'),
+      ]]);
+      expect(shown[1].options).toMatchObject({ tag: 'summary', data: { tab: 'BUDGET', due: first } });
+      // Once a day.
+      await plans.announce(rows, rows, [goal, cheque, phone], at(first, 22));
+      expect(shown).toHaveLength(2);
+
+      // Under the lock, the public words; the crossing is not news twice.
+      state.setPref('lockEnabled', true);
+      await plans.announce(rows, rows, [goal, cheque, phone], at(first + 1, 21));
+      expect(shown.slice(2).map((s) => [s.title, s.options.body])).toEqual([['خلاصهٔ روزانه', 'جزئیات توی برنامه']]);
+
+      // A day with nothing on it is silent, and still said.
+      await plans.announce(rows, rows, [goal, cheque, phone], at(first + 10, 21));
+      expect(shown).toHaveLength(3);
+      expect(state.pref('summaryDay')).toBe(first + 10);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('asks after a quiet ledger once a spell by default, with a line from the payload', async () => {
     const shown: Array<{ title: string; options: NotificationOptions }> = [];
     const reg = {

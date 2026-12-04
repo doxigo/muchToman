@@ -13,10 +13,11 @@ import {
   DUPLICATE_BALANCE_WINDOW_MS, DUPLICATE_REFNO_WINDOW_MS, DUPLICATE_WINDOW_MS, SLOW_RAIL_WINDOW_MS, TRANSFER_FEE_MAX_RIAL,
   TRANSFER_WINDOW_MS,
 } from '../src/links';
-import { TEXT_SIZES } from '../src/model';
+import { PREF_DEFAULTS, TEXT_SIZES } from '../src/model';
 import { QUIET_AFTER_DAYS } from '../src/quips';
 import { BUILTIN_CATEGORIES, BUILTIN_RULES, PASS_THROUGH_CATEGORIES } from '../src/rules';
 import { AT_FUTURE_SLACK_MS, MAX_PLAUSIBLE_RIAL } from '../src/sms';
+import { DAILY_SUMMARY_HOURS } from '../src/summary';
 import { MAX_SYNC_STAMP_SKEW_MS, SYNC_READ_VERSION } from '../src/sync';
 
 /**
@@ -440,6 +441,8 @@ describe('the constants both sides decide by', () => {
     };
     for (const [name, value] of Object.entries(pwa)) expect(value, name).toBe(ktConst(name));
     expect(INSTALLMENT_REMINDER_DAYS).toEqual(ktList('Installments.kt', 'val INSTALLMENT_REMINDER_DAYS'));
+    expect(DAILY_SUMMARY_HOURS).toEqual(ktList('Summary.kt', 'val DAILY_SUMMARY_HOURS'));
+    expect(PREF_DEFAULTS.dailySummary).toBe(ktConst('DAILY_SUMMARY_DEFAULT'));
   });
 
   it('and the ones the PWA keeps private, read off its source', () => {
