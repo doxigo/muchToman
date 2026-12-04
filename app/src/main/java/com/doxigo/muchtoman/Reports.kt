@@ -784,7 +784,8 @@ data class Insight(
     enum class Tone { NEUTRAL, GOOD, ATTENTION }
 }
 
-private fun faPercent(share: Double): String = faNumber((share * 100).roundToLong().toDouble())
+/** A change of at least a whole percent ([incomeInDollars] says «مثل» under one), rounded. A share is [faShare]. */
+private fun faPercent(change: Double): String = faNumber((change * 100).roundToLong().toDouble())
 
 /**
  * What changed, in Persian, from figures that were computed before any of this ran.
@@ -821,15 +822,15 @@ fun narrate(
         // spent more than came in. Saying it the first way is arithmetic read aloud; saying it
         // the second is what actually happened, and this app answers in the second.
         val text = when {
-            rate < 0 -> "$head ${faPercent(-rate)}٪ بیشتر از درآمدت خرج کردی."
+            rate < 0 -> "$head ${faShare(-rate)} بیشتر از درآمدت خرج کردی."
             beforeRate == null ->
-                "$head ${faPercent(rate)}٪ از درآمدت مونده."
+                "$head ${faShare(rate)} از درآمدت مونده."
             rate > beforeRate + 0.01 ->
-                "$head ${faPercent(rate)}٪ از درآمدت مونده؛ $beforeNamed ${faPercent(beforeRate)}٪ بود."
+                "$head ${faShare(rate)} از درآمدت مونده؛ $beforeNamed ${faShare(beforeRate)} بود."
             rate < beforeRate - 0.01 ->
-                "$head ${faPercent(rate)}٪ از درآمدت مونده؛ $beforeNamed ${faPercent(beforeRate)}٪ بود."
-            current -> "پس‌اندازت مثل $beforeNamed شد: ${faPercent(rate)}٪."
-            else -> "پس‌انداز $named مثل ${beforeNamed}ش بود: ${faPercent(rate)}٪."
+                "$head ${faShare(rate)} از درآمدت مونده؛ $beforeNamed ${faShare(beforeRate)} بود."
+            current -> "پس‌اندازت مثل $beforeNamed شد: ${faShare(rate)}."
+            else -> "پس‌انداز $named مثل ${beforeNamed}ش بود: ${faShare(rate)}."
         }
         out += Insight(
             text = text,
@@ -865,9 +866,9 @@ fun narrate(
             val lead = if (current && now.range.count == 1) "" else "در $named "
             out += Insight(
                 text = if (delta > 0) {
-                    "${lead}سهم «$name» از خرجت بیشتر شده: ${faPercent(share)}٪ از کل."
+                    "${lead}سهم «$name» از خرجت بیشتر شده: ${faShare(share)} از کل."
                 } else {
-                    "${lead}سهم «$name» از خرجت کمتر شده: ${faPercent(share)}٪ از کل."
+                    "${lead}سهم «$name» از خرجت کمتر شده: ${faShare(share)} از کل."
                 },
                 why = "این دسته رو با $beforeNamed مقایسه کردیم.",
                 refs = refs,
@@ -891,7 +892,7 @@ fun narrate(
         if (now.transactions >= 5) {
             out += Insight(
                 // The app earning its silence, which is the thing actually worth reporting.
-                text = "${faPercent(share)}٪ از ${faNumber(now.transactions.toDouble())} تراکنش $named خودشون دسته‌بندی شدن.",
+                text = "${faShare(share)} از ${faNumber(now.transactions.toDouble())} تراکنش $named خودشون دسته‌بندی شدن.",
                 why = "تراکنش‌هایی که بدون پرسیدن ازت دسته‌بندی شدن.",
                 refs = monthRefs,
                 tone = if (share >= 0.9) Insight.Tone.GOOD else Insight.Tone.NEUTRAL,

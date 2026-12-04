@@ -42,7 +42,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.abs
-import kotlin.math.round
 
 /**
  * The home screen's answer, under the total.
@@ -290,6 +289,7 @@ fun InsightCard(
                 color = MaterialTheme.colorScheme.onSurface,
                 fontWeight = FontWeight.SemiBold,
                 lineHeight = 26.sp,
+                modifier = Modifier.semantics { contentDescription = spokenFa(insight.text) },
             )
         }
         if (why) {
@@ -507,13 +507,13 @@ fun WhereMoneyIs(
     HomeCard(
         title = "پولت کجاست",
         description = "پولت کجاست: " +
-            parts.joinToString("، ") { (kind, value) -> "${kind.fa} ${sharePercent(value / total)} درصد" } +
+            parts.joinToString("، ") { (kind, value) -> "${kind.fa} ${spokenFa(faShare(value / total))}" } +
             ". " + (costWords?.let { "$it " } ?: "") + "برای گزارش دارایی باز کن",
         onOpen = onOpen,
         modifier = modifier,
     ) {
         toman?.let {
-            LeadFigure("${sharePercent(it / total)}٪", MaterialTheme.colorScheme.onSurface, "از دارایی‌ات به تومانه")
+            LeadFigure(faShare(it / total), MaterialTheme.colorScheme.onSurface, "از دارایی‌ات به تومانه")
             costWords?.let { words ->
                 Text(
                     words,
@@ -555,10 +555,6 @@ fun WhereMoneyIs(
     }
 }
 
-/** A share as she would say it: whole percents, with a decimal only where the whole would be «۰». */
-private fun sharePercent(share: Double): String =
-    if (share < 0.01) faDecimal(share * 100, 1) else faNumber(round(share * 100))
-
 @Composable
 private fun KindShare(kind: Kind, share: Double, modifier: Modifier = Modifier) {
     Row(modifier.padding(vertical = 2.dp, horizontal = Space.xs), verticalAlignment = Alignment.CenterVertically) {
@@ -572,7 +568,7 @@ private fun KindShare(kind: Kind, share: Double, modifier: Modifier = Modifier) 
         Text(kind.fa, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f, fill = false))
         Spacer(Modifier.width(Space.s))
         Text(
-            "${sharePercent(share)}٪",
+            faShare(share),
             style = figureStyle(MaterialTheme.colorScheme.onSurfaceVariant, FontWeight.Bold),
             fontSize = 13.sp,
         )
@@ -774,7 +770,7 @@ private fun BudgetLine(budget: BudgetProgress, onOpen: () -> Unit) {
             .padding(vertical = Space.s, horizontal = Space.xs)
             .semantics(mergeDescendants = true) {
                 contentDescription = "${budget.categoryFa}: " +
-                    (if (over) "از سقف گذشتی" else "${faNumber(budget.percent.toDouble())} درصد از سقف رفته") +
+                    (if (over) "از سقف گذشتی" else "${spokenFa(budgetShareFa(budget))} از سقف رفته") +
                     budgetNoteFa(budget).let { if (it.isBlank()) "" else ". $it" }
             },
     ) {
@@ -796,7 +792,7 @@ private fun BudgetLine(budget: BudgetProgress, onOpen: () -> Unit) {
                 modifier = Modifier.weight(1f),
             )
             Text(
-                if (over) "از سقف گذشتی" else "${faNumber(budget.percent.toDouble())}٪",
+                if (over) "از سقف گذشتی" else budgetShareFa(budget),
                 style = figureStyle(if (over) tone else MaterialTheme.colorScheme.onSurfaceVariant, FontWeight.Bold),
                 fontSize = 13.sp,
             )

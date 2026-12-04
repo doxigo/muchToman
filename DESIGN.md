@@ -288,6 +288,9 @@ mark only and never offered in the category picker.
   `Hero.warn` whenever any caution sentence is on the card, `Hero.mint` only when connected
   and fresh.
 - Figures truncate, never round up; large amounts are spelled out in words underneath.
+- A share of a whole is never a bare «۰٪» for something nor «۱۰۰٪» short of all: «<۱٪» and «>۹۹٪»,
+  the mark and its digits one LTR island, said «کمتر از ۱ درصد» aloud (`faShare`, `spokenFa`). A
+  change that moved says «<۰٫۱٪» where its one place would print «۰» (`faChange`).
 - Charts run LTR inside the RTL page; gain is green in both themes.
 - No gamification: no confetti, streaks, scores, or comparison.
 - Widget and launcher carry the same pair (Widget.kt constants, `widget_bg.xml`,

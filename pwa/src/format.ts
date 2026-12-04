@@ -194,6 +194,39 @@ export const bidi = (s: string): string => `⁨${s}⁩`;
 /** Left-to-right isolate (LRI … PDI), for a sign and its digits. */
 export const ltrFigure = (s: string): string => `⁦${s}⁩`;
 
+/** Kotlin's `round`: half to even, so a share of exactly 12.5٪ prints as the phone prints it. */
+function roundEven(x: number): number {
+  const r = Math.round(x);
+  return Math.abs(x % 1) === 0.5 && r % 2 !== 0 ? r - 1 : r;
+}
+
+/**
+ * A share of a whole as a percent (Format.kt faShare): «۰٪» only for nothing, «<۱٪» for a real
+ * sliver, «>۹۹٪» for all-but-all, otherwise the whole percent, rounded — or `whole` where the caller
+ * has it (wholePercents, a budget's truncated percent). The mark and its digits are one LTR island:
+ * bare in an RTL line the mark is mirrored and set after the figure.
+ */
+export function faShare(share: number, whole?: number): string {
+  if (share > 0 && share < 0.01) return ltrFigure('<۱٪');
+  if (share > 0.99 && share < 1) return ltrFigure('>۹۹٪');
+  return `${faNumber(whole ?? roundEven(share * 100))}٪`;
+}
+
+/**
+ * A change's percent, sign dropped, as `digits` puts it — one place by default (Format.kt faChange).
+ * Where that place prints «۰» for a move that is not nothing, «<۰٫۱٪»: never a caret over a bare «۰٪».
+ */
+export function faChange(percent: number, digits = faDecimal(Math.abs(percent), 1)): string {
+  return digits === '۰' && percent !== 0 ? ltrFigure('<۰٫۱٪') : `${digits}٪`;
+}
+
+/** Text as a screen reader should say it (Format.kt spokenFa): «<۱٪» as «کمتر از ۱ درصد», every «٪» as «درصد». */
+export function spokenFa(text: string): string {
+  return text
+    .replace(/⁦([<>])([^⁩]*)٪⁩/g, (_, mark: string, digits: string) => `${mark === '<' ? 'کمتر از' : 'بیشتر از'} ${digits}٪`)
+    .replaceAll('٪', ' درصد');
+}
+
 export function faSignedParts(toman: number, positive: boolean): [string, string | null] {
   const text = faCompact(Math.abs(toman));
   const at = text.indexOf(' ');

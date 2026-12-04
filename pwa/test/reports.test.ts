@@ -4,7 +4,7 @@
  * and review-queue tests belong to the ledger module.)
  */
 import { describe, expect, it } from 'vitest';
-import { faNumber, faUsd, tomanOf, usdOf } from '../src/format';
+import { faNumber, faShare, faUsd, ltrFigure, spokenFa, tomanOf, usdOf } from '../src/format';
 import { jalaliDay, jalaliMonthLength, weekStart } from '../src/jalali';
 import type { LedgerEntry } from '../src/model';
 import {
@@ -352,6 +352,22 @@ describe('reports', () => {
     expect(refs.has(earned.txn.ref)).toBe(true);
     expect(refs.has(before.txn.ref)).toBe(false);
     expect(refs.has(after.txn.ref)).toBe(false);
+  });
+
+  it('a sliver saved and an all-but share say so, never «۰٪» or «۱۰۰٪»', () => {
+    const kept = (rows: LedgerEntry[]) => narrate(mr(rows, year, month), null, rows, null, true).find((i) => i.text.includes('درآمدت'))!;
+    const sliver = kept([entry(first, 100_000_000), entry(first + 1, -99_600_000)]);
+    expect(sliver.text).toBe(`این ماه ${ltrFigure('<۱٪')} از درآمدت مونده.`);
+    expect(spokenFa(sliver.text)).toBe('این ماه کمتر از ۱ درصد از درآمدت مونده.');
+    expect(kept([entry(first, 100_000_000), entry(first + 1, -400_000)]).text).toBe(`این ماه ${ltrFigure('>۹۹٪')} از درآمدت مونده.`);
+  });
+
+  it('a member with a sliver of a category is not «۰٪» beside an all-but «۱۰۰٪»', () => {
+    const split = wholePercents([995, 4]);
+    expect(split).toEqual([100, 0]);
+    expect(faShare(995 / 999, split[0])).toBe(ltrFigure('>۹۹٪'));
+    expect(faShare(4 / 999, split[1])).toBe(ltrFigure('<۱٪'));
+    expect(faShare(0.4, 40)).toBe('۴۰٪');
   });
 
   it('only the month she is standing in says «این ماه»', () => {

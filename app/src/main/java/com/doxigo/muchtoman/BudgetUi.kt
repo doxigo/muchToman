@@ -647,7 +647,7 @@ private fun BudgetCard(budget: BudgetProgress, shape: Shape, divided: Boolean, o
         modifier = Modifier.semantics(mergeDescendants = true) {
             contentDescription = "${budget.categoryFa}، $subtitle: " +
                 "${faCompact(tomanOf(budget.spentRial))} از ${faCompact(tomanOf(budget.capRial))} $moneyUnit، " +
-                "${faNumber(budget.percent.toDouble())} درصد. " +
+                "${spokenFa(budgetShareFa(budget))}. " +
                 budgetDaysLeftFa(budget) + ". " + note
         },
     ) {
@@ -695,7 +695,7 @@ private fun BudgetCard(budget: BudgetProgress, shape: Shape, divided: Boolean, o
             )
             Spacer(Modifier.width(Space.s))
             Text(
-                "${faNumber(budget.percent.toDouble())}٪",
+                budgetShareFa(budget),
                 style = figureStyle(tone, FontWeight.ExtraBold),
                 fontSize = 16.sp,
             )

@@ -473,7 +473,7 @@ private fun renderFace(
         val percent = model.percent
         val figure = when {
             flat -> "بدون تغییر"
-            percent != null -> "${faDecimal(abs(percent), 1)}٪"
+            percent != null -> faChange(percent)
             else -> faCompact(abs(delta))
         }
         views.setViewVisibility(R.id.widget_change, View.VISIBLE)
@@ -492,8 +492,8 @@ private fun renderFace(
             R.id.widget_change,
             when {
                 flat -> "بدون تغییر ${model.since}"
-                delta > 0 -> "$figure بیشتر از ${model.since}"
-                else -> "$figure کمتر از ${model.since}"
+                delta > 0 -> "${spokenFa(figure)} بیشتر از ${model.since}"
+                else -> "${spokenFa(figure)} کمتر از ${model.since}"
             },
         )
     }
