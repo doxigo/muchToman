@@ -15,14 +15,13 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material3.Icon
@@ -39,6 +38,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -57,60 +57,46 @@ import kotlin.math.abs
  */
 
 /**
- * What came in against what went out, as one object rather than two.
+ * This month's income, split: what she has spent of it so far, the dues still to come before the
+ * month is out, and what that leaves — one bar, and a row for each part with its amount and share.
  *
- * They were two identical cards side by side, and two figures sitting next to each other do not
- * compare themselves — she had to do the arithmetic to know which month she was having. The bar
- * is the comparison: two lengths off the same baseline, so the answer arrives before either
- * number is read. Nothing new is computed for it; it is the two figures already above it.
+ * It was income and خرج as two figures over a two-pill bar, with one sentence under them saying what
+ * the dues would leave. The sentence was the answer and the bar did not draw it; now the bar is the
+ * answer and the sentence is gone, except for what no part can say — short, no income yet, a due
+ * with no rate. A bar and not a ring: the parts can run past the income, which a bar shows as length
+ * beyond a mark and a ring has no honest place for; and it is the same make as «پولت کجاست» below.
+ * Nothing is computed here: every figure and word arrives from [monthSplit].
  */
 @Composable
 fun MonthFlow(story: HomeStory, onOpen: () -> Unit, modifier: Modifier = Modifier) {
     val month = story.month
-    val gain = MaterialTheme.colorScheme.tertiary
-    val spend = MaterialTheme.colorScheme.onSurfaceVariant
-    val income = tomanOf(month.incomeRial)
-    val spent = tomanOf(month.spentRial)
     // Where the خرج went, three deep: the report's own category rows, so «where did it go?» is
     // answered on the glance surface and the long list stays one tap away.
     val top = if (month.spentRial > 0) month.spendingByCategory.take(3) else emptyList()
-    val left = story.left
-    val leftWords = left?.let(::monthLeftFa)
+    val split = story.left?.let(::monthSplit)
+    // On a household's ledger the split is hers and the categories are everyone's; the caption says so.
+    val topLabel = if (story.left?.own == true) "بیشترین خرج‌های خانواده" else "بیشترین خرج‌ها"
     HomeCard(
         title = "این ماه",
-        // One accessibility node, not five: read out separately these are loose numbers and
+        // One accessibility node, not a dozen: read out separately these are loose numbers and
         // labels; together they are the sentence the eye gets in a glance.
-        description = "این ماه: درآمد ${faCompact(income)} $moneyUnit، خرج ${faCompact(spent)} $moneyUnit" +
-            top.joinToString("") { (name, rial) -> "، $name ${faCompact(tomanOf(rial))} $moneyUnit" } +
-            ". " + (leftWords?.let { "$it " } ?: "") + "برای گزارش کامل باز کن",
+        description = listOfNotNull(
+            "این ماه:",
+            split?.let { spokenFa(monthSplitFa(it)) },
+            top.takeIf { it.isNotEmpty() }?.let { rows ->
+                "$topLabel: " + rows.joinToString("، ") { (name, rial) -> "$name ${faCompact(tomanOf(rial))} $moneyUnit" } + "."
+            },
+            "برای گزارش کامل باز کن",
+        ).joinToString(" "),
         // The card is the cash-flow report's own opening paragraph, so the card is the door to
         // the rest of it — tapping the summary for the long form needs no explaining.
         onOpen = onOpen,
         modifier = modifier,
     ) {
-        Row(Modifier.fillMaxWidth()) {
-            FlowHalf("درآمد", month.incomeRial, gain, Modifier.weight(1f))
-            Spacer(Modifier.width(Space.m))
-            FlowHalf("خرج", month.spentRial, MaterialTheme.colorScheme.onSurface, Modifier.weight(1f))
-        }
-        if (month.incomeRial > 0 || month.spentRial > 0) {
-            Spacer(Modifier.height(Space.l))
-            FlowBar(month.incomeRial, month.spentRial, gain, spend)
-        }
-        // What the month leaves once its dues are paid, under the two figures it is worked from.
-        // Short is said in ink, as آینده says a warning; the words carry it either way.
-        if (left != null && leftWords != null) {
-            Text(
-                leftWords,
-                fontSize = 13.sp,
-                lineHeight = 21.sp,
-                color = if (left.leftRial < 0L) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = Space.m),
-            )
-        }
+        split?.let { MonthSplitBody(it) }
         if (top.isNotEmpty()) {
             Spacer(Modifier.height(Space.l))
-            Text("بیشترین خرج‌ها", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(topLabel, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             // Said once, in the card's sentence above; each row speaking for itself as well would
             // read every category twice.
             Column(Modifier.clearAndSetSemantics {}) {
@@ -118,6 +104,109 @@ fun MonthFlow(story: HomeStory, onOpen: () -> Unit, modifier: Modifier = Modifie
                     CategoryShare(name, rial, month.spentRial, tint = null, track = MaterialTheme.colorScheme.background)
                 }
             }
+        }
+    }
+}
+
+/** The income as the whole, the bar, a row per part, and the words the parts cannot say. */
+@Composable
+private fun MonthSplitBody(split: MonthSplit) {
+    val bar = split.incomeRial > 0 && split.parts.isNotEmpty()
+    if (split.incomeRial > 0) {
+        LeadFigure(bidi(faCompact(tomanOf(split.incomeRial))), MaterialTheme.colorScheme.tertiary, split.wholeLabel)
+    }
+    if (bar) {
+        Spacer(Modifier.height(Space.m))
+        SplitBar(split.parts, split.incomeEnds)
+        Spacer(Modifier.height(Space.s))
+    }
+    // A row per part, its amount and share in the category rows' own columns, so the figures under
+    // the bar line up with the figures under «بیشترین خرج‌ها».
+    for (part in split.parts) SplitRow(part, dot = bar)
+    split.note?.let {
+        Text(
+            it,
+            fontSize = 13.sp,
+            lineHeight = 21.sp,
+            // Short is said in ink, as آینده says a warning; the words carry it either way.
+            color = if (split.incomeEnds != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = if (split.parts.isEmpty()) Space.xs else Space.s),
+        )
+    }
+}
+
+/** Each part's colour: spent in the muted ink, the dues a lighter wash of it (owed, not yet gone), what is left in gain. */
+@Composable
+private fun splitTint(kind: IncomePart.Kind): Color = when (kind) {
+    IncomePart.Kind.SPENT -> MaterialTheme.colorScheme.onSurfaceVariant
+    IncomePart.Kind.DUES -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+    IncomePart.Kind.LEFT -> MaterialTheme.colorScheme.tertiary
+}
+
+/**
+ * The parts end to end, from the start side, as «پولت کجاست» draws a composition. Floored like it:
+ * a sliver under the gap would be a part drawn as nothing, and the row states the real share. When
+ * the parts run past the income the bar is all of them and a mark stands where the income ends.
+ */
+@Composable
+private fun SplitBar(parts: List<IncomePart>, incomeEnds: Double?) {
+    val total = parts.sumOf { it.rial }.toDouble()
+    BoxWithConstraints(Modifier.fillMaxWidth().height(20.dp), contentAlignment = Alignment.CenterStart) {
+        Row(
+            Modifier.fillMaxWidth().height(12.dp).clip(RoundedCornerShape(Radius.pill)),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            for (part in parts) {
+                Box(
+                    Modifier
+                        .weight((part.rial / total).coerceAtLeast(0.015).toFloat())
+                        .fillMaxHeight()
+                        .background(splitTint(part.kind)),
+                )
+            }
+        }
+        incomeEnds?.let {
+            // Ink, with the card's own colour either side, so it reads over any part it falls in.
+            Box(
+                Modifier
+                    .offset(x = maxWidth * it.toFloat() - 3.dp)
+                    .width(6.dp)
+                    .fillMaxHeight()
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .padding(horizontal = 2.dp)
+                    .background(MaterialTheme.colorScheme.onSurface),
+            )
+        }
+    }
+}
+
+@Composable
+private fun SplitRow(part: IncomePart, dot: Boolean) {
+    val left = part.kind == IncomePart.Kind.LEFT
+    Row(Modifier.fillMaxWidth().padding(vertical = Space.xs), verticalAlignment = Alignment.CenterVertically) {
+        if (dot) {
+            Box(Modifier.size(10.dp).clip(CircleShape).background(splitTint(part.kind)))
+            Spacer(Modifier.width(Space.s))
+        }
+        Text(part.label, Modifier.weight(1f), fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
+        Spacer(Modifier.width(Space.s))
+        Text(
+            bidi(faCompact(tomanOf(part.rial))),
+            style = figureStyle(
+                if (left) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurface,
+                if (left) FontWeight.ExtraBold else FontWeight.Bold,
+            ),
+            fontSize = 14.sp,
+        )
+        part.share?.let {
+            Spacer(Modifier.width(Space.s))
+            Text(
+                it,
+                style = figureStyle(MaterialTheme.colorScheme.onSurfaceVariant, FontWeight.Bold),
+                fontSize = 12.sp,
+                textAlign = TextAlign.End,
+                modifier = Modifier.widthIn(min = 36.dp),
+            )
         }
     }
 }
@@ -164,8 +253,8 @@ private fun HomeCard(
 }
 
 /**
- * A card's answer, before its evidence: the figure at [FlowHalf]'s size, the sentence it finishes
- * a step down beside it.
+ * A card's answer, before its evidence: the figure at 26sp, the sentence it finishes a step down
+ * beside it.
  */
 @Composable
 private fun LeadFigure(figure: String, tone: Color, tail: String, up: Boolean? = null) {
@@ -182,71 +271,6 @@ private fun LeadFigure(figure: String, tone: Color, tail: String, up: Boolean? =
             lineHeight = 20.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.weight(1f, fill = false),
-        )
-    }
-}
-
-/**
- * The comparison itself: two lengths off one baseline, in whichever two colours the surface
- * under them calls for.
- *
- * **The shares are floored, and that is the point of the function.** Weighted by the raw
- * figures, ۲٫۵ میلیون beside ۱۰۰ میلیون is two per cent of the row — which at 8dp tall draws as
- * a dot, and a dot reads as *nothing here* rather than as *a little*. Both exact figures are
- * stated in full directly above, so the floor costs no honesty and buys back the one thing the
- * bar exists for: seeing which is the larger before reading either.
- */
-@Composable
-private fun FlowBar(incomeRial: Long, spentRial: Long, income: Color, spend: Color) {
-    if (incomeRial <= 0 && spentRial <= 0) return
-    // A gap and two pills, not one split bar: joined, the two shares read as a single quantity
-    // filling up rather than as two amounts being weighed.
-    Row(
-        Modifier.fillMaxWidth().height(8.dp),
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
-    ) {
-        val share = when {
-            incomeRial <= 0 -> 0f
-            spentRial <= 0 -> 1f
-            else -> (incomeRial.toFloat() / (incomeRial + spentRial))
-                .coerceIn(FLOW_FLOOR, 1f - FLOW_FLOOR)
-        }
-        if (incomeRial > 0) {
-            Box(
-                Modifier
-                    .weight(share)
-                    .fillMaxHeight()
-                    .clip(RoundedCornerShape(Radius.pill))
-                    .background(income),
-            )
-        }
-        if (spentRial > 0) {
-            Box(
-                Modifier
-                    .weight(1f - share)
-                    .fillMaxHeight()
-                    .clip(RoundedCornerShape(Radius.pill))
-                    .background(spend),
-            )
-        }
-    }
-}
-
-/** The shortest a segment may be drawn while still reading as a bar rather than a dot. */
-private const val FLOW_FLOOR = 0.06f
-
-@Composable
-private fun FlowHalf(label: String, rial: Long, tone: Color, modifier: Modifier = Modifier) {
-    Column(modifier) {
-        Text(label, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.height(Space.xs))
-        // Must not wrap and must not shrink the pair out of step, so both halves step down
-        // together from the same ceiling.
-        BasicText(
-            text = bidi(faCompact(tomanOf(rial))),
-            maxLines = 1,
-            autoSize = TextAutoSize.StepBased(minFontSize = 16.sp, maxFontSize = 26.sp),
-            style = figureStyle(tone, FontWeight.ExtraBold),
         )
     }
 }

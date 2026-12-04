@@ -1082,7 +1082,7 @@ export interface HomeStory {
   headline: Insight | null;
   /** The single thing asking for her, if anything is. */
   attention: Insight | null;
-  /** What the month leaves once its dues are paid — «این ماه»'s one sentence. See [monthLeft]. */
+  /** What the month leaves once its dues are paid — «این ماه»'s split. See [monthLeft], [monthSplit]. */
   left: MonthLeft | null;
 }
 
@@ -1148,18 +1148,22 @@ export function buildStory(
   };
 }
 
-/** What [monthLeft] worked out (Reports.kt MonthLeft): the figure, and what the sentence has to name. */
+/** What [monthLeft] worked out (Reports.kt MonthLeft): the figures monthSplit draws, and what its words name. */
 export interface MonthLeft {
   /** Income so far − spent so far − the priced dues left. Negative when it comes up short. */
   leftRial: number;
   /** The dues in it: what is still unpaid of this Jalali month's payments and cheques. */
   duesRial: number;
-  /** «قسط», «خرج ثابت», «چک» — the kinds [duesRial] holds, in that order, for the sentence. */
+  /** «قسط», «خرج ثابت», «چک» — the kinds [duesRial] holds, in that order, for the words. */
   kinds: string[];
   /** Dues with no rate today, by name: said in words, and in no figure. */
   unpriced: string[];
   /** The figures are her own rows rather than the household's the card above them shows. */
   own: boolean;
+  /** The income it was worked from — the split's whole. */
+  incomeRial: number;
+  /** The spending it was worked from — the split's first part. */
+  spentRial: number;
 }
 
 /**
@@ -1167,17 +1171,17 @@ export interface MonthLeft {
  * still unpaid by the end of the Jalali month — each plan's payment for this month, installment or
  * bill, at today's rate through [paymentRial], and every cheque she wrote dated this month and not
  * yet passed. A due gone by earlier this month still counts; one paid does not; arrears from months
- * before are the plan card's to say. A due with no rate is named and left out, never zero. Null with
- * neither income nor a due left.
+ * before are the plan card's to say. A due with no rate is named and left out, never zero. Always an
+ * answer, even of nothing: with no income yet, monthSplit says so in words.
  *
  * Whose: plans and cheques are private to the device that made them, so the dues are always hers. On
  * a household's ledger her dues against everyone's income would read what is left as more than it
  * is, and differently on every device of one family — so the income and خرج are hers there too
- * ([scopedTo], the private cap's rule), and [own] makes the sentence say «خودت».
+ * ([scopedTo], the private cap's rule), and [own] makes the split say «خودت».
  */
 export function monthLeft(
   incomeRial: number, spentRial: number, installments: InstallmentProgress[], cheques: Goal[], today: number, own = false,
-): MonthLeft | null {
+): MonthLeft {
   const month = reportMonthOf(today);
   let dues = 0;
   const kinds = new Set<string>();
@@ -1199,29 +1203,83 @@ export function monthLeft(
     dues += written.reduce((sum, c) => sum + c.targetRial, 0);
     kinds.add('چک');
   }
-  if (incomeRial <= 0 && dues <= 0 && unpriced.length === 0) return null;
   return {
     leftRial: incomeRial - spentRial - dues,
     duesRial: dues,
     kinds: ['قسط', 'خرج ثابت', 'چک'].filter((k) => kinds.has(k)),
     unpriced,
     own,
+    incomeRial,
+    spentRial,
   };
 }
 
-/** The card's sentence (Reports.kt monthLeftFa): «… از درآمد این ماه ۱۲ میلیون تومان می‌مونه.» or «… کم میاد.» */
-export function monthLeftFa(left: MonthLeft): string {
-  const spent = left.own ? 'خرج خودت' : 'خرج';
-  const income = left.own ? 'درآمد خودت' : 'درآمد این ماه';
-  const figure = `${faCompact(tomanOf(Math.abs(left.leftRial)))} ${moneyUnit()}`;
+/** One part of «این ماه»'s income split (Reports.kt IncomePart). */
+export interface IncomePart {
+  kind: 'SPENT' | 'DUES' | 'LEFT';
+  /** What it is, in the card's words: «خرج تا امروز», «قسط و چک تا آخر ماه», «می‌مونه». */
+  label: string;
+  rial: number;
+  /** Its share of the income (faShare); null with no income to take a share of. */
+  share: string | null;
+}
+
+/** «این ماه»'s income split (Reports.kt MonthSplit): its bar, the rows under it, and the words that close it. */
+export interface MonthSplit {
+  /** The whole — income so far. Zero draws no bar: there is nothing to split. */
+  incomeRial: number;
+  /** «درآمد», or «درآمد خودت» on a household's ledger, beside the income — the card's title says «این ماه». */
+  wholeLabel: string;
+  /** Start to end, as the bar draws them: spent, dues, left — each only when it is more than nothing. */
+  parts: IncomePart[];
+  /** Where the income ends along the bar (0..1) when the parts run past it; null when they fit. */
+  incomeEnds: number | null;
+  /** What the parts cannot say: short, nothing left, nothing spent, no income yet — and a due with no rate. */
+  note: string | null;
+}
+
+/**
+ * Reports.kt monthSplit: [left] as the income it splits — spent so far, the dues still to come, what
+ * is left — each with its amount and share of the income. Fitting, the shares are wholePercents and
+ * add up to ۱۰۰; running past the income, the bar is spent and dues together with [incomeEnds] where
+ * the income stops, each share its own percent of the income, and the shortfall in words. With no
+ * income there is no share of anything; with nothing gone out and nothing due there is no bar.
+ */
+export function monthSplit(left: MonthLeft): MonthSplit {
+  const income = left.incomeRial;
   const short = left.leftRial < 0;
-  let main: string;
-  if (left.kinds.length === 0) {
-    main = `بعد از ${spent} تا امروز، از ${income} ${figure} ${short ? 'کم اومده' : 'مونده'}.`;
-  } else {
-    const dues = left.kinds.length === 1 ? left.kinds[0]
-      : `${left.kinds.slice(0, -1).join('، ')} و ${left.kinds[left.kinds.length - 1]}`;
-    main = `بعد از ${spent} تا امروز و ${dues}ی که تا آخر ماه مونده، از ${income} ${figure} ${short ? 'کم میاد' : 'می‌مونه'}.`;
-  }
-  return left.unpriced.length === 0 ? main : `${main} ${installmentsUnpricedFa(left.unpriced)}`;
+  const ahead = left.kinds.length > 0 || left.unpriced.length > 0;
+  const moved = left.spentRial > 0 || left.duesRial > 0;
+  const dues = left.kinds.length === 0 ? 'سررسید' : left.kinds.length === 1 ? left.kinds[0]
+    : `${left.kinds.slice(0, -1).join('، ')} و ${left.kinds[left.kinds.length - 1]}`;
+  const raw: Array<[IncomePart['kind'], string, number]> = [];
+  if (left.spentRial > 0) raw.push(['SPENT', left.own ? 'خرج خودت تا امروز' : 'خرج تا امروز', left.spentRial]);
+  if (left.duesRial > 0) raw.push(['DUES', `${dues} تا آخر ماه`, left.duesRial]);
+  if (income > 0 && left.leftRial > 0 && moved) raw.push(['LEFT', ahead ? 'می‌مونه' : 'مونده', left.leftRial]);
+  const whole = income > 0 && !short ? wholePercents(raw.map((r) => r[2])) : null;
+  const parts = raw.map(([kind, label, rial], i): IncomePart => ({
+    kind, label, rial, share: income > 0 ? faShare(rial / income, whole?.[i]) : null,
+  }));
+  const from = left.own ? 'از درآمد خودت' : 'از درآمد این ماه';
+  const said = income <= 0 ? (left.own ? 'این ماه هنوز درآمدی به اسم خودت ثبت نشده.' : 'این ماه هنوز درآمدی ثبت نشده.')
+    : !moved ? 'هنوز چیزی ازش خرج نشده.'
+    : short ? `${from} ${faCompact(tomanOf(-left.leftRial))} ${moneyUnit()} ${left.duesRial > 0 ? 'کم میاد' : 'کم اومده'}.`
+    : left.leftRial === 0 ? `${from} چیزی ${ahead ? 'نمی‌مونه' : 'نمونده'}.`
+    : null;
+  const note = [said, left.unpriced.length > 0 ? installmentsUnpricedFa(left.unpriced) : null].filter((x) => x != null).join(' ');
+  return {
+    incomeRial: income,
+    wholeLabel: left.own ? 'درآمد خودت' : 'درآمد',
+    parts,
+    incomeEnds: income > 0 && short ? income / (left.spentRial + left.duesRial) : null,
+    note: note || null,
+  };
+}
+
+/** Reports.kt monthSplitFa: the split as one sentence, for the card's spoken description (through spokenFa). */
+export function monthSplitFa(split: MonthSplit): string {
+  const head = split.incomeRial > 0 ? `${split.wholeLabel} ${faCompact(tomanOf(split.incomeRial))} ${moneyUnit()}` : null;
+  const parts = split.parts.map((p) => `${p.label} ${faCompact(tomanOf(p.rial))} ${moneyUnit()}${p.share != null ? `، ${p.share}` : ''}`);
+  const figures = [...(head != null ? [head] : []), ...parts].join('؛ ');
+  return [figures ? `${figures}.` : null, split.note].filter((x) => x != null).join(' ');
 }

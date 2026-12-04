@@ -156,8 +156,17 @@ Radius scale: field 14 · card 18 · group 22 · sheet 28 · hero 34 · pill ∞
     `PillToggle` on its own line under the title (دلار / سکه امامی / گرم طلای ۱۸, remembered as
     `lensUnit`, دلار by default): the total in that unit leads, then the same 30-day comparison
     against that asset's recorded rate, or one quiet line saying the rate of that day is not on file.
-  - **گزارش**: «این ماه» (income and spending, their bar, the three biggest spending categories as
-    the report's own `CategoryShare` rows) and the one headline sentence under it.
+  - **گزارش**: «این ماه» and the one headline sentence under it. The card is the month's income,
+    split: the income leads (`LeadFigure`, «درآمد»), then «پولت کجاست»'s bar — spent so far in the
+    muted ink, the dues still to come before the month is out in a 40% wash of it, what is left in
+    `tertiary` — and a row per part, its amount and share (`faShare`, `wholePercents` so the three
+    make ۱۰۰) in the category rows' own columns (`monthSplit`, `IncomePart`). A bar and not a ring:
+    when spent and dues run past the income the bar is the two of them with an ink mark where the
+    income ends, each share its own percent of the income, and the shortfall a sentence in ink; a
+    ring has no honest place for more than all of it. With no income yet the amounts stand alone,
+    no bar and no shares, and a line says why; a due with no rate is named under them. Then the
+    three biggest spending categories as the report's own `CategoryShare` rows («بیشترین خرج‌های
+    خانواده» on a household's ledger, where the split above is her own).
 
   Every card is one make (`HomeCard`, `.home-card`): `surfaceVariant`, `Radius.card`, a 15sp
   ExtraBold title with the chevron, the whole card the door, and one spoken sentence for all of
