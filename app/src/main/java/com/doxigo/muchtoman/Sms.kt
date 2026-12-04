@@ -300,6 +300,20 @@ private val OTP_CODE = Regex("(?<!\\p{L})(?:رمز(?!\\p{L})|کد ?(?:تایید
 private val PENDING = Regex("در\\s*حال\\s*(?:بررسی|انجام|پردازش)")
 
 /**
+ * A link to tap: what an advert carries and a balance statement does not. Blu's campaign «روی
+ * موجودیت ۲ بار حساب کن … https://campaign.blubank.com/2x» names no amount, no account and no card,
+ * yet arrived as a Blu row of two Rial asking her to file it — see [statedBalance] for how. A stated
+ * balance is all a message needs to be kept, and an advert can quote one in full: «با موجودی بالای
+ * 10,000,000 ریال» is a balance word and a figure, and only the link says it is not hers.
+ *
+ * Only a message with no amount, and one naming no account or card, is refused for it: a balance a
+ * bank states for an account it names is the account's, link or not, and a link under a real
+ * amount does not unmake the money. The scheme is required, so a bank's domain printed as a
+ * signature — «bmi.ir» — is not a link.
+ */
+private val LINK = Regex("https?://")
+
+/**
  * Whether a body is a one-time code — the one test for it. [ingestBankSms] refuses to store what
  * this matches and [parseBankSms] declines it, and sharing it is what makes the refusal free: a
  * body ingest drops is one the ledger would never have read.
@@ -622,6 +636,7 @@ private fun figureAfter(
     allowZero: Boolean = false,
     veto: List<String> = emptyList(),
     stopAt: List<String> = emptyList(),
+    wholeWord: Boolean = false,
 ): Figure? {
     for (label in labels) {
         var from = 0
@@ -631,6 +646,8 @@ private fun figureAfter(
             val start = at + label.length
             from = start
             if (qualifiedAt(text, at)) continue
+            // The label running on into a longer word is that word, not the label: «موجودیت».
+            if (wholeWord && text.getOrNull(start)?.isLetter() == true) continue
             // "مانده بدهی" is a different noun from "مانده". Read on this line only: an advert
             // under the balance — «مانده 20,000,000» and then «وام تا …» — names no part of it.
             val ahead = text.substring(start, minOf(text.length, start + 16))
@@ -666,9 +683,14 @@ private fun figureAfter(
  * So is below it. An overdrawn account states «مانده: -5,000,000», or «مانده:5,000,000-» from a
  * bank that signs behind the figure as صادرات does its amounts, and dropping the sign anchored
  * her at five million in hand when she owed it.
+ *
+ * The label is a whole word. Blu's advert «روی موجودیت ۲ بار حساب کن» — "count your balance twice" —
+ * has «موجودی» inside «موجودیت», and the «۲» after it was a stated balance of two Rial: enough on its
+ * own to make a ledger row, and to anchor the account there. A bank prints its label and then a
+ * colon, a space or the figure, never a letter. Only the end is held to it: «باقیمانده» is a balance.
  */
 private fun statedBalance(text: String): Figure? =
-    figureAfter(text, BALANCE_WORDS, allowZero = true, veto = BALANCE_VETO)
+    figureAfter(text, BALANCE_WORDS, allowZero = true, veto = BALANCE_VETO, wholeWord = true)
         ?.let { if (it.minus) Figure(-it.value, it.divisor) else it }
 
 /**
@@ -852,6 +874,9 @@ fun parseBankSms(
     if (delta == null && balance == null) return null
 
     val mask = accountIn(text)
+    val accountNo = accountNoIn(text).ifEmpty { cardNoIn(text) }
+    // An advert: whatever balance word it quoted, no money moved and no account was spoken of.
+    if (amount == null && mask.isEmpty() && accountNo.isEmpty() && LINK.containsMatchIn(text)) return null
     val extras = enrich(text, body, fallback)
     val sms = BankSms(
         bank = bank,
@@ -879,7 +904,7 @@ fun parseBankSms(
             10.0 -> PrintedUnit.RIAL
             else -> PrintedUnit.NONE
         },
-        accountNo = accountNoIn(text).ifEmpty { cardNoIn(text) },
+        accountNo = accountNo,
     )
     return sms
 }

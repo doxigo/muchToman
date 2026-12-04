@@ -262,7 +262,7 @@ function fallbackDivisor(text: string): number {
 function figureAfter(
   text: string,
   labels: string[],
-  opts: { allowZero?: boolean; veto?: string[]; window?: number; stopAt?: string[] } = {},
+  opts: { allowZero?: boolean; veto?: string[]; window?: number; stopAt?: string[]; wholeWord?: boolean } = {},
 ): { value: number; divisor: number | null; minus: boolean } | null {
   const window = opts.window ?? 48;
   for (const label of labels) {
@@ -273,6 +273,8 @@ function figureAfter(
       const start = at + label.length;
       from = start;
       if (qualifiedAt(text, at)) continue;
+      // The label running on into a longer word is that word, not the label: «موجودیت».
+      if (opts.wholeWord && /\p{L}/u.test(text[start] ?? '')) continue;
       const ahead = text.slice(start, start + 16);
       // This line only: an advert under the balance — «وام تا …» — names no part of it.
       if (opts.veto?.some((v) => ahead.split('\n')[0].includes(v))) continue;
@@ -374,12 +376,24 @@ const OTP_CODE = /(?:^|\P{L})(?:رمز(?!\p{L})|کد ?(?:تایید|تأیید|�
 const PENDING = /در\s*حال\s*(?:بررسی|انجام|پردازش)/u;
 
 /**
+ * A link to tap: what an advert carries and a balance statement does not — Sms.kt `LINK`. An advert
+ * can quote a balance in full, «با موجودی بالای 10,000,000 ریال», and a stated balance is all a row
+ * needs; only the link says it is not hers. Refused only with no amount and no account or card
+ * named; the scheme keeps a signature «bmi.ir» out.
+ */
+const LINK = /https?:\/\//;
+
+/**
  * The مانده, zero and below included: an overdrawn account states «مانده: -5,000,000», or
  * «مانده:5,000,000-» from a bank that signs behind the figure, and dropping the sign anchored her
  * at five million in hand when she owed it.
+ *
+ * The label is a whole word — Sms.kt `statedBalance`. Blu's advert «روی موجودیت ۲ بار حساب کن» has
+ * «موجودی» inside «موجودیت», and the «۲» after it was a balance of two Rial. Only the end is held to
+ * it: «باقیمانده» is a balance.
  */
 function statedBalance(text: string): { value: number; divisor: number | null } | null {
-  const f = figureAfter(text, BALANCE_WORDS, { allowZero: true, veto: BALANCE_VETO });
+  const f = figureAfter(text, BALANCE_WORDS, { allowZero: true, veto: BALANCE_VETO, wholeWord: true });
   return f?.minus ? { value: -f.value, divisor: f.divisor } : f;
 }
 
@@ -691,6 +705,9 @@ export function parsePasted(body: string): Pasted {
     : null;
 
   const mask = accountIn(text);
+  const accountNo = accountNoIn(text) || cardNoIn(text);
+  // An advert: whatever balance word it quoted, no money moved and no account was spoken of.
+  if (amount == null && !mask && !accountNo && LINK.test(text)) return NOTHING;
   return {
     amountRial: amount ? rialOf(amount, fallback) : null,
     direction,
@@ -704,6 +721,6 @@ export function parsePasted(body: string): Pasted {
     channel: channelOf(text),
     unitPrinted: amount?.divisor === 1 ? 'toman' : amount?.divisor === 10 ? 'rial' : 'none',
     inferred: direction == null && balance != null && amount != null,
-    accountNo: accountNoIn(text) || cardNoIn(text),
+    accountNo,
   };
 }

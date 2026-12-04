@@ -108,7 +108,11 @@ import kotlinx.coroutines.sync.withLock
 // 25: خاورمیانه's unlabelled "020/000016703" is its account number, not a reference. Read as one,
 // every row on the account shared it, and two payments of the same size inside a week were
 // settled as a duplicate — the later one hidden from every total.
-const val PARSER_VERSION = 25
+// 26: an advert is not a transaction. A balance label is read as a whole word, so «موجودیت» is not
+// «موجودی»; and a message with a link that names no amount, no account and no card is refused,
+// whatever balance it quotes. Blu's «روی موجودیت ۲ بار حساب کن» campaign had been read as a stated
+// balance of two Rial and sits in the ledger as a Blu row until this rebuild.
+const val PARSER_VERSION = 26
 
 private const val META_PARSER_VER = "parser_ver"
 private const val META_DERIVED_AT = "derived_at"
