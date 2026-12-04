@@ -625,8 +625,13 @@ export function contributionsOf(entries: readonly LedgerEntry[]): Record<string,
   return counts;
 }
 
-/** A member's shared دارایی as the screens read it: who, what, and their own total. */
-export interface FamilyAssetView { memberId: string; name: string; items: AssetShareItem[]; totalToman: number }
+/**
+ * A member's shared دارایی as the screens read it: who, what, and their own total — then their face
+ * and when they sent it, for the section's head.
+ */
+export interface FamilyAssetView {
+  memberId: string; name: string; items: AssetShareItem[]; totalToman: number; avatar: string; updatedAt: number;
+}
 
 /** Rows ride the member list: one whose member is gone simply stops being shown. */
 export function familyAssetViews(): FamilyAssetView[] {
@@ -635,7 +640,7 @@ export function familyAssetViews(): FamilyAssetView[] {
   return rows('familyAssets').filter((a) => !a.deleted).flatMap((a) => {
     const member = members.get(a.id);
     return member ? [{
-      memberId: a.id, name: member.name, totalToman: a.totalToman,
+      memberId: a.id, name: member.name, totalToman: a.totalToman, avatar: member.avatar, updatedAt: a.updatedAt,
       items: a.items.map((i) => ({ ...i, name: undoubledBankName(i.name) })),
     }] : [];
   }).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));

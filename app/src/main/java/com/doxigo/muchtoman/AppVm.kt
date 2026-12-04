@@ -1596,7 +1596,10 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         val familyAssets = if (session == null) emptyList() else durable.familyAssets().all()
             .mapNotNull { row ->
                 val member = memberById[row.memberId] ?: return@mapNotNull null
-                FamilyAssetView(row.memberId, member.name, decodeAssetItems(row.itemsJson), row.totalToman)
+                FamilyAssetView(
+                    row.memberId, member.name, decodeAssetItems(row.itemsJson), row.totalToman,
+                    member.avatar, row.updatedAt,
+                )
             }
             .sortedBy { it.name }
         _state.update {

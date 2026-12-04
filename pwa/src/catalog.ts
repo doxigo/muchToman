@@ -121,7 +121,7 @@ export const valuedInToman = (t: AssetType): boolean => t.kind === 'CASH' || t.k
 /** The one asset never added by hand, kept off STATIC_CATALOG so the picker never offers it. */
 export const BANK_TYPE: AssetType = type(BANK_ID, 'حساب‌های بانکی', 'CASH', 'تومان', { en: 'Bank Accounts' });
 
-const STATIC_BY_ID = new Map([...STATIC_CATALOG, BANK_TYPE, ...LEGACY_PARSIAN].map((t) => [t.id, t]));
+export const STATIC_BY_ID = new Map([...STATIC_CATALOG, BANK_TYPE, ...LEGACY_PARSIAN].map((t) => [t.id, t]));
 
 /** Coin.toAssetType */
 export const coinType = (c: Coin): AssetType =>

@@ -19,7 +19,7 @@ import type { CategoryGlyph } from './categoryIcon';
 import { carNoteFa } from './cars';
 import { BANK_ID, KIND_FA, compositionByKind, holdingsByKind, resolveType, valuedInToman } from './catalog';
 import type { AssetType, Kind } from './catalog';
-import { LENS_UNITS, assetLens, assetLensSpokenFa, changeOver, computeTotals, backupReminderDue, currentEffective, currentList, dollarLens, heldTomanCostUsd, lensAmountFa, lensChangeFa, lensNoHistoryFa, lensNoRateFa, lensUnitOf, lensWords, nameOr, refreshAll, useWealthStatus } from './data';
+import { LENS_UNITS, assetLens, assetLensSpokenFa, changeOver, computeTotals, backupReminderDue, currentEffective, currentList, dollarLens, heldTomanCostUsd, lensAmountFa, lensChangeFa, lensNoHistoryFa, lensNoRateFa, lensUnitOf, lensWords, nameOr, refreshAll, sharedAgoFa, sharedBankOf, sharedStale, sharedTypeOf, useWealthStatus } from './data';
 import type { AssetLens, Change, DollarLens, LensUnit, Totals } from './data';
 import { bankCountNoteFa, useLedger } from './derived';
 import type { LedgerView } from './derived';
@@ -49,7 +49,7 @@ import { AssetIcon, RowAmount, RowTitle, rateIn, useAutoSize, useNow } from './h
 import { LoansHeroStrip } from './loansUi';
 import { WISHLIST_FA, wantedMissingFa, wantedName, wantedTotals } from './wishlist';
 import './wishlistUi';
-import { TimelineRow, openTxn, useTehranDay } from './timeline';
+import { MemberFace, TimelineRow, openTxn, useTehranDay } from './timeline';
 import './home.css';
 
 // ---- the list -----------------------------------------------------------------------------------
@@ -120,9 +120,8 @@ function HomeList({ portfolio }: { portfolio: boolean }) {
           {/* What the family shares back, under her own: one band per member, as sent. */}
           {familyAssets.map((shared) => (
             <div key={shared.memberId}>
-              <Section title={`دارایی ${shared.name}`}
-                trailing={shared.items.length > 1 ? <span class="sub figure">{`${faCompact(shared.totalToman, 2, true)} ${moneyUnit()}`}</span> : undefined} />
-              <FamilyAssetBand shared={shared} />
+              <FamilyAssetHead shared={shared} />
+              <FamilyAssetBand shared={shared} coins={coins} />
             </div>
           ))}
         </>
@@ -709,19 +708,64 @@ function HoldingRow({ type, name, amount, rate, excluded, onClick, note, wallet,
   );
 }
 
-/** One band per member, rows inside; nothing tappable — the figures are the owner's, as sent. */
-function FamilyAssetBand({ shared }: { shared: FamilyAssetView }) {
+/**
+ * A member's section head (AssetsUi.kt FamilyAssetHead): their face, their total, and when they sent
+ * it — amber once the figures are old, the words saying it first.
+ */
+function FamilyAssetHead({ shared }: { shared: FamilyAssetView }) {
+  const now = useNow();
+  const ago = sharedAgoFa(shared.updatedAt, now);
   return (
-    <div class="band holdings family">
-      {shared.items.length === 0 && <p class="band-row muted" style={{ fontSize: 'calc(13px * var(--text))' }}>فعلاً چیزی برای نمایش نفرستاده.</p>}
-      {shared.items.map((item, i) => (
-        <div class="band-row" key={i}>
-          <span class="grow"><RowTitle text={item.name} /></span>
-          <RowAmount toman={item.toman} unit={moneyUnit()} />
-        </div>
-      ))}
+    <div class="section member-assets-head">
+      <MemberFace name={shared.name} avatar={shared.avatar} size={32} />
+      <span class="who">
+        <span class="line">
+          <h2>{`دارایی ${shared.name}`}</h2>
+          {/* A sum of one is the row below it said twice. */}
+          {shared.items.length > 1 && <span class="sub figure">{`${faCompact(shared.totalToman, 2, true)} ${moneyUnit()}`}</span>}
+        </span>
+        {ago && <span class={`ago${sharedStale(shared.updatedAt, now) ? ' stale' : ''}`}>{ago}</span>}
+      </span>
     </div>
   );
+}
+
+/**
+ * One band per member (AssetsUi.kt FamilyAssetBand): her holdings' anatomy, read-only. Each row leads
+ * with what its name says it is — the bank's logo, the asset's mark, or the tab's two coins for a name
+ * she chose herself; largest first, an empty line last and quiet. Outlined, not filled: the app's mark
+ * for «not a button». The figures are the owner's, as sent.
+ */
+function FamilyAssetBand({ shared, coins }: { shared: FamilyAssetView; coins: Coin[] }) {
+  const rows = useMemo(() => [...shared.items].sort((a, b) => b.toman - a.toman), [shared.items]);
+  return (
+    <div class="band holdings family">
+      {rows.length === 0 && <p class="band-row muted" style={{ fontSize: 'calc(13px * var(--text))' }}>فعلاً چیزی برای نمایش نفرستاده.</p>}
+      {rows.map((item, i) => {
+        const empty = item.toman <= 0;
+        return (
+          <div class="band-row" key={i}>
+            <span class="holding">
+              <span class={empty ? 'dim' : ''}><SharedMark name={item.name} coins={coins} /></span>
+              <span class="body top">
+                <span class="grow"><RowTitle text={item.name} max={17} class={empty ? 'off' : ''} /></span>
+                <RowAmount toman={item.toman} unit={moneyUnit()} class={empty ? 'off' : ''} />
+              </span>
+            </span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function SharedMark({ name, coins }: { name: string; coins: Coin[] }) {
+  const bank = sharedBankOf(name);
+  // Ringed: on this unfilled band in the light theme a white plate on the white page is no disc at all.
+  if (bank) return <span class="plate-ring"><BankLogo bank={bank.name} size={44} /></span>;
+  const type = sharedTypeOf(name, coins);
+  if (type) return <AssetIcon type={type} />;
+  return <span class="shared-mark" aria-hidden="true"><TabIcon tab="ASSETS" /></span>;
 }
 
 /** It names the button rather than repeating it: two identical pills read as a mistake. */

@@ -150,7 +150,7 @@ val BANK_TYPE = AssetType(
     BANK_ID, "حساب‌های بانکی", Kind.CASH, "تومان", en = "Bank Accounts",
 )
 
-private val STATIC_BY_ID = (STATIC_CATALOG + BANK_TYPE + LEGACY_PARSIAN).associateBy { it.id }
+internal val STATIC_BY_ID = (STATIC_CATALOG + BANK_TYPE + LEGACY_PARSIAN).associateBy { it.id }
 
 fun Coin.toAssetType() = AssetType(
     id = id,

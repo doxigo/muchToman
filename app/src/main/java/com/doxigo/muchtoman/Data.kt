@@ -393,6 +393,40 @@ internal fun undoubledBankName(name: String): String {
     return if (rest != name && Bank.entries.any { it.fa == rest }) rest else name
 }
 
+/**
+ * Which bank a member's shared line is, from its name alone — the share carries a name and a
+ * figure and nothing else ([AssetShareItem]), and a bank's line is sent under [Bank.fa] exactly
+ * ([assetShareItems]). Compared as search does, so a ZWNJ or an Arabic ی from another keyboard
+ * does not lose the logo. Never a guess: a name she chose herself matches nothing.
+ */
+internal fun sharedBankOf(name: String): Bank? {
+    val key = searchKey(name)
+    return Bank.entries.firstOrNull { searchKey(it.fa) == key }
+}
+
+/**
+ * The catalogue asset a member's shared line names, the way [sharedBankOf] finds a bank: an
+ * unlabelled holding is sent under its catalogue name, so it comes back whole — a fixed asset
+ * first, as [resolveType] has it, then the coins and نمادها this phone knows ([dynamic]). A
+ * holding she renamed matches nothing, and the row says so with the neutral mark.
+ */
+internal fun sharedTypeOf(name: String, dynamic: Map<String, AssetType>): AssetType? {
+    val key = searchKey(name)
+    return STATIC_BY_ID.values.firstOrNull { searchKey(it.fa) == key }
+        ?: dynamic.values.firstOrNull { searchKey(it.fa) == key }
+}
+
+/**
+ * «۲ ساعت پیش فرستاده»: when a member last sent their دارایی. The record is re-sent only when its
+ * content moves, so this is how old the figures on screen are; null on a record with no time.
+ */
+internal fun sharedAgoFa(updatedAt: Long, now: Long): String? =
+    if (updatedAt <= 0) null else "${faAgo(updatedAt, now)} فرستاده"
+
+/** Figures old enough to say so in amber, at the bank note's own [QUIET_AFTER_DAYS]. */
+internal fun sharedStale(updatedAt: Long, now: Long): Boolean =
+    updatedAt > 0 && now - updatedAt >= QUIET_AFTER_DAYS * DAY_MS
+
 /** Keeps malformed or overflowing values out of the JSON serializer and the receiving ledger. */
 internal fun safeAssetShareItems(items: Iterable<AssetShareItem>): List<AssetShareItem> {
     val safe = ArrayList<AssetShareItem>(64)

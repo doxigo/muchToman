@@ -200,12 +200,17 @@ private data class SyncAssetPayload(
     val items: List<AssetShareItem> = emptyList(),
 )
 
-/** A member's shared دارایی as the screens read it: who, what, and their own total. */
+/**
+ * A member's shared دارایی as the screens read it: who, what, and their own total — then their
+ * face and when they sent it, for the section's head.
+ */
 data class FamilyAssetView(
     val memberId: String,
     val name: String,
     val items: List<AssetShareItem>,
     val totalToman: Double,
+    val avatar: String = "",
+    val updatedAt: Long = 0,
 )
 
 fun decodeAssetItems(json: String): List<AssetShareItem> =

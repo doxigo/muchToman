@@ -9,14 +9,15 @@
  */
 import { useEffect, useState } from 'preact/hooks';
 import { refreshCars } from './cars';
-import { BANK_ID, TOMAN_BY_DEFINITION, TOMAN_ID, catalogOrdered, resolveType } from './catalog';
-import type { Stock } from './catalog';
-import { faCompact, faDecimal, faHeld, faNumber, moneyUnit } from './format';
+import { BANK_ID, STATIC_BY_ID, TOMAN_BY_DEFINITION, TOMAN_ID, catalogOrdered, coinType, resolveType, searchKey, stockType } from './catalog';
+import type { AssetType, Stock } from './catalog';
+import { faAgo, faCompact, faDecimal, faHeld, faNumber, moneyUnit } from './format';
 import { DAY_MS } from './jalali';
 import { holdingKey } from './model';
 import type { CarLink, Coin, Holding, Rates, WalletLink, WalletOption } from './model';
-import { sanitizeQuips } from './quips';
+import { QUIET_AFTER_DAYS, sanitizeQuips } from './quips';
 import { BANKS, MAX_PLAUSIBLE_RIAL, bankFa } from './sms';
+import type { Bank } from './sms';
 import { batch, pref, setPref } from './state';
 
 // ---- pure ------------------------------------------------------------------------------------
@@ -116,6 +117,34 @@ export function undoubledBankName(name: string): string {
   const rest = name.startsWith('بانک ') ? name.slice('بانک '.length) : name;
   return rest !== name && BANKS.some((b) => b.fa === rest) ? rest : name;
 }
+
+/**
+ * Which bank a member's shared line is, from its name alone (Data.kt `sharedBankOf`): the share is a
+ * name and a figure, and a bank's line is sent under its `fa` exactly. Compared as search does, so a
+ * ZWNJ or an Arabic ی does not lose the logo; a name she chose herself matches nothing.
+ */
+export function sharedBankOf(name: string): Bank | null {
+  const key = searchKey(name);
+  return BANKS.find((b) => searchKey(b.fa) === key) ?? null;
+}
+
+/**
+ * The catalogue asset a member's shared line names (Data.kt `sharedTypeOf`): a fixed asset first, as
+ * resolveType has it, then the coins this browser knows. A renamed holding matches nothing.
+ */
+export function sharedTypeOf(name: string, coins: Coin[], stocks: Stock[] = []): AssetType | null {
+  const key = searchKey(name);
+  const named = (t: AssetType): boolean => searchKey(t.fa) === key;
+  return [...STATIC_BY_ID.values()].find(named) ?? coins.map(coinType).find(named) ?? stocks.map(stockType).find(named) ?? null;
+}
+
+/** «۲ ساعت پیش فرستاده»: when a member last sent their دارایی (Data.kt `sharedAgoFa`); null with no time. */
+export const sharedAgoFa = (updatedAt: number, now: number): string | null =>
+  updatedAt <= 0 ? null : `${faAgo(updatedAt, now)} فرستاده`;
+
+/** Figures old enough to say so in amber, at the bank note's own QUIET_AFTER_DAYS. */
+export const sharedStale = (updatedAt: number, now: number): boolean =>
+  updatedAt > 0 && now - updatedAt >= QUIET_AFTER_DAYS * DAY_MS;
 
 /**
  * Keeps malformed or overflowing values out of the payload and the receiving ledger. The bound is

@@ -3,6 +3,7 @@ package com.doxigo.muchtoman
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -539,22 +540,86 @@ internal fun HoldingRow(
 }
 
 /**
- * It names the button rather than repeating it. The bar at the bottom is on screen the whole
- * time this hint is, and two identical green pills one above the other read as a mistake —
- * the reader's question becomes which of them is the real one.
+ * A member's section head: whose (their face, the same one the ledger puts on their rows), their
+ * total, and when they sent it — the one thing about someone else's figures she cannot see by
+ * looking at them. Amber once the figures are [sharedStale], the words saying it first.
  */
 @Composable
-internal fun FamilyAssetBand(shared: FamilyAssetView, modifier: Modifier = Modifier) {
+internal fun FamilyAssetHead(shared: FamilyAssetView, now: Long, modifier: Modifier = Modifier) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    // One band per member, rows inside — the same construction her own holdings wear. Nothing
-    // here is tappable: the figures are the owner's to edit, on the owner's phone. The names
-    // and the prices arrive as sent; this phone never re-derives someone else's money.
+    Row(
+        modifier
+            .fillMaxWidth()
+            .padding(edge)
+            // SectionHead's own air and optical inset, so this head starts where every other does.
+            .padding(top = Space.xxl, bottom = Space.m, start = Space.xs, end = Space.xs),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        MemberFace(shared.name, shared.avatar, size = 32.dp)
+        Spacer(Modifier.width(Space.m))
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(
+                    "دارایی ${shared.name}",
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f)
+                        .semantics { heading() },
+                )
+                // A sum of one is the row below it said twice — SectionHead's rule.
+                if (shared.items.size > 1) {
+                    Text(
+                        "${faCompact(shared.totalToman, 2, pad = true)} $moneyUnit",
+                        fontSize = 13.sp,
+                        fontFamily = ModamFigures,
+                        fontWeight = FontWeight.SemiBold,
+                        color = muted,
+                        maxLines = 1,
+                    )
+                }
+            }
+            sharedAgoFa(shared.updatedAt, now)?.let {
+                Text(
+                    it,
+                    fontSize = 12.sp,
+                    color = if (sharedStale(shared.updatedAt, now)) MaterialTheme.colorScheme.secondary else muted,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * One band per member — her holdings' anatomy, read-only. Each row leads with what its name says
+ * it is ([sharedBankOf], [sharedTypeOf]): the bank's logo, the asset's own mark, or the tab's two
+ * coins for a name she chose herself; the share carries nothing else to go on. Largest first and
+ * an empty line last and quiet, because the question here is where their money is, and nothing in
+ * the band is hers to arrange.
+ *
+ * Outlined rather than filled: the app's mark for «not a button», as on the note suggestions. The
+ * figures are the owner's to edit, on the owner's phone, and arrive as sent — this phone never
+ * re-derives someone else's money.
+ */
+@Composable
+internal fun FamilyAssetBand(
+    shared: FamilyAssetView,
+    dynamic: Map<String, AssetType>,
+    modifier: Modifier = Modifier,
+) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val strong = MaterialTheme.colorScheme.onSurface
+    val shape = RoundedCornerShape(Radius.group)
     Column(
         modifier
             .padding(edge)
             .fillMaxWidth()
-            .clip(RoundedCornerShape(Radius.group))
-            .background(MaterialTheme.colorScheme.surface),
+            .clip(shape)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape),
     ) {
         if (shared.items.isEmpty()) {
             Text(
@@ -564,26 +629,61 @@ internal fun FamilyAssetBand(shared: FamilyAssetView, modifier: Modifier = Modif
                 modifier = Modifier.padding(Space.l),
             )
         }
-        shared.items.forEachIndexed { i, item ->
+        val rows = remember(shared.items) { shared.items.sortedByDescending { it.toman } }
+        rows.forEachIndexed { i, item ->
+            val empty = item.toman <= 0.0
             Row(
-                Modifier.padding(horizontal = Space.l, vertical = Space.m),
+                Modifier
+                    // One sentence to TalkBack, «بانک ملت، ۲۶٫۴ میلیون تومان», not three stops.
+                    .semantics(mergeDescendants = true) {}
+                    .padding(horizontal = Space.l, vertical = Space.m),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                RowTitle(item.name, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
+                Box(Modifier.alpha(if (empty) 0.55f else 1f)) { SharedMark(item.name, dynamic) }
+                Spacer(Modifier.width(Space.m))
+                RowTitle(item.name, color = if (empty) muted else strong, max = 17.sp, modifier = Modifier.weight(1f))
                 Spacer(Modifier.width(Space.s))
-                RowAmount(item.toman, color = MaterialTheme.colorScheme.onSurface, unit = moneyUnit)
+                RowAmount(item.toman, color = if (empty) muted else strong, unit = moneyUnit)
             }
-            if (i < shared.items.lastIndex) {
+            // From where the text starts, as between her own rows.
+            if (i < rows.lastIndex) {
                 HorizontalDivider(
                     color = MaterialTheme.colorScheme.outlineVariant,
-                    modifier = Modifier.padding(start = Space.l),
+                    modifier = Modifier.padding(start = Space.l + 44.dp + Space.m),
                 )
             }
         }
     }
 }
 
-/** [pill]: the add button is the «+ دارایی» pill up by the title, not the circle under the card. */
+@Composable
+private fun SharedMark(name: String, dynamic: Map<String, AssetType>) {
+    val bank = remember(name) { sharedBankOf(name) }
+    val type = remember(name, dynamic) { if (bank == null) sharedTypeOf(name, dynamic) else null }
+    when {
+        // Ringed: the plate is white so a logo reads on either theme, and on this unfilled band in
+        // the light theme a white plate on the white page is no disc at all.
+        bank != null -> Box(Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)) {
+            BankLogo(bank.name, size = 44.dp)
+        }
+        type != null -> AssetIcon(type)
+        else -> Box(
+            Modifier
+                .size(44.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surfaceVariant),
+            contentAlignment = Alignment.Center,
+        ) { TabGlyph(Tab.ASSETS, MaterialTheme.colorScheme.onSurfaceVariant) }
+    }
+}
+
+/**
+ * It names the button rather than repeating it. The bar at the bottom is on screen the whole
+ * time this hint is, and two identical green pills one above the other read as a mistake —
+ * the reader's question becomes which of them is the real one.
+ *
+ * [pill]: the add button is the «+ دارایی» pill up by the title, not the circle under the card.
+ */
 @Composable
 internal fun EmptyHint(pill: Boolean) {
     Column(
