@@ -1,0 +1,163 @@
+package com.doxigo.muchtoman
+
+/**
+ * تقویم سررسیدها — آینده's dues month by month: every payment of every plan and bill, and every
+ * cheque she wrote, on the day it falls due.
+ *
+ * Nothing new is stored. A month is read off what آینده already holds: a payment is paid when the
+ * plan's links cover it — [InstallmentProgress.paidCount] settles the oldest first, as the payments
+ * sheet's schedule does — and a cheque once she said «پاس شد». A month still to come is the same
+ * arithmetic on the schedule as it stands today, at today's rate, so a plan she changes or a rate that
+ * moves moves it; the page says so once.
+ *
+ * A page behind a door on آینده rather than a section of it: آینده is one band per thing she keeps,
+ * and a section that only re-reads two others — طلب و بدهی's arrangement — is a heading and a door.
+ */
+
+/** Where one due stands. Its words are [dueStateFa]; colour on screen only confirms them. */
+enum class DueState { PAID, LATE, TODAY, SOON, LATER }
+
+/** What a due is, as a day cell counts it: «۲ قسط»، «۱ خرج ثابت»، «۱ چک». */
+enum class DueKind(val fa: String) { INSTALLMENT("قسط"), BILL("خرج ثابت"), CHEQUE("چک") }
+
+/** One thing falling due in the month: a payment of a plan or a bill, or a cheque. */
+data class MonthDue(
+    /** The plan's or the cheque's id — what its row opens. */
+    val id: String,
+    val kind: DueKind,
+    val title: String,
+    val day: Long,
+    /** One payment at today's rate ([installmentPaymentRial]), or the cheque's amount. Null with no rate. */
+    val rial: Long?,
+    val state: DueState,
+    /** A plan in another unit says its own amount too: «۲۰ دلار آمریکا». */
+    val units: String? = null,
+    /** The bank a cheque draws on, for its logo and its line. */
+    val bank: String? = null,
+)
+
+/** One month of the calendar. */
+data class DuesMonth(
+    val month: ReportMonth,
+    /** By day; on one day the cheques first, as [dueSoon] has them. */
+    val dues: List<MonthDue>,
+    /** Every due with a Toman figure, paid or not; null when none has one. */
+    val totalRial: Long?,
+    /** The plans in another unit with no rate today, by name — left out of [totalRial], never as zero. */
+    val unpriced: List<String>,
+    val paid: Int,
+)
+
+/**
+ * [month]'s dues. [installments] are every plan, paid off ones too, so a month gone by keeps what fell
+ * due in it; [cheques] every cheque she wrote, passed ones too. [soonDays] is how far ahead a due is
+ * near — خانه's own window — and said as a countdown rather than as merely «زمان‌بندی‌شده».
+ */
+fun duesMonth(
+    month: ReportMonth,
+    installments: List<InstallmentProgress>,
+    cheques: List<Goal>,
+    today: Long,
+    soonDays: Int,
+): DuesMonth {
+    fun state(day: Long, paid: Boolean) = when {
+        paid -> DueState.PAID
+        day < today -> DueState.LATE
+        day == today -> DueState.TODAY
+        day - today <= soonDays -> DueState.SOON
+        else -> DueState.LATER
+    }
+    val owed = cheques.filter { it.startsOn >= month.startDay && it.startsOn < month.endDay }.map {
+        MonthDue(
+            it.id, DueKind.CHEQUE, chequeTitleFa(it), it.startsOn, it.targetRial,
+            state(it.startsOn, paid = it.endsOn != null), bank = it.categoryId.orEmpty(),
+        )
+    }
+    val payments = installments.mapNotNull { p ->
+        val index = installmentIndexIn(p.plan, month.startDay)
+        val count = p.count
+        if (index < 0 || (count != null && index >= count)) return@mapNotNull null
+        val day = installmentDueOn(p.plan, index)
+        MonthDue(
+            p.plan.id, if (count == null) DueKind.BILL else DueKind.INSTALLMENT, p.plan.nameFa, day, p.paymentRial,
+            state(day, paid = p.paidCount > index), units = if (p.plan.inUnit) installmentUnitsFa(p.plan, 1) else null,
+        )
+    }
+    val dues = (owed + payments).sortedBy { it.day }
+    val priced = dues.mapNotNull { it.rial }
+    return DuesMonth(
+        month = month,
+        dues = dues,
+        totalRial = priced.takeIf { it.isNotEmpty() }?.sum(),
+        unpriced = dues.filter { it.rial == null }.map { it.title },
+        paid = dues.count { it.state == DueState.PAID },
+    )
+}
+
+/**
+ * How far past this month the calendar runs for a bill, which has no last payment.
+ *
+ * ponytail: a year past this month (or past a bill's first payment, if that is later) — far enough to
+ * plan a year around, and no further, since a rent two years out is a guess; widen it if somebody
+ * plans further ahead.
+ */
+const val BILL_MONTHS_AHEAD = 12
+
+/**
+ * The months the calendar steps through: from the earliest plan start or cheque date to the last
+ * payment or cheque date, [BILL_MONTHS_AHEAD] past this month for a bill — and this month always,
+ * so «برگشت به این ماه» has somewhere to land.
+ */
+fun duesBounds(installments: List<InstallmentProgress>, cheques: List<Goal>, today: Long): ClosedRange<ReportMonth> {
+    val here = reportMonthOf(today)
+    val starts = installments.map { it.plan.startsOn } + cheques.map { it.startsOn }
+    val ends = installments.map { it.plan.endsOn ?: jalaliMonthsAfter(maxOf(today, it.plan.startsOn), BILL_MONTHS_AHEAD) } +
+        cheques.map { it.startsOn }
+    val first = starts.minOrNull()?.let { minOf(here, reportMonthOf(it)) } ?: here
+    val last = ends.maxOrNull()?.let { maxOf(here, reportMonthOf(it)) } ?: here
+    return first..last
+}
+
+/**
+ * A due's state in words: «پرداخت‌شده» (a cheque «پاس شده», its own word), «عقب افتاده» as خانه says it,
+ * the countdown «امروز» / «فردا» / «۳ روز مونده» while it is near, and «زمان‌بندی‌شده» past that.
+ */
+fun dueStateFa(due: MonthDue, today: Long): String = when (due.state) {
+    DueState.PAID -> if (due.kind == DueKind.CHEQUE) "پاس شده" else "پرداخت‌شده"
+    DueState.LATE -> "عقب افتاده"
+    DueState.TODAY, DueState.SOON -> chequeWhenFa(due.day, today)
+    DueState.LATER -> "زمان‌بندی‌شده"
+}
+
+/**
+ * One day cell, said: «۱۲ آذر، ۲ قسط، ۱ تا عقب افتاده، ۱ تا پرداخت‌شده». One state for all of them is
+ * said once; a day with nothing is its date, and today says so.
+ */
+fun duesDayFa(day: Long, dues: List<MonthDue>, today: Long): String {
+    val date = jalaliOf(day)
+    val words = dues.groupBy { dueStateFa(it, today) }
+    val parts = mutableListOf("${faNumber(date.day.toDouble())} ${MONTHS[date.month - 1]}")
+    if (day == today && "امروز" !in words) parts += "امروز"
+    for (kind in DueKind.entries) {
+        val n = dues.count { it.kind == kind }
+        if (n > 0) parts += "${faNumber(n.toDouble())} ${kind.fa}"
+    }
+    if (words.size == 1) parts += words.keys.single()
+    else words.forEach { (word, of) -> parts += "${faNumber(of.size.toDouble())} تا $word" }
+    return parts.joinToString("، ")
+}
+
+/** «۲ از ۵ تا پرداخت شده.» — and first «به نرخ امروز.» when a plan in another unit is in the total. */
+fun duesPaidFa(month: DuesMonth): String =
+    (if (month.dues.any { it.units != null && it.rial != null }) "به نرخ امروز. " else "") +
+        "${faNumber(month.paid.toDouble())} از ${faNumber(month.dues.size.toDouble())} تا پرداخت شده."
+
+/** «آذر ۱۴۰۵ سررسیدی نداره.» */
+fun duesEmptyFa(month: ReportMonth): String = "${month.fa} سررسیدی نداره."
+
+/** Said once, under a month still to come. */
+const val DUES_AHEAD_FA = "ماه‌های بعد رو از روی برنامه‌ی الان حساب کردیم."
+
+/** The door's line on آینده: «این ماه ۵ سررسید داری» or «این ماه سررسیدی نداری». */
+fun duesDoorFa(now: DuesMonth): String =
+    if (now.dues.isEmpty()) "این ماه سررسیدی نداری" else "این ماه ${faNumber(now.dues.size.toDouble())} سررسید داری"

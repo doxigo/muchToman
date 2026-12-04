@@ -6,6 +6,7 @@ import './pasteUi';
 import './categoriesUi';
 import './budgetUi';
 import './loansUi';
+import './duesCalendarUi';
 import './report';
 import './settings';
 import './familyUi';
