@@ -16,9 +16,9 @@ import { budgetInsight, pressingBudget } from './budget';
 import type { BudgetProgress } from './budget';
 import { chequeInsight, pressingCheque } from './cheques';
 import type { ChequeAccount } from './cheques';
-import { INSTALLMENT_REMINDER_DEFAULT, installmentInsight, pressingInstallment } from './installments';
+import { INSTALLMENT_REMINDER_DEFAULT, inUnit, installmentIndexIn, installmentInsight, installmentsUnpricedFa, isBill, pressingInstallment } from './installments';
 import type { InstallmentProgress } from './installments';
-import { MONTHS, faDigits, faNumber, faRate, tomanOf } from './format';
+import { MONTHS, faCompact, faDigits, faNumber, faRate, moneyUnit, tomanOf } from './format';
 import { DAY_MS, TEHRAN_OFFSET_MS, jalaliDay, jalaliMonthLength, jalaliOf, weekStart } from './jalali';
 import type { Goal, LedgerEntry } from './model';
 import { PASS_THROUGH_CATEGORIES, usualSpelling } from './rules';
@@ -1081,6 +1081,8 @@ export interface HomeStory {
   headline: Insight | null;
   /** The single thing asking for her, if anything is. */
   attention: Insight | null;
+  /** What the month leaves once its dues are paid — «این ماه»'s one sentence. See [monthLeft]. */
+  left: MonthLeft | null;
 }
 
 export interface StoryOptions extends ReadingOptions {
@@ -1115,6 +1117,12 @@ export function buildStory(
   const pressing = pressingBudget(budgets);
   const payment = pressingInstallment(installments, today, installmentDays);
   const cheque = pressingCheque(cheques, accounts, today, installmentDays);
+  // Her plans and cheques are private, so on a household's ledger the sentence reads her own rows and
+  // says so — see [monthLeft].
+  // goals.ts scopedTo(…, false), inlined as above: goals.ts imports this module.
+  const mine = entries.filter((e) => e.ownerMemberId === mineId);
+  const own = mine.length !== entries.length;
+  const hers = own ? monthReport(mine, here, countPassThrough, excluded) : month;
   // A cheque falling due first, then the budget, then a payment, so [attention] prefers any of them
   // over a review queue.
   const insights = [
@@ -1135,5 +1143,84 @@ export function buildStory(
     attentionCheque: cheque,
     headline: wins[0] ?? insights.find((i) => i.tone !== 'ATTENTION') ?? null,
     attention: insights.find((i) => i.tone === 'ATTENTION') ?? null,
+    left: monthLeft(hers.incomeRial, hers.spentRial, installments, cheques, today, own),
   };
+}
+
+/** What [monthLeft] worked out (Reports.kt MonthLeft): the figure, and what the sentence has to name. */
+export interface MonthLeft {
+  /** Income so far − spent so far − the priced dues left. Negative when it comes up short. */
+  leftRial: number;
+  /** The dues in it: what is still unpaid of this Jalali month's payments and cheques. */
+  duesRial: number;
+  /** «قسط», «خرج ثابت», «چک» — the kinds [duesRial] holds, in that order, for the sentence. */
+  kinds: string[];
+  /** Dues with no rate today, by name: said in words, and in no figure. */
+  unpriced: string[];
+  /** The figures are her own rows rather than the household's the card above them shows. */
+  own: boolean;
+}
+
+/**
+ * Reports.kt monthLeft: this month's income so far, less what she has spent so far, less every due
+ * still unpaid by the end of the Jalali month — each plan's payment for this month, installment or
+ * bill, at today's rate through [paymentRial], and every cheque she wrote dated this month and not
+ * yet passed. A due gone by earlier this month still counts; one paid does not; arrears from months
+ * before are the plan card's to say. A due with no rate is named and left out, never zero. Null with
+ * neither income nor a due left.
+ *
+ * Whose: plans and cheques are private to the device that made them, so the dues are always hers. On
+ * a household's ledger her dues against everyone's income would read what is left as more than it
+ * is, and differently on every device of one family — so the income and خرج are hers there too
+ * ([scopedTo], the private cap's rule), and [own] makes the sentence say «خودت».
+ */
+export function monthLeft(
+  incomeRial: number, spentRial: number, installments: InstallmentProgress[], cheques: Goal[], today: number, own = false,
+): MonthLeft | null {
+  const month = reportMonthOf(today);
+  let dues = 0;
+  const kinds = new Set<string>();
+  const unpriced: string[] = [];
+  for (const p of installments) {
+    const index = installmentIndexIn(p.plan, today);
+    if (index < 0 || (p.count != null && index >= p.count)) continue;
+    let owed: number;
+    if (!inUnit(p.plan)) owed = Math.min(Math.max(p.plan.targetRial * (index + 1) - p.paidRial, 0), p.plan.targetRial);
+    else if (p.paidCount > index) owed = 0;
+    else if (p.paymentRial == null) { unpriced.push(p.plan.nameFa); continue; }
+    else owed = p.paymentRial;
+    if (owed <= 0) continue;
+    dues += owed;
+    kinds.add(isBill(p.plan) ? 'خرج ثابت' : 'قسط');
+  }
+  const written = cheques.filter((c) => !c.deleted && c.endsOn == null && c.startsOn >= month.startDay && c.startsOn < month.endDay);
+  if (written.length > 0) {
+    dues += written.reduce((sum, c) => sum + c.targetRial, 0);
+    kinds.add('چک');
+  }
+  if (incomeRial <= 0 && dues <= 0 && unpriced.length === 0) return null;
+  return {
+    leftRial: incomeRial - spentRial - dues,
+    duesRial: dues,
+    kinds: ['قسط', 'خرج ثابت', 'چک'].filter((k) => kinds.has(k)),
+    unpriced,
+    own,
+  };
+}
+
+/** The card's sentence (Reports.kt monthLeftFa): «… از درآمد این ماه ۱۲ میلیون تومان می‌مونه.» or «… کم میاد.» */
+export function monthLeftFa(left: MonthLeft): string {
+  const spent = left.own ? 'خرج خودت' : 'خرج';
+  const income = left.own ? 'درآمد خودت' : 'درآمد این ماه';
+  const figure = `${faCompact(tomanOf(Math.abs(left.leftRial)))} ${moneyUnit()}`;
+  const short = left.leftRial < 0;
+  let main: string;
+  if (left.kinds.length === 0) {
+    main = `بعد از ${spent} تا امروز، از ${income} ${figure} ${short ? 'کم اومده' : 'مونده'}.`;
+  } else {
+    const dues = left.kinds.length === 1 ? left.kinds[0]
+      : `${left.kinds.slice(0, -1).join('، ')} و ${left.kinds[left.kinds.length - 1]}`;
+    main = `بعد از ${spent} تا امروز و ${dues}ی که تا آخر ماه مونده، از ${income} ${figure} ${short ? 'کم میاد' : 'می‌مونه'}.`;
+  }
+  return left.unpriced.length === 0 ? main : `${main} ${installmentsUnpricedFa(left.unpriced)}`;
 }

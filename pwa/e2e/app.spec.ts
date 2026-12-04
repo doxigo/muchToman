@@ -393,6 +393,30 @@ test('a bill has no count to ask and says this month\'s on its card', async ({ p
   await expect(card).not.toContainText('قسط مونده');
 });
 
+test('home\'s month says what is left once this month\'s bill is paid', async ({ page }) => {
+  await onboard(page);
+  await page.getByRole('button', { name: 'تراکنش دستی' }).click();
+  const txn = page.getByRole('dialog', { name: 'تراکنش دستی' });
+  await txn.getByRole('textbox', { name: 'مبلغ به تومان' }).pressSequentially('۲۵۰۰۰۰');
+  await txn.getByRole('button', { name: 'خواربار', exact: true }).click();
+  await txn.getByRole('button', { name: 'ثبت تراکنش' }).click();
+  await expect(txn).toHaveCount(0);
+  await page.getByRole('tab', { name: 'آینده' }).click();
+  await page.getByRole('button', { name: 'اولین قسط یا خرج ثابت' }).click();
+  await page.getByRole('dialog', { name: 'قسط تازه' }).getByRole('radio', { name: 'خرج ثابت' }).click();
+  const sheet = page.getByRole('dialog', { name: 'خرج ثابت تازه' });
+  await sheet.getByRole('textbox', { name: 'خرجِ چی؟' }).fill('اجاره');
+  await sheet.getByRole('textbox', { name: 'مبلغ هر ماه به تومان' }).pressSequentially('8000000');
+  await sheet.getByRole('button', { name: 'ذخیره خرج ثابت' }).click();
+  await expect(sheet).toHaveCount(0);
+  await page.getByRole('tab', { name: 'خانه' }).click();
+  // No income and the rent due today: 250 thousand spent and 8 million to go, truncated.
+  const said = 'بعد از خرج تا امروز و خرج ثابتی که تا آخر ماه مونده، از درآمد این ماه ۸٫۲ میلیون تومان کم میاد.';
+  const card = page.getByRole('button', { name: /^این ماه:/ });
+  await expect(card).toContainText(said);
+  expect(await card.getAttribute('aria-label')).toContain(said);
+});
+
 test('a bill in dollars is priced at today\'s rate and says both', async ({ page }) => {
   await onboard(page);
   await page.getByRole('tab', { name: 'آینده' }).click();
