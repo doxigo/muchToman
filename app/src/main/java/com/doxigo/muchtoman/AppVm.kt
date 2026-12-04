@@ -96,6 +96,8 @@ class AppVm(app: Application) : AndroidViewModel(app) {
             quipTone = store.quipTone,
             history = store.history,
             rateHistory = store.rateHistory,
+            assetRates = store.assetRates,
+            wanted = store.wanted,
             onboarded = store.onboarded,
             smsEnabled = store.smsEnabled,
             notified = canReadNotifications(app),
@@ -341,7 +343,8 @@ class AppVm(app: Application) : AndroidViewModel(app) {
 
     private fun refreshStocks(force: Boolean = false, requireHolding: Boolean) {
         val current = _state.value
-        if (requireHolding && current.holdings.none { isStockId(it.typeId) }) return
+        // A نماد she means to buy is priced like one she holds.
+        if (requireHolding && current.holdings.none { isStockId(it.typeId) } && current.wanted.none { isStockId(it.typeId) }) return
         if (!force && System.currentTimeMillis() - current.tse.updatedAt <= STOCK_REFRESH_MS) return
         if (stockJob?.isActive == true) return
 
@@ -432,6 +435,35 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     private fun catalogOrdered(list: List<Holding>): List<Holding> {
         val order = STATIC_CATALOG.withIndex().associate { (i, t) -> t.id to i }
         return list.sortedBy { order[it.typeId] ?: Int.MAX_VALUE }
+    }
+
+    /** Adds or rewrites one «می‌خوام بخرم» item, by its id. Nothing that counts her money reads it. */
+    fun setWanted(item: Wanted) {
+        val list = _state.value.wanted
+        val next = if (list.any { it.id == item.id }) list.map { if (it.id == item.id) item else it } else list + item
+        saveWanted(next)
+        if (isStockId(item.typeId)) refreshStocksIfHeld()
+    }
+
+    fun removeWanted(id: String) = saveWanted(_state.value.wanted.filterNot { it.id == id })
+
+    /**
+     * «خریدمش»: the item leaves the list and becomes a holding of its own with what it cost — see
+     * [moveWanted]. One write each, so the holding is never both wanted and held.
+     */
+    fun buyWanted(item: Wanted, paidRial: Long?, boughtOn: Long?) {
+        val (held, wanted) = moveWanted(
+            _state.value.holdings, _state.value.wanted, item, paidRial, boughtOn,
+            valuedInToman = item.typeId in TOMAN_BY_DEFINITION,
+            newId = newHoldingId(),
+        )
+        saveWanted(wanted)
+        persist(catalogOrdered(held))
+    }
+
+    private fun saveWanted(list: List<Wanted>) {
+        store.wanted = list
+        _state.update { it.copy(wanted = list) }
     }
 
     /** A rainy-day asset: stays on the list, drops out of the total. */
@@ -2957,6 +2989,11 @@ class AppVm(app: Application) : AndroidViewModel(app) {
                     s.tse.updatedAt,
                     // Stale rates refuse today's point, but the rebase still stands: what the
                     // total counts changed whether or not the day could be recorded.
+                    assetRates = store.assetRates,
+                    // The market's own, not [UiState.effective]: an override is not the asset's rate.
+                    live = s.rates.toman + s.tse.toman,
+                    // What she wants to buy is charted too, never counted — see `Wishlist.kt`.
+                    ids = recordedRateIds(s.listHoldings, s.wanted),
                 )
                 val next = day?.history ?: base
                 if (next != store.history) {
@@ -2968,6 +3005,10 @@ class AppVm(app: Application) : AndroidViewModel(app) {
                 day?.rates?.takeIf { it != store.rateHistory }?.let {
                     store.rateHistory = it
                     _state.update { s2 -> s2.copy(rateHistory = it) }
+                }
+                day?.assets?.takeIf { it != store.assetRates }?.let {
+                    store.assetRates = it
+                    _state.update { s2 -> s2.copy(assetRates = it) }
                 }
             }
             updateTotalWidget(getApplication())
@@ -2999,6 +3040,10 @@ data class UiState(
     val history: Map<Long, Double> = emptyMap(),
     /** One dollar rate per day — what a closed month's «$» is frozen at. See [Store.rateHistory]. */
     val rateHistory: Map<Long, Double> = emptyMap(),
+    /** One rate per day for each asset she holds, for its sheet's chart. See [Store.assetRates]. */
+    val assetRates: Map<String, Map<Long, Double>> = emptyMap(),
+    /** «می‌خوام بخرم» — see [Store.wanted]. Never in [holdings], so never in anything they feed. */
+    val wanted: List<Wanted> = emptyList(),
     /** False only on a phone that has never been past the first-run sheet. See [Store.onboarded]. */
     val onboarded: Boolean = true,
     val smsEnabled: Boolean = false,

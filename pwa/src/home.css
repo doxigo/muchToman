@@ -240,3 +240,8 @@
 .bank-doubt { margin-top: var(--s); font-size: calc(13px * var(--text)); line-height: calc(20px * var(--text)); color: var(--error); }
 .bank-fix { margin-top: var(--xl); }
 .off { color: var(--on-surface-variant); }
+/* «می‌خوام بخرم»: the add row closes the holdings band as a well, the budget bands' own make. */
+.holdings.band > .band-row.add-row { display: flex; background: var(--surface-variant); }
+.wish-missing { padding: var(--s) var(--xs) 0; font-size: calc(13px * var(--text)); line-height: calc(21px * var(--text)); color: var(--error); }
+.wish-no-rate { margin-top: var(--l); font-size: calc(14px * var(--text)); color: var(--error); }
+.wish-moves { margin-top: var(--m); font-size: calc(15px * var(--text)); line-height: calc(24px * var(--text)); }

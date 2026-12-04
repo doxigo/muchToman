@@ -425,9 +425,13 @@ function EmptyReport({ body }: { body: string }) {
  * verdict's colour so the line and the figure above it can never disagree. Drawn on a stretched
  * 1000-wide box with an unscaled pen; today's marker sits on the right edge as a round element.
  */
-function HistoryChart({ points, tone }: { points: Array<[number, number]>; tone: string }) {
+export function HistoryChart({ points, tone, height, fill = 'rp-history-fill' }: {
+  points: Array<[number, number]>; tone: string;
+  /** Another chart's own: a holding's sheet draws it shorter, under a gradient id of its own. */
+  height?: number; fill?: string;
+}) {
   const W = 1000;
-  const H = 220;
+  const H = height ?? 220;
   let minV = Infinity;
   let maxV = -Infinity;
   for (const [, v] of points) { minV = Math.min(minV, v); maxV = Math.max(maxV, v); }
@@ -440,15 +444,15 @@ function HistoryChart({ points, tone }: { points: Array<[number, number]>; tone:
   const py = (v: number) => (maxV === minV ? H / 2 : H - padY - ((v - minV) / span) * (H - 2 * padY));
   const line = points.map(([d, v], i) => `${i ? 'L' : 'M'}${px(d).toFixed(2)} ${py(v).toFixed(2)}`).join(' ');
   return (
-    <div class="rp-history">
+    <div class="rp-history" style={height != null ? { height: `${H}px` } : undefined}>
       <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" width="100%" height={H} aria-hidden="true">
         <defs>
-          <linearGradient id="rp-history-fill" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2={H}>
+          <linearGradient id={fill} gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2={H}>
             <stop offset="0" style={{ stopColor: tone, stopOpacity: 0.28 }} />
             <stop offset="1" style={{ stopColor: tone, stopOpacity: 0 }} />
           </linearGradient>
         </defs>
-        <path d={`${line} L${W} ${H} L0 ${H} Z`} fill="url(#rp-history-fill)" />
+        <path d={`${line} L${W} ${H} L0 ${H} Z`} fill={`url(#${fill})`} />
         <path d={line} fill="none" style={{ stroke: tone }} stroke-width={3} stroke-linecap="round" stroke-linejoin="round"
           vector-effect="non-scaling-stroke" />
       </svg>

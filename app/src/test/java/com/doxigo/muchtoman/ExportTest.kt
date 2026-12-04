@@ -283,8 +283,9 @@ class ExportTest {
             listOf(
                 // rateHistory rides with history on purpose: it is what freezes a closed
                 // month's «$», and a restored phone that kept its totals but lost its rates
-                // would silently re-price every month she has ever read.
-                "holdings", "overrides", "history", "rateHistory", "bankAccounts", "disabledBanks",
+                // would silently re-price every month she has ever read. assetRates is the same
+                // record for each asset she holds, which nothing could fetch back either.
+                "holdings", "overrides", "history", "rateHistory", "assetRates", "bankAccounts", "disabledBanks",
                 "seenSms", "smsScannedTo", "smsSchema", "smsFoldNeedsRefresh", "extraBankNumbers",
                 "name", "themeMode", "lockEnabled", "widgetLock", "onboarded", "smsEnabled",
                 // ledgerStartsOn rides because it is hers: a restored phone that forgot where
@@ -299,6 +300,8 @@ class ExportTest {
                 "showRial",
                 // So is the size she reads it at.
                 "textSize",
+                // «می‌خوام بخرم»: her list, which nothing could fetch back.
+                "wanted",
             ),
             EXPORTED_PREFS,
         )

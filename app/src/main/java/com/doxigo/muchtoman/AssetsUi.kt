@@ -114,7 +114,7 @@ import kotlinx.coroutines.delay
  * 12sp line that a long address truncates.
  */
 @Composable
-private fun AssetIcon(type: AssetType, size: Dp = 44.dp, network: String? = null) {
+internal fun AssetIcon(type: AssetType, size: Dp = 44.dp, network: String? = null) {
     // Tinted by kind rather than one grey for all. It only ever shows behind the drawn and
     // letter fallbacks — a coin's own logo covers it — which is exactly where a list of
     // eleven identical grey discs was hardest to scan.
@@ -670,6 +670,7 @@ internal fun PickTypeSheet(
     already: Map<String, Int>,
     onDismiss: () -> Unit,
     onPick: (String) -> Unit,
+    title: String = "چی می‌خوای اضافه کنی؟",
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     val q = query.trim()
@@ -710,7 +711,7 @@ internal fun PickTypeSheet(
                 .imePadding()
                 .padding(horizontal = Space.xl)
         ) {
-            SheetTitle("چی می‌خوای اضافه کنی؟")
+            SheetTitle(title)
 
             OutlinedTextField(
                 value = query,
@@ -915,6 +916,8 @@ internal fun EditSheet(
     rateHistory: Map<Long, Double> = emptyMap(),
     usdNow: Double? = null,
     onPaid: (paidRial: Long?, boughtOn: Long?, paidFor: Double?) -> Unit = { _, _, _ -> },
+    /** Its rate day by day, for [RateTrend] — see [rateSeries]. */
+    rateSeries: Map<Long, Double> = emptyMap(),
 ) {
     // Cash, a bank and a house are typed as money, so in her unit ([showRial]). Everything below
     // works in what the field holds; only this seed and the save convert.
@@ -1508,6 +1511,8 @@ internal fun EditSheet(
             }
 
             if (buys) PaidSection(paid, type, holding, amountHeld, previewRate, rateHistory, usdNow, today)
+            // A holding priced by a market, not one she values in Toman herself.
+            if (holding != null && !type.valuedInToman) RateTrend(holding.nameOr(type.fa), rateSeries)
 
             if (current != null) {
                 Spacer(Modifier.height(Space.m))

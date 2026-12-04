@@ -1,6 +1,7 @@
 package com.doxigo.muchtoman
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -47,19 +48,19 @@ class SnapshotTest {
         val rates = mapOf("usd" to 100.0)
 
         // A good day writes both, on the same key.
-        val good = snapshotDay(emptyMap(), emptyMap(), list, rates, now, now)!!
+        val good = snapshotDay(emptyMap(), emptyMap(), list, rates, now, now, assetRates = emptyMap(), live = rates)!!
         assertEquals(1_000.0, good.history.getValue(now / day), 0.0)
         assertEquals(100.0, good.rates.getValue(now / day), 0.0)
 
         // A day the total refuses must not leave a rate behind — a month frozen against a price
         // the chart had already decided not to trust is the whole failure this guards.
         val stale = now - 25 * 60 * 60_000L
-        assertNull(snapshotDay(emptyMap(), emptyMap(), list, rates, stale, now))
+        assertNull(snapshotDay(emptyMap(), emptyMap(), list, rates, stale, now, assetRates = emptyMap(), live = rates))
 
         // A good total with no dollar rate on the wire keeps the rates it had rather than
         // writing a zero, which the report would read as «free» instead of «not known».
         val kept = mapOf(90L to 90_000.0)
-        val noUsd = snapshotDay(emptyMap(), kept, listOf(Holding(TOMAN_ID, 5.0)), mapOf(TOMAN_ID to 1.0), now, now)!!
+        val noUsd = snapshotDay(emptyMap(), kept, listOf(Holding(TOMAN_ID, 5.0)), mapOf(TOMAN_ID to 1.0), now, now, assetRates = emptyMap(), live = emptyMap())!!
         assertEquals(kept, noUsd.rates)
     }
 
@@ -198,5 +199,105 @@ class SnapshotTest {
         // One day with both is no line.
         assertNull(changeAcross(usdHistory(history, mapOf(95L to 20.0))))
         assertNull(changeAcross(usdHistory(history, emptyMap())))
+    }
+
+    // ─── per-asset rates ───
+
+    @Test
+    fun `each asset she holds gets today's market rate, the dollar and Toman keep out`() {
+        val today = now / day
+        val list = listOf(Holding("gold18", 2.0), Holding("btc", 0.1), Holding("usd", 5.0), Holding(TOMAN_ID, 9.0))
+        val effective = mapOf("gold18" to 9_000_000.0, "btc" to 8e9, "usd" to 100_000.0, TOMAN_ID to 1.0)
+        // Her override on gold is not the market's rate: the chart records the live one.
+        val live = mapOf("gold18" to 8_900_000.0, "btc" to 8e9, "usd" to 100_000.0)
+        val good = snapshotDay(emptyMap(), emptyMap(), list, effective, now, now, assetRates = emptyMap(), live = live)!!
+        assertEquals(mapOf("gold18" to mapOf(today to 8_900_000.0), "btc" to mapOf(today to 8e9)), good.assets)
+        // The dollar keeps its own series, as before.
+        assertEquals(100_000.0, good.rates.getValue(today), 0.0)
+        // A day the total refuses records no asset rate either.
+        val stale = now - 25 * 60 * 60_000L
+        assertNull(snapshotDay(emptyMap(), emptyMap(), list, effective, stale, now, assetRates = good.assets, live = live))
+        // A set of ids, not the holdings: something she does not hold is recorded when asked for.
+        val wished = snapshotDay(emptyMap(), emptyMap(), list, effective, now, now, assetRates = emptyMap(),
+            live = live + ("eur" to 110_000.0), ids = setOf("eur"))!!
+        assertEquals(setOf("eur"), wished.assets.keys)
+    }
+
+    @Test
+    fun `a day with no live rate records nothing for that asset, never a zero`() {
+        val kept = mapOf("btc" to mapOf(99L to 7e9))
+        val next = recordRates(kept, setOf("btc", "eth", "sol", "doge"), mapOf("eth" to 0.0, "sol" to Double.NaN, "doge" to -1.0), 100L)
+        assertEquals(kept, next)
+        // The same day is overwritten, not appended.
+        val twice = recordRates(recordRates(emptyMap(), setOf("btc"), mapOf("btc" to 1.0), 100L), setOf("btc"), mapOf("btc" to 2.0), 100L)
+        assertEquals(mapOf("btc" to mapOf(100L to 2.0)), twice)
+    }
+
+    @Test
+    fun `old points thin to one a week and leave at the horizon, held or not`() {
+        val today = 2_000L
+        val daily = (today - 500..today).associateWith { it.toDouble() }
+        val next = recordRates(mapOf("btc" to daily, "sold" to daily.filterKeys { it < today - 300 }), setOf("btc"), mapOf("btc" to 1.0), today)
+        val btc = next.getValue("btc")
+        // Every recent day stays, so the 30 days are whole.
+        assertTrue((today - DAILY_RATE_DAYS + 1..today).all { it in btc })
+        // Beyond them one a week — the last day of each epoch week — and nothing past the horizon.
+        val old = btc.keys.filter { it <= today - DAILY_RATE_DAYS }
+        assertEquals(old.size, old.map { it / 7 }.toSet().size)
+        assertTrue(old.all { it > today - HISTORY_KEEP_DAYS && (it % 7 == 6L || it == today - DAILY_RATE_DAYS) })
+        // The PWA keeps the same days (data.test.ts pins the same count).
+        assertEquals(53, old.size)
+        // Something she sold stops being recorded and ages out; an emptied series is dropped.
+        assertTrue(next.getValue("sold").keys.all { it > today - HISTORY_KEEP_DAYS })
+        assertFalse("sold" in recordRates(next, emptySet(), emptyMap(), today + 200))
+    }
+
+    @Test
+    fun `thirty assets for the whole horizon stay small in prefs`() {
+        // One point a day for 400 days: the stress case the ponytail comment in recordRates sizes.
+        var series = emptyMap<String, Map<Long, Double>>()
+        val ids = (1..30).map { "coin$it" }.toSet()
+        for (d in 20_000L until 20_000L + HISTORY_KEEP_DAYS) {
+            series = recordRates(series, ids, ids.associateWith { 17_856_318.0 + d * 1_234.5678 }, d)
+        }
+        val json = kotlinx.serialization.json.Json.encodeToString(series)
+        // As the prefs XML holds it: every quote escaped to &quot;.
+        val xml = json.length + json.count { it == '"' } * 5
+        assertTrue("prefs blob is $xml bytes", xml < 100_000)
+    }
+
+    @Test
+    fun `an asset's chart reads its own days, the dollar's its existing series`() {
+        val assetRates = mapOf("btc" to mapOf(90L to 7e9, 91L to 0.0))
+        assertEquals(mapOf(90L to 7e9, 100L to 8e9), rateSeries("btc", assetRates, emptyMap(), 8e9, 100L))
+        assertEquals(mapOf(90L to 90_000.0), rateSeries("usd", assetRates, mapOf(90L to 90_000.0), null, 100L))
+        assertEquals(emptyMap<Long, Double>(), rateSeries("eur", assetRates, emptyMap(), null, 100L))
+    }
+
+    @Test
+    fun `the change is said in words and a truncated percent`() {
+        val today = 1_000L
+        val month = (today - 40..today).associateWith { 100.0 } + (today to 112.9)
+        val full = rateWindow(month, today, 30, partial = true)!!
+        assertTrue(full.full)
+        assertEquals(today - 30, full.points.first().first)
+        assertEquals("۳۰ روز: ۱۲٪ بالا رفته", rateMoveFa(full, "۳۰ روز"))
+        assertEquals("۳۰ روز: ۱۲٪ پایین اومده", rateMoveFa(rateWindow(month + (today to 87.1), today, 30)!!, "۳۰ روز"))
+        assertEquals("۳۰ روز: کمتر از ۱٪ بالا رفته", rateMoveFa(rateWindow(month + (today to 100.5), today, 30)!!, "۳۰ روز"))
+        assertEquals("۳۰ روز: ثابت مونده", rateMoveFa(rateWindow(month + (today to 100.0), today, 30)!!, "۳۰ روز"))
+        // Ten days held: the 30 days settle for them and say how many they are; no year yet.
+        val short = mapOf(today - 10 to 100.0, today to 150.0)
+        val partial = rateWindow(short, today, 30, partial = true)!!
+        assertFalse(partial.full)
+        assertEquals("۱۰ روز: ۵۰٪ بالا رفته", rateMoveFa(partial, "۳۰ روز"))
+        assertNull(rateWindow(short, today, 365))
+        // One point is nothing to draw.
+        assertNull(rateWindow(mapOf(today to 1.0), today, 30, partial = true))
+        // A year appears once the series reaches a year back.
+        assertEquals("یک سال: ۱۰۰٪ بالا رفته", rateMoveFa(rateWindow(mapOf(today - 366 to 50.0, today to 100.0), today, 365)!!, "یک سال"))
+        assertEquals(
+            "نمودار نرخ طلا، ۳۰ روز: ۱۲٪ بالا رفته؛ از ۱۰۰ به ۱۱۲ تومان.",
+            rateSpokenFa("طلا", full, rateMoveFa(full, "۳۰ روز")),
+        )
     }
 }

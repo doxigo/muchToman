@@ -112,6 +112,43 @@ test('what she paid rides on the holding and reads back as a gain', async ({ pag
   await expect(sheet.getByText('۱۰ میلیون تومان سود، ۲۰٪')).toBeVisible();
 });
 
+test('a wanted thing is priced under her holdings, then bought into them at today\'s price', async ({ page }) => {
+  await onboard(page);
+  await page.getByRole('tab', { name: 'دارایی' }).click();
+  await page.getByRole('button', { name: 'اضافه کردن دارایی' }).click();
+  await page.getByRole('dialog', { name: 'چی می‌خوای اضافه کنی؟' }).getByRole('button', { name: /دلار آمریکا/ }).first().click();
+  await page.getByRole('dialog', { name: 'دلار آمریکا' }).getByRole('textbox', { name: /^چقدر .* داری؟$/ }).pressSequentially('1000');
+  await page.getByRole('dialog', { name: 'دلار آمریکا' }).getByRole('button', { name: 'ذخیره', exact: true }).click();
+
+  await expect(page.getByRole('heading', { name: 'می‌خوام بخرم' })).toBeVisible();
+  await page.getByRole('button', { name: 'یه چیز تازه' }).click();
+  const picker = page.getByRole('dialog', { name: 'چی می‌خوای بخری؟' });
+  await expect(picker.getByRole('button', { name: /پول نقد/ })).toHaveCount(0);
+  await picker.getByRole('button', { name: /دلار آمریکا/ }).first().click();
+  const sheet = page.getByRole('dialog');
+  await sheet.getByRole('textbox', { name: /^چند .* می‌خوای؟$/ }).pressSequentially('500');
+  // 500 dollars at the fixture's 60,000.
+  await expect(sheet.getByText('یعنی ۳۰ میلیون تومان')).toBeVisible();
+  await sheet.getByRole('textbox', { name: 'اسم دلخواه' }).fill('سفر');
+  await sheet.getByRole('button', { name: 'ذخیره', exact: true }).click();
+  await expect(sheet).toHaveCount(0);
+
+  await page.getByRole('button', { name: /^سفر/ }).click();
+  await sheet.getByRole('button', { name: 'خریدمش' }).click();
+  await expect(sheet.getByText('سفر میره توی دارایی‌هات.')).toBeVisible();
+  // Seeded with today's price and today: nothing gained yet.
+  await expect(sheet.getByText('سر به سر', { exact: true })).toBeVisible();
+  await expect(sheet.getByText('به دلار: سر به سر')).toBeVisible();
+  await sheet.getByRole('button', { name: 'بذارش توی دارایی‌هام' }).click();
+  await expect(sheet).toHaveCount(0);
+  await expect(page.getByText('سفر رفت توی دارایی‌هات')).toBeVisible();
+
+  // Now a holding with what it cost, and the list is empty again.
+  await page.getByRole('button', { name: /^سفر/ }).click();
+  await expect(page.getByRole('dialog', { name: 'سفر' }).getByText('سر به سر', { exact: true })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'سفر' }).getByRole('button', { name: 'حذف این دارایی' })).toBeVisible();
+});
+
 test('the launcher shortcuts land on the sheet, the deck\'s tab and دارایی, once each', async ({ page }) => {
   await onboard(page);
   await page.goto('/?open=txn');

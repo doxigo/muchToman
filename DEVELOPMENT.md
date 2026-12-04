@@ -796,6 +796,7 @@ It is a port, file for file, so the Kotlin is the spec and the two read side by 
 | `Edits.kt` · `EditsUi.kt` | `edits.ts` · `editsUi.tsx` |
 | `Catalog.kt` · `Data.kt` (holdings, rates, history, wallets) | `catalog.ts` · `data.ts` |
 | `Paid.kt` · `PaidUi.kt` («چند خریدی؟» on a holding's sheet) | `paid.ts` · `paidUi.tsx` |
+| `Wishlist.kt` · `WishlistUi.kt` («می‌خوام بخرم» on دارایی) | `wishlist.ts` · `wishlistUi.tsx` (+ the section in `home.tsx`) |
 | `Reports.kt` · `Budget.kt` · `Goals.kt` · `Installments.kt` · `Cheques.kt` · AppVm's plan actions + `Notify.kt` | `reports.ts` · `budget.ts` · `goals.ts` · `installments.ts` · `cheques.ts` · `plans.ts` |
 | `Csv.kt` | `csv.ts` |
 | `Sync.kt` · AppVm's family actions | `sync.ts` · `family.ts` (+ `crypto.ts`, `db.ts`) |

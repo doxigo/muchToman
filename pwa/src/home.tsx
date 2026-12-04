@@ -44,6 +44,8 @@ import { dataVersion, pref, useData } from './state';
 import { ActionCircle, HeroPanel, PillToggle, ScreenTitle, Section, TitleAddButton } from './ui';
 import { AssetIcon, RowAmount, RowTitle, rateIn, useAutoSize, useNow } from './homeSheets';
 import { LoansHeroStrip } from './loansUi';
+import { WISHLIST_FA, wantedMissingFa, wantedName, wantedTotals } from './wishlist';
+import './wishlistUi';
 import { TimelineRow, openTxn, useTehranDay } from './timeline';
 import './home.css';
 
@@ -110,6 +112,8 @@ function HomeList({ portfolio }: { portfolio: boolean }) {
               refreshing={status.refreshingWallets} errors={status.walletErrors} />
           )}
           {totals.missing.length > 0 && <MissingNote missing={totals.missing} coins={coins} />}
+          {/* What she means to buy, under what she has — never in the total above it. */}
+          {(list.length > 0 || pref('wanted').length > 0) && <Wishlist effective={effective} coins={coins} />}
           {/* What the family shares back, under her own: one band per member, as sent. */}
           {familyAssets.map((shared) => (
             <div key={shared.memberId}>
@@ -567,6 +571,40 @@ function Holdings({ list, effective, coins, view, refreshing, errors }: {
         );
       })}
     </>
+  );
+}
+
+/**
+ * «می‌خوام بخرم» (WishlistUi.kt wishlistItems): each item at today's price as a holding row, so a missing
+ * rate reads «نرخش پیدا نشد» exactly as a holding's does; the sum by the holdings' own rule; and the add
+ * row closing the band.
+ */
+function Wishlist({ effective, coins }: { effective: Record<string, number>; coins: Coin[] }) {
+  const wanted = pref('wanted');
+  const totals = wantedTotals(wanted, effective);
+  const counted = wanted.length - totals.missing.length;
+  return (
+    <div>
+      <Section title={WISHLIST_FA}
+        trailing={counted > 1 ? <span class="sub figure">{`${faCompact(totals.toman, 2, true)} ${moneyUnit()}`}</span> : undefined} />
+      <div class="band holdings">
+        {wanted.map((w) => {
+          const type = resolveType(w.typeId, coins);
+          return (
+            <HoldingRow key={w.id} type={type} name={wantedName(w, type.fa)} amount={w.amount} rate={rateIn(effective, w.typeId)}
+              excluded={false} onClick={() => openSheet('wanted', { typeId: w.typeId, id: w.id })}
+              note={null} wallet={null} walletRefreshing={false} walletError={null} />
+          );
+        })}
+        <button type="button" class="band-row add-row" onClick={() => openSheet('pickType', { wish: true })}>
+          <PlusMark size={20} />یه چیز تازه
+        </button>
+      </div>
+      {/* The sum above left these out: say which, the way the total's own note does. */}
+      {counted > 1 && totals.missing.length > 0 && (
+        <p class="wish-missing">{wantedMissingFa([...new Set(totals.missing)].map((id) => resolveType(id, coins).fa).join('، '))}</p>
+      )}
+    </div>
   );
 }
 

@@ -14,13 +14,14 @@ import { KINDS, KIND_FA, TOMAN_ID, catalog, matchesSearch, resolveType, valuedIn
 import type { AssetType, Kind } from './catalog';
 import { AssetGlyph, assetGlyph } from './assetGlyph';
 import {
-  clearWalletError, connectWallet, currentEffective, currentTotals, isWalletAddressFormatValid, newHoldingId, recordSnapshot,
+  clearWalletError, connectWallet, currentEffective, currentTotals, isWalletAddressFormatValid, nameOr, newHoldingId, rateSeries, recordSnapshot,
   reinstateHolding, removeHolding, setExcluded, setHolding, setLabel, setOverride, setPaid, useWealthStatus,
 } from './data';
 import { bankCaptionFa, bankStaleDays, bankStaleFa, bankSwitchFa, useLedger } from './derived';
 import type { BankAccountView } from './derived';
 import { ActRow, DeleteRow } from './editsUi';
 import { bidi, faAgo, faCompact, faHeld, faNumber, faWords, faWordsToman, fieldNumber, parseAmount, tomanOf, trimNumber, moneyUnit, shownOf, tomanOfShown, showRial, today } from './format';
+import { DAY_MS } from './jalali';
 import { forgetAccount, setBankBalance, toggleBankDisabled } from './ledger';
 import { BankLogo, FundLogo, WalletNetworkLogo, hasFundLogo } from './logos';
 import { holdingKey } from './model';
@@ -29,6 +30,7 @@ import { closePage, closeSheet, openPage, openSheet, registerPage, registerSheet
 import { paidForOnSave } from './paid';
 import { PaidSection, usePaidDraft } from './paidUi';
 import { SettingCard } from './settings';
+import { RateTrend } from './rateTrend';
 import { pref, textSize, useData } from './state';
 import { AmountField, PillButton, Screen, SegmentedChoice, Sheet, SheetDelete, SheetLabel, SheetTitle, TextField } from './ui';
 import './home.css';
@@ -170,15 +172,17 @@ function useSeeded<T>(seed: () => T, keys: readonly unknown[]): [T, (v: T) => vo
 /** Kinds too numerous to list, and what to call them when saying so: a first handful, then search. */
 const BROWSABLE_BY_SEARCH: Partial<Record<Kind, string>> = { CRYPTO: 'رمزارزها', STOCK: 'نمادها' };
 
-function PickTypeSheet() {
+/** `wish`: the same picker for «می‌خوام بخرم» (wishlistUi.tsx), where cash is not something one buys. */
+function PickTypeSheet({ wish = false }: { wish?: boolean }) {
   useData();
   const [query, setQuery] = useState('');
   const q = query.trim();
   const rates = pref('rates');
-  const all = useMemo(() => catalog(rates?.coins ?? []), [rates]);
+  const all = useMemo(() => catalog(rates?.coins ?? []).filter((t) => !wish || t.id !== TOMAN_ID), [rates, wish]);
   // How many she already holds, not merely whether — picking again adds a second one.
   const already = new Map<string, number>();
-  for (const h of pref('holdings')) already.set(h.typeId, (already.get(h.typeId) ?? 0) + 1);
+  for (const h of wish ? pref('wanted') : pref('holdings')) already.set(h.typeId, (already.get(h.typeId) ?? 0) + 1);
+  const title = wish ? 'چی می‌خوای بخری؟' : 'چی می‌خوای اضافه کنی؟';
 
   const sections: Array<{ kind: Kind | null; items: AssetType[] }> = q
     ? [{ kind: null, items: all.filter((t) => matchesSearch(t, q)) }]
@@ -189,13 +193,14 @@ function PickTypeSheet() {
     });
 
   // A fresh key every time: picking تتر again opens an empty sheet for a second one.
-  const pick = (id: string) => openSheet('editHolding', { typeId: id, holdingKey: newHoldingId() });
+  const pick = (id: string) => (wish ? openSheet('wanted', { typeId: id, id: newHoldingId() })
+    : openSheet('editHolding', { typeId: id, holdingKey: newHoldingId() }));
 
   return (
-    <Sheet label="چی می‌خوای اضافه کنی؟">
+    <Sheet label={title}>
       <div class="pick-body home-sheet">
         <div class="pick-head">
-          <SheetTitle>چی می‌خوای اضافه کنی؟</SheetTitle>
+          <SheetTitle>{title}</SheetTitle>
           <label class="field">
             <input value={query} placeholder="جستجو..." aria-label="جستجو" type="text" enterKeyHint="search" autocomplete="off"
               onInput={(e) => setQuery((e.currentTarget as HTMLInputElement).value)} />
@@ -515,6 +520,11 @@ function EditHoldingSheet(props: { typeId: string; holdingKey: string }) {
 
         {buys && <PaidSection draft={paid} type={type} holding={holding} amount={amountHeld} rate={previewRate}
           rateHistory={pref('rateHistory')} usdNow={rateIn(effective, 'usd')} today={day} />}
+        {/* A holding priced by a market, not one she values in Toman herself. */}
+        {holding != null && !valued && (
+          <RateTrend assetFa={nameOr(holding, type.fa)}
+            series={rateSeries(typeId, pref('assetRates'), pref('rateHistory'), rateIn(pref('rates')?.toman ?? {}, typeId), Math.trunc(Date.now() / DAY_MS))} />
+        )}
 
         {current != null && (
           <div style={{ marginTop: 'var(--m)' }}>
@@ -545,7 +555,7 @@ function EditHoldingSheet(props: { typeId: string; holdingKey: string }) {
 }
 
 /** One line that shrinks rather than wraps (the sheet's «یعنی …» and the balance card's figures). */
-function FitLine({ text, max, min, weight, class: cls = '' }: { text: string; max: number; min: number; weight: number; class?: string }) {
+export function FitLine({ text, max, min, weight, class: cls = '' }: { text: string; max: number; min: number; weight: number; class?: string }) {
   const ref = useAutoSize<HTMLSpanElement>(max, min, text);
   return <span ref={ref} class={`fit figure ${cls}`} style={{ fontSize: `calc(${max}px * var(--text))`, fontWeight: weight }}>{text}</span>;
 }
