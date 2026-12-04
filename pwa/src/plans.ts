@@ -23,6 +23,7 @@ import {
 import type { InstallmentProgress } from './installments';
 import { jalaliMonthStart, jalaliOf, tehranDay } from './jalali';
 import type { Category, Decision, Goal, LedgerEntry, Prefs } from './model';
+import { addManualTxn } from './ledger';
 import { lastSpendAt, quietBody, quietDays, quietTitle, quipToneOf, takeQuip, usdRiseFa, withQuip } from './quips';
 import { DecisionKind, PASS_THROUGH_CATEGORIES } from './rules';
 import { batch, pref, put, row, rows, setPref } from './state';
@@ -287,16 +288,19 @@ export function addInstallmentFrom(entry: LedgerEntry, name: string, paymentRial
  * linking a row to a second plan moves it rather than counting it twice.
  */
 export function writeInstallmentLink(entry: LedgerEntry, planId: string | null): boolean {
-  const amount = entry.txn.amountRial;
+  return linkRef(entry.txn.ref, entry.txn.amountRial, planId);
+}
+
+function linkRef(ref: string, amount: number | null, planId: string | null): boolean {
   const value = planId != null && amount != null ? encodeInstallmentLink({ planId, rial: amount }) : null;
-  const id = `installment:${entry.txn.ref}`;
+  const id = `installment:${ref}`;
   const previous = row('decisions', id);
   if (value == null && (!previous || previous.deleted)) return false;
   if (previous && !previous.deleted && previous.value === value) return false;
   const now = Math.max(Date.now(), (previous?.updatedAt ?? 0) + 1);
   put('decisions', {
     id,
-    ref: entry.txn.ref,
+    ref,
     kind: DecisionKind.INSTALLMENT,
     value,
     createdAt: previous?.createdAt ?? now,
@@ -306,6 +310,20 @@ export function writeInstallmentLink(entry: LedgerEntry, planId: string | null):
     familyRef: '',
   });
   return true;
+}
+
+/**
+ * A payment of [planId] she typed in by hand (AppVm.kt putManualTxn): an ordinary manual row — spending
+ * once in دخل و خرج — and its link to the plan, as a tick on the plan's sheet makes it, in one write.
+ * Only money out pays a plan, so a row coming in is never linked.
+ */
+export function payInstallmentByHand(
+  planId: string, signedRial: number, categoryId: string | null, merchant: string, note: string, at: number, accountId: string | null,
+): void {
+  batch(() => {
+    const ref = addManualTxn(signedRial, categoryId, merchant, note, at, accountId);
+    if (ref && signedRial < 0) linkRef(ref, -signedRial, planId);
+  });
 }
 
 // ─────────────────────────── «ارزش داشت؟» ───────────────────────────

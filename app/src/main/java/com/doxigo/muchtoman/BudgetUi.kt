@@ -156,6 +156,8 @@ fun BudgetScreen(
     rates: Map<String, Double>,
     /** This transaction paid that plan — or, with null, paid none. */
     onInstallmentPayment: (LedgerEntry, String?) -> Unit,
+    /** The manual sheet, filled in for this plan's payment — see [InstallmentPaymentsSheet]. */
+    payByHand: PayByHand,
     /** Her open cheques, soonest first — see `Cheques.kt`. */
     cheques: List<Goal>,
     /** What the bank accounts sheet shows: the accounts a cheque can draw on, and is checked against. */
@@ -518,6 +520,7 @@ fun BudgetScreen(
                 onDelete(progress.plan.id)
             },
             onDismiss = { openInstallment = null },
+            payByHand = payByHand,
         )
     }
 }
@@ -2032,12 +2035,20 @@ private fun wholeIn(text: String, range: IntRange): Int? =
         ?.toInt()
 
 /**
+ * The manual sheet filled in for a plan's payment ([installmentPayPrefill]), saving with the link;
+ * [back] is the way back to the plan's sheet, saved or not. Built where the ledger's categories and
+ * notes are at hand, in Ui.kt, so each host of [InstallmentPaymentsSheet] passes one thing along.
+ */
+typealias PayByHand = @Composable (progress: InstallmentProgress, back: () -> Unit) -> Unit
+
+/**
  * Which transactions paid this plan — the whole of what editing a plan means, plus delete.
  *
  * Two lists of the same row: the ones she has linked, ticked, and the ones that could be a payment,
  * unticked, the plan's exact amount first. A tap moves a row from one to the other. Cash has no
- * message, so a cash payment is entered in دفتر first like any other and then turns up here — one
- * way in for every payment, and no figure typed twice.
+ * message, so «نقدی یا از جای دیگه دادم» opens the manual sheet filled in for this payment, in this
+ * sheet's place: saved, the row is in دفتر like any other and already ticked here; backed out of,
+ * nothing is written and she is back on the plan. No figure typed twice.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -2046,7 +2057,14 @@ internal fun InstallmentPaymentsSheet(
     onChange: (LedgerEntry, Boolean) -> Unit,
     onDelete: () -> Unit,
     onDismiss: () -> Unit,
+    payByHand: PayByHand,
 ) {
+    var paying by rememberSaveable(progress.plan.id) { mutableStateOf(false) }
+    if (paying) {
+        payByHand(progress) { paying = false }
+        return
+    }
+
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     fun close(then: () -> Unit) = scope.hideThen(sheetState, then)
@@ -2097,7 +2115,7 @@ internal fun InstallmentPaymentsSheet(
                 SheetLabel(if (progress.plan.isBill) "کدوم تراکنش پرداختش بود؟" else "کدوم تراکنش پرداخت این قسط بود؟")
                 if (progress.candidates.isEmpty()) {
                     Text(
-                        "تراکنشی پیدا نشد که بخوره. اگه نقدی دادی، اول توی دفتر دستی ثبتش کن.",
+                        INSTALLMENT_NO_CANDIDATES_FA,
                         fontSize = 13.sp,
                         lineHeight = 22.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -2107,6 +2125,8 @@ internal fun InstallmentPaymentsSheet(
                         PaymentRow(entry, paid = false) { onChange(entry, it) }
                     }
                 }
+                Spacer(Modifier.height(Space.m))
+                PillButton(INSTALLMENT_PAY_BY_HAND_FA, { paying = true }, modifier = Modifier.fillMaxWidth(), block = true)
             }
 
             Spacer(Modifier.height(Space.l))

@@ -556,6 +556,55 @@ test('a loan with a rate splits each payment and says roughly what settling earl
   await expect(plan).toContainText('سود کل قسط‌ها با سالی ۲۴٪: ۱٫۴ میلیون تومان');
 });
 
+test('a payment paid by hand is filed from the plan\'s sheet and counted as paid; backing out writes nothing', async ({ page }) => {
+  await onboard(page);
+  await page.getByRole('tab', { name: 'آینده' }).click();
+  await page.getByRole('button', { name: 'اولین قسط یا خرج ثابت' }).click();
+  const form = page.getByRole('dialog', { name: 'قسط تازه' });
+  await form.getByRole('textbox', { name: 'مثلاً گوشی، یا وام خونه' }).fill('گوشی');
+  await form.getByRole('textbox', { name: 'مبلغ هر قسط به تومان' }).pressSequentially('1000000');
+  await form.getByRole('textbox', { name: 'چند قسط مونده؟' }).fill('12');
+  await form.getByRole('button', { name: 'ذخیره قسط' }).click();
+  await expect(form).toHaveCount(0);
+
+  await page.getByRole('button', { name: /^گوشی/ }).click();
+  const plan = page.getByRole('dialog', { name: 'گوشی' });
+  await expect(plan).toContainText('تراکنشی پیدا نشد که بخوره. اگه نقدی یا از جای دیگه دادی، همین‌جا ثبتش کن.');
+  await plan.getByRole('button', { name: 'نقدی یا از جای دیگه دادم' }).click();
+  const txn = page.getByRole('dialog', { name: 'تراکنش دستی' });
+  await expect(txn).toContainText('با ثبتش، پرداخت «گوشی» حساب می‌شه.');
+  await expect(txn.getByRole('textbox', { name: 'مبلغ به تومان' })).toHaveValue('۱٬۰۰۰٬۰۰۰');
+  await expect(txn.getByRole('button', { name: 'قسط و وام، انتخاب‌شده' })).toBeVisible();
+  await expect(txn.getByRole('textbox', { name: 'توضیحات' })).toHaveValue('گوشی');
+  // A payment only ever leaves: no خرج/دخل to get wrong.
+  await expect(txn.getByText('خرج بود یا دخل؟')).toHaveCount(0);
+
+  // Backing out lands on the plan, with nothing written.
+  await txn.getByRole('button', { name: 'انصراف' }).click();
+  await expect(plan).toContainText('تراکنشی پیدا نشد که بخوره.');
+  await expect(plan).not.toContainText('پرداخت‌هایی که وصل کردی');
+  // Typed rows on disk; one only once the save below has run, so a cancel that wrote would leave two.
+  const stored = () => page.evaluate(() => new Promise<number>((resolve) => {
+    const open = indexedDB.open('muchtoman');
+    open.onsuccess = () => {
+      const count = open.result.transaction('local_v3').objectStore('local_v3').index('t').count('manual');
+      count.onsuccess = () => { open.result.close(); resolve(count.result); };
+    };
+  }));
+  expect(await stored()).toBe(0);
+
+  // Saved, it is back on the plan as the first payment, and in دفتر once.
+  await plan.getByRole('button', { name: 'نقدی یا از جای دیگه دادم' }).click();
+  await txn.getByRole('button', { name: 'ثبت تراکنش' }).click();
+  await expect(plan).toContainText('قسط اول پرداخت شد.');
+  await expect(plan).toContainText('پرداخت‌هایی که وصل کردی');
+  await expect(plan.getByRole('checkbox', { checked: true })).toHaveCount(1);
+  await expect.poll(stored).toBe(1);
+  await page.keyboard.press('Escape');
+  await page.getByRole('tab', { name: 'دفتر' }).click();
+  await expect(page.getByRole('button').filter({ hasText: signed('−۱', 'میلیون') })).toHaveCount(1);
+});
+
 test('joins a household and reads Android payloads that omit their defaults', async ({ page, context }) => {
   const hid = hex(16); const scope = `family:${hid}`; const raw = randomBytes(32); const maryam = hex(16); const now = Date.now();
   // What kotlinx writes with encodeDefaults=false: no `kind`, no field left at its default.
