@@ -439,6 +439,8 @@ private fun AppScreens(
     var loansPage by rememberSaveable { mutableStateOf(false) }
     var loanPerson by rememberSaveable { mutableStateOf<String?>(null) }
     var loanAsk by remember { mutableStateOf<LoanAsk?>(null) }
+    // تقویم سررسیدها, a page behind آینده's door. Its sheets are its own: see [DuesCalendarScreen].
+    var duesPage by rememberSaveable { mutableStateOf(false) }
     val loanType: (String) -> AssetType = { resolveType(it, state.coins, state.stocks) }
 
     // One tab, not three booleans. Three could be true at once, and were: every screen was an
@@ -507,6 +509,7 @@ private fun AppScreens(
             transactionRef = null
             loansPage = false
             loanPerson = null
+            duesPage = false
             bankPage = null
             tab = wanted
             if (state.openAddTxn) addingTxn = true
@@ -531,6 +534,7 @@ private fun AppScreens(
             transactionRef = null
             loansPage = false
             loanPerson = null
+            duesPage = false
             bankPage = null
             tab = Tab.LEDGER
             deck = state.ledger.review.isNotEmpty()
@@ -832,6 +836,21 @@ private fun AppScreens(
         return@SaveableStateProvider
     }
 
+    if (duesPage) {
+        BackHandler { duesPage = false }
+        DuesCalendarScreen(
+            installments = state.ledger.installments,
+            cheques = state.ledger.cheques + state.ledger.passedCheques,
+            accounts = state.bankAccounts,
+            reminderDays = state.installmentReminder,
+            onInstallmentPayment = vm::setInstallmentPayment,
+            onSaveCheque = vm::saveCheque,
+            onDelete = vm::deleteGoal,
+            onBack = { duesPage = false },
+        )
+        return@SaveableStateProvider
+    }
+
     // Opened from the accounts sheet, which goes as the page comes — the PWA's openPage from a sheet
     // does the same — so back lands where the sheet was opened from, as it does after a person made in
     // a loan sheet opens their page.
@@ -1028,6 +1047,14 @@ private fun AppScreens(
                   notices.show("چک پاس شد", "برگردون") { vm.setChequePassed(id, false) }
               },
               onAddBank = vm::addManualBank,
+              // This month's, for the door's line; no door at all when nothing ever falls due.
+              dues = remember(state.ledger, state.installmentReminder) {
+                  val today = tehranDay(System.currentTimeMillis())
+                  val cheques = state.ledger.cheques + state.ledger.passedCheques
+                  duesMonth(reportMonthOf(today), state.ledger.installments, cheques, today, maxOf(14, state.installmentReminder))
+                      .takeIf { state.ledger.installments.isNotEmpty() || cheques.isNotEmpty() }
+              },
+              onOpenDues = { duesPage = true },
               loans = state.loanTotals,
               loanPeople = state.loans.people.size,
               onOpenLoans = { loansPage = true },

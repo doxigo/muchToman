@@ -167,6 +167,9 @@ fun BudgetScreen(
     onPassCheque: (String) -> Unit,
     /** A bank kept by hand and its balance in Toman, for a cheque with no account to draw on. */
     onAddBank: (String, Double) -> Unit,
+    /** This month's dues, for the calendar's door — see `DuesCalendar.kt`. Null hides the door: nothing falls due ever. */
+    dues: DuesMonth?,
+    onOpenDues: () -> Unit,
     /** طلب و بدهی, as one door: see [LoansDoor]. */
     loans: LoanTotals,
     loanPeople: Int,
@@ -369,6 +372,12 @@ fun BudgetScreen(
                 shape = bandShape(cheques.size, chequeRows),
                 onClick = { addingCheque = true },
             )
+
+            // The two sections above, month by month: a page of its own, so here a heading and a door.
+            dues?.let {
+                SectionLabel("تقویم سررسیدها")
+                DuesDoor(it, onOpenDues)
+            }
 
             // Money that comes back, or has to go back — the fourth thing this tab plans around.
             // One door rather than a list: the people have a page of their own.
@@ -1865,7 +1874,7 @@ private val ChequeDateMask = digitsMask('/', 4, 6)
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ChequeSheet(
+internal fun ChequeSheet(
     accounts: List<BankAccount>,
     onSave: (String, Long, Long, String) -> Unit,
     onDismiss: () -> Unit,
@@ -2032,7 +2041,7 @@ private fun wholeIn(text: String, range: IntRange): Int? =
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun InstallmentPaymentsSheet(
+internal fun InstallmentPaymentsSheet(
     progress: InstallmentProgress,
     onChange: (LedgerEntry, Boolean) -> Unit,
     onDelete: () -> Unit,

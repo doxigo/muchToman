@@ -1,0 +1,154 @@
+/**
+ * DuesCalendar.kt, one to one — تقویم سررسیدها: آینده's dues month by month, every payment of every
+ * plan and bill and every cheque she wrote, on the day it falls due.
+ *
+ * Nothing new is stored. A payment is paid when the plan's links cover it — `paidCount` settles the
+ * oldest first, as the payments sheet's schedule does — and a cheque once she said «پاس شد». A month
+ * still to come is the same arithmetic on today's schedule at today's rate; the page says so once.
+ */
+import { chequeTitleFa, chequeWhenFa } from './cheques';
+import { MONTHS, faNumber } from './format';
+import { inUnit, installmentDueOn, installmentIndexIn, installmentUnitsFa } from './installments';
+import type { InstallmentProgress } from './installments';
+import { jalaliMonthsAfter, jalaliOf } from './jalali';
+import type { Goal } from './model';
+import { ReportMonth, reportMonthOf } from './reports';
+
+/** Where one due stands. Its words are [dueStateFa]; colour on screen only confirms them. */
+export type DueState = 'PAID' | 'LATE' | 'TODAY' | 'SOON' | 'LATER';
+
+/** What a due is, as a day cell counts it: «۲ قسط»، «۱ خرج ثابت»، «۱ چک». In this order. */
+export const DUE_KINDS = { INSTALLMENT: 'قسط', BILL: 'خرج ثابت', CHEQUE: 'چک' } as const;
+export type DueKind = keyof typeof DUE_KINDS;
+
+/** One thing falling due in the month: a payment of a plan or a bill, or a cheque. */
+export interface MonthDue {
+  /** The plan's or the cheque's id — what its row opens. */
+  id: string;
+  kind: DueKind;
+  title: string;
+  day: number;
+  /** One payment at today's rate (installmentPaymentRial), or the cheque's amount. Null with no rate. */
+  rial: number | null;
+  state: DueState;
+  /** A plan in another unit says its own amount too: «۲۰ دلار آمریکا». */
+  units?: string;
+  /** The bank a cheque draws on, for its logo and its line. */
+  bank?: string;
+}
+
+/** One month of the calendar. */
+export interface DuesMonth {
+  month: ReportMonth;
+  /** By day; on one day the cheques first, as dueSoon has them. */
+  dues: MonthDue[];
+  /** Every due with a Toman figure, paid or not; null when none has one. */
+  totalRial: number | null;
+  /** The plans in another unit with no rate today, by name — left out of [totalRial], never as zero. */
+  unpriced: string[];
+  paid: number;
+}
+
+/**
+ * [month]'s dues. [installments] are every plan, paid off ones too; [cheques] every cheque she wrote,
+ * passed ones too. [soonDays] is how far ahead a due is near — خانه's own window.
+ */
+export function duesMonth(month: ReportMonth, installments: readonly InstallmentProgress[], cheques: readonly Goal[],
+  today: number, soonDays: number): DuesMonth {
+  const state = (day: number, paid: boolean): DueState =>
+    paid ? 'PAID' : day < today ? 'LATE' : day === today ? 'TODAY' : day - today <= soonDays ? 'SOON' : 'LATER';
+  const owed = cheques.filter((c) => c.startsOn >= month.startDay && c.startsOn < month.endDay).map((c): MonthDue => ({
+    id: c.id, kind: 'CHEQUE', title: chequeTitleFa(c), day: c.startsOn, rial: c.targetRial,
+    state: state(c.startsOn, c.endsOn != null), bank: c.categoryId ?? '',
+  }));
+  const payments = installments.flatMap((p): MonthDue[] => {
+    const index = installmentIndexIn(p.plan, month.startDay);
+    if (index < 0 || (p.count != null && index >= p.count)) return [];
+    const day = installmentDueOn(p.plan, index);
+    return [{
+      id: p.plan.id, kind: p.count == null ? 'BILL' : 'INSTALLMENT', title: p.plan.nameFa, day, rial: p.paymentRial,
+      state: state(day, p.paidCount > index), ...(inUnit(p.plan) ? { units: installmentUnitsFa(p.plan, 1) } : {}),
+    }];
+  });
+  // Stable, as Kotlin's sortedBy is.
+  const dues = [...owed, ...payments].sort((a, b) => a.day - b.day);
+  const priced = dues.filter((d) => d.rial != null);
+  return {
+    month,
+    dues,
+    totalRial: priced.length ? priced.reduce((sum, d) => sum + (d.rial ?? 0), 0) : null,
+    unpriced: dues.filter((d) => d.rial == null).map((d) => d.title),
+    paid: dues.filter((d) => d.state === 'PAID').length,
+  };
+}
+
+/**
+ * How far past this month the calendar runs for a bill, which has no last payment.
+ *
+ * ponytail: a year past this month (or past a bill's first payment, if later) — far enough to plan a
+ * year around, and a rent two years out is a guess; widen it if somebody plans further ahead.
+ */
+export const BILL_MONTHS_AHEAD = 12;
+
+/**
+ * The months the calendar steps through: the earliest plan start or cheque date to the last payment or
+ * cheque date, [BILL_MONTHS_AHEAD] past this month for a bill — and this month always.
+ */
+export function duesBounds(installments: readonly InstallmentProgress[], cheques: readonly Goal[], today: number):
+  { first: ReportMonth; last: ReportMonth } {
+  const here = reportMonthOf(today);
+  const starts = [...installments.map((p) => p.plan.startsOn), ...cheques.map((c) => c.startsOn)];
+  const ends = [
+    ...installments.map((p) => p.plan.endsOn ?? jalaliMonthsAfter(Math.max(today, p.plan.startsOn), BILL_MONTHS_AHEAD)),
+    ...cheques.map((c) => c.startsOn),
+  ];
+  let first = here;
+  let last = here;
+  for (const day of starts) { const m = reportMonthOf(day); if (m.compareTo(first) < 0) first = m; }
+  for (const day of ends) { const m = reportMonthOf(day); if (m.compareTo(last) > 0) last = m; }
+  return { first, last };
+}
+
+/**
+ * A due's state in words: «پرداخت‌شده» (a cheque «پاس شده», its own word), «عقب افتاده» as خانه says it,
+ * the countdown «امروز» / «فردا» / «۳ روز مونده» while it is near, and «زمان‌بندی‌شده» past that.
+ */
+export function dueStateFa(due: MonthDue, today: number): string {
+  switch (due.state) {
+    case 'PAID': return due.kind === 'CHEQUE' ? 'پاس شده' : 'پرداخت‌شده';
+    case 'LATE': return 'عقب افتاده';
+    case 'TODAY': case 'SOON': return chequeWhenFa(due.day, today);
+    case 'LATER': return 'زمان‌بندی‌شده';
+  }
+}
+
+/** One day cell, said: «۱۲ آذر، ۲ قسط، ۱ تا عقب افتاده، ۱ تا پرداخت‌شده». A day with nothing is its date. */
+export function duesDayFa(day: number, dues: readonly MonthDue[], today: number): string {
+  const date = jalaliOf(day);
+  const words = new Map<string, number>();
+  for (const due of dues) { const word = dueStateFa(due, today); words.set(word, (words.get(word) ?? 0) + 1); }
+  const parts = [`${faNumber(date.day)} ${MONTHS[date.month - 1]}`];
+  if (day === today && !words.has('امروز')) parts.push('امروز');
+  for (const [kind, fa] of Object.entries(DUE_KINDS)) {
+    const n = dues.filter((d) => d.kind === kind).length;
+    if (n > 0) parts.push(`${faNumber(n)} ${fa}`);
+  }
+  if (words.size === 1) parts.push(...words.keys());
+  else for (const [word, n] of words) parts.push(`${faNumber(n)} تا ${word}`);
+  return parts.join('، ');
+}
+
+/** «۲ از ۵ تا پرداخت شده.» — and first «به نرخ امروز.» when a plan in another unit is in the total. */
+export const duesPaidFa = (month: DuesMonth): string =>
+  (month.dues.some((d) => d.units != null && d.rial != null) ? 'به نرخ امروز. ' : '') +
+  `${faNumber(month.paid)} از ${faNumber(month.dues.length)} تا پرداخت شده.`;
+
+/** «آذر ۱۴۰۵ سررسیدی نداره.» */
+export const duesEmptyFa = (month: ReportMonth): string => `${month.fa} سررسیدی نداره.`;
+
+/** Said once, under a month still to come. */
+export const DUES_AHEAD_FA = 'ماه‌های بعد رو از روی برنامه‌ی الان حساب کردیم.';
+
+/** The door's line on آینده: «این ماه ۵ سررسید داری» or «این ماه سررسیدی نداری». */
+export const duesDoorFa = (now: DuesMonth): string =>
+  now.dues.length === 0 ? 'این ماه سررسیدی نداری' : `این ماه ${faNumber(now.dues.length)} سررسید داری`;

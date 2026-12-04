@@ -2278,7 +2278,8 @@ class AppVm(app: Application) : AndroidViewModel(app) {
                 val mineId = durable.meta().get(META_SYNC_MEMBER).orEmpty()
                 val made = newCheque(id ?: uuid7(now), name, amountRial, due, bank, now, mineId) ?: return@runCatching
                 val old = id?.let { durable.goals().byId(it) }
-                durable.goals().put(old?.let { made.copy(createdAt = it.createdAt) } ?: made)
+                // A passed cheque corrected from the dues calendar stays passed.
+                durable.goals().put(old?.let { made.copy(createdAt = it.createdAt, endsOn = it.endsOn) } ?: made)
                 publishLedger(durable, DerivedDb.get(app))
             }.onFailure { logFailure("saveCheque failed", it) }
         }

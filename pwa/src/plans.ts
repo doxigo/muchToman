@@ -39,6 +39,8 @@ export interface Plans {
   installments: InstallmentProgress[];
   /** Cheques not yet passed, soonest first (cheques.ts). */
   cheques: Goal[];
+  /** The ones she said «پاس شد» on — only the dues calendar reads them, for the months they fell due in. */
+  passedCheques: Goal[];
   /** ref → her «ارزش داشت؟» answer. */
   worthIt: Map<string, string>;
 }
@@ -78,6 +80,7 @@ export function plansOf({
     installments: installmentsByDue(active.filter((g) => g.kind === GoalKind.INSTALLMENT)
       .map((g) => installmentProgress(g, links, entries, today, mineId, rates))),
     cheques: openCheques(active),
+    passedCheques: active.filter((g) => g.kind === GoalKind.CHEQUE && g.endsOn != null),
     worthIt: worthItAnswers(decisions),
   };
 }
@@ -254,7 +257,8 @@ export function saveCheque(id: string | null, name: string, amountRial: number, 
   const now = Date.now();
   const made = newCheque(id ?? uuid7(now), name, amountRial, due, bank, now, mineId());
   const old = id != null ? liveGoal(id) : null;
-  if (made) put('goals', old ? { ...made, createdAt: old.createdAt } : made);
+  // A passed cheque corrected from the dues calendar stays passed.
+  if (made) put('goals', old ? { ...made, createdAt: old.createdAt, endsOn: old.endsOn } : made);
 }
 
 /** «پاس شد», or with [passed] false the undo of it: the day she said so goes on the row. */

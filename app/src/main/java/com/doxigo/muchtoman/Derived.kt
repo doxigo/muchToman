@@ -684,6 +684,8 @@ data class LedgerView(
     val installments: List<InstallmentProgress> = emptyList(),
     /** And a fourth — see `Cheques.kt`. The ones not yet passed, soonest first. */
     val cheques: List<Goal> = emptyList(),
+    /** The ones she said «پاس شد» on — only the dues calendar reads them, for the months they fell due in. */
+    val passedCheques: List<Goal> = emptyList(),
     /** ref → yes | no | needed, for the ones she has answered. */
     val worthIt: Map<String, String> = emptyMap(),
     /**
@@ -919,6 +921,7 @@ suspend fun ledgerView(
                 .map { installmentProgress(it, links, ledger.entries, today, mineId, rates) },
         ),
         cheques = openCheques(active),
+        passedCheques = active.filter { it.kind == GoalKind.CHEQUE && it.endsOn != null },
         worthIt = answers,
         loanLinks = loanLinks(durable.decisions().ofKind(DecisionKind.LOAN)),
         marks = ledger.marks,

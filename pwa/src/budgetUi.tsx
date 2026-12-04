@@ -45,6 +45,7 @@ import {
 } from './installments';
 import type { InstallmentProgress, InstallmentSummary } from './installments';
 import { jalaliMonthsAfter, jalaliOf, tehranDay } from './jalali';
+import { DuesSection } from './duesCalendarUi';
 import { LoansSection } from './loansUi';
 import { BankLogo } from './logos';
 import { DigitsField } from './manualTxn';
@@ -67,7 +68,7 @@ import './budgetUi.css';
 // ─────────────────────────── shared reads ───────────────────────────
 
 /** The ledger and the plans read off it. The view is memoised per data version, household and Tehran day — all the plans read. */
-function usePlans(): { view: LedgerView; plans: Plans } {
+export function usePlans(): { view: LedgerView; plans: Plans } {
   const view = useLedger();
   // The plans are read from tables the ledger does not read, so the ledger's identity alone no longer says they moved.
   const plans = useMemo(() => readPlans(view.allEntries, view.entries), [view, dataVersion()]);
@@ -237,6 +238,9 @@ function BudgetScreen() {
       ))}
       <AddRow label={cheques.length === 0 ? 'اولین چک' : 'چک تازه'} radius={bandShape(cheques.length, cheques.length + 1)}
         onClick={() => openSheet('cheque')} />
+
+      {/* The two sections above, month by month: a page of its own, so here a heading and a door. */}
+      <DuesSection plans={plans} />
 
       <LoansSection />
     </Screen>
@@ -719,7 +723,8 @@ function GoalSheet({ id }: { id?: string }) {
 function ChequeSheet({ id }: { id?: string }) {
   const { view, plans } = usePlans();
   const close = useClose();
-  const editing = id != null ? plans.cheques.find((c) => c.id === id) ?? null : null;
+  // Passed ones too: the dues calendar opens a cheque that has gone through.
+  const editing = id != null ? [...plans.cheques, ...plans.passedCheques].find((c) => c.id === id) ?? null : null;
   useGone(id != null && editing == null, close);
   const accounts = view.bankAccounts;
   const [amount, setAmount] = useState(editing ? rialToField(editing.targetRial) : '');
