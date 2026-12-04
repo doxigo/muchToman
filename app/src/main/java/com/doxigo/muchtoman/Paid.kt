@@ -72,11 +72,11 @@ private fun gainWord(delta: Double): String = if (delta > 0) "سود" else "ضر
 /** «۱۲٫۵۰ میلیون تومان سود، ۱۸٫۳٪». The word says which way; colour only confirms. */
 fun paidGainFa(toman: Double, percent: Double): String =
     if (abs(toman) < 1) "سر به سر"
-    else "${faCompact(abs(toman), 2, pad = true)} $moneyUnit ${gainWord(toman)}، ${faPercentDown(percent)}٪"
+    else "${faCompact(abs(toman), 2, pad = true)} $moneyUnit ${gainWord(toman)}، ${faChange(percent, faPercentDown(percent))}"
 
 /** «به دلار: $۳۰۰ ضرر، ۵٫۱٪» — the same money read in that day's dollars and today's. */
 fun paidUsdFa(usd: Double, percent: Double): String =
-    "به دلار: " + if (abs(usd) < 1) "سر به سر" else "${faUsd(abs(usd))} ${gainWord(usd)}، ${faPercentDown(percent)}٪"
+    "به دلار: " + if (abs(usd) < 1) "سر به سر" else "${faUsd(abs(usd))} ${gainWord(usd)}، ${faChange(percent, faPercentDown(percent))}"
 
 /** The reading's first line: since when. */
 fun paidSinceFa(boughtOn: Long?): String =

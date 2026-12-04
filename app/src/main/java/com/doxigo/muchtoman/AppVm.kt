@@ -65,6 +65,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
      */
     private var scanJob: Job? = null
     private var stockJob: Job? = null
+    private var carJob: Job? = null
     private val walletSemaphore = Semaphore(MAX_PARALLEL_WALLET_FETCHES)
 
     // Above init, not down with the rest of backup and restore: the ledger pipeline init launches
@@ -109,6 +110,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
             familyTotal = store.familyTotal,
             family = FamilyState(notes = store.familyNotes),
             reportUsd = store.reportUsd,
+            lensUnit = store.lensUnit,
             crashReport = pendingCrash(app),
         )
     )
@@ -310,6 +312,30 @@ class AppVm(app: Application) : AndroidViewModel(app) {
             recordSnapshot()
             fillRateGaps()
         }
+        refreshCars()
+    }
+
+    /**
+     * Each picked car's market price, one `/cars` fetch per model, beside every rates fetch. Only cars
+     * she picked are asked about ([carPaths]), so a phone without one never touches `/cars`. A model
+     * that does not answer keeps its last price and its age — the source is one site, and it can be
+     * down for days. Quiet: the row's own line says how old the price is.
+     */
+    private fun refreshCars() {
+        val paths = carPaths(_state.value.holdings, _state.value.wanted)
+        if (paths.isEmpty() || carJob?.isActive == true) return
+        carJob = viewModelScope.launch {
+            val prices = paths.mapNotNull { path ->
+                val (brand, model) = path.split('/', limit = 2)
+                fetchCarYears(BuildConfig.RATES_URL, brand, model)
+                    .onFailure { logFailure("car prices failed", it) }
+                    .getOrNull()?.let { path to it }
+            }.toMap()
+            if (prices.isEmpty()) return@launch
+            val s = _state.value
+            priceCars(s.holdings, prices).takeIf { it != s.holdings }?.let { persist(it) }
+            priceWantedCars(s.wanted, prices).takeIf { it != s.wanted }?.let(::saveWanted)
+        }
     }
 
     /**
@@ -398,6 +424,10 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(walletErrors = it.walletErrors - key) }
     }
 
+    /** A car she picked from the market's list, at the price the picker showed her — see `Cars.kt`. */
+    fun setCar(key: String, typeId: String, car: CarLink, toman: Double) =
+        saveHolding(key, typeId, toman, wallet = null, car = car)
+
     /** Her own name for a holding, or blank to go back to the asset's own. */
     fun setLabel(key: String, label: String) = persist(
         _state.value.holdings.map {
@@ -418,14 +448,15 @@ class AppVm(app: Application) : AndroidViewModel(app) {
      * is how a second Tether beside the first one gets made: the picker hands out a fresh key
      * rather than the asset's own, so nothing here can find the holding she already had.
      */
-    private fun saveHolding(key: String, typeId: String, amount: Double, wallet: WalletLink?) {
+    // Typing an amount is taking it over by hand, so [car] goes unless this save is the car's own.
+    private fun saveHolding(key: String, typeId: String, amount: Double, wallet: WalletLink?, car: CarLink? = null) {
         val list = _state.value.holdings
         // Copied, not rebuilt: editing the amount must not quietly un-exclude a set-aside
         // asset, nor drop the name she gave it.
         val next = if (list.any { it.key == key }) {
-            list.map { if (it.key == key) it.copy(amount = amount, wallet = wallet) else it }
+            list.map { if (it.key == key) it.copy(amount = amount, wallet = wallet, car = car) else it }
         } else {
-            list + Holding(typeId = typeId, amount = amount, wallet = wallet, id = key)
+            list + Holding(typeId = typeId, amount = amount, wallet = wallet, id = key, car = car)
         }
         persist(catalogOrdered(next))
     }
@@ -704,6 +735,12 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     fun setReportUsd(on: Boolean) {
         store.reportUsd = on
         _state.update { it.copy(reportUsd = on) }
+    }
+
+    /** What خانه's «به دلار» card reads the total in — see [Store.lensUnit]. */
+    fun setLensUnit(unit: LensUnit) {
+        store.lensUnit = unit
+        _state.update { it.copy(lensUnit = unit) }
     }
 
     /**
@@ -1063,6 +1100,8 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         at: Long,
         /** A bank she keeps by hand, whose figure the row moves — see [typedOnto]. Null for cash. */
         accountId: String? = null,
+        /** The plan this row paid — «نقدی یا از جای دیگه دادم» on its sheet. See [putManualTxn]. */
+        planId: String? = null,
     ) {
         if (signedRial == 0L) return
         val app = getApplication<Application>()
@@ -1071,52 +1110,10 @@ class AppVm(app: Application) : AndroidViewModel(app) {
             val derived = DerivedDb.get(app)
             runCatching {
                 val now = System.currentTimeMillis()
-                val id = uuid7(now)
-                val session = loadSession(durable)
-                durable.withTransaction {
-                    durable.manual().put(
-                        ManualTxn(
-                            id = id,
-                            at = at,
-                            day = tehranDay(at),
-                            amountRial = signedRial,
-                            accountId = accountId,
-                            categoryId = categoryId,
-                            merchant = merchant.trim().take(60),
-                            createdAt = now,
-                            updatedAt = now,
-                        )
-                    )
-                    if (categoryId != null) {
-                        durable.decisions().put(
-                            TxnDecision(
-                                id = uuid7(now + 1),
-                                ref = manualRef(id),
-                                kind = DecisionKind.CATEGORY,
-                                value = categoryId,
-                                createdAt = now,
-                                updatedAt = now,
-                                memberId = session?.member.orEmpty(),
-                                familyRef = session?.let { familyTxnId(it.member, manualRef(id)) }.orEmpty(),
-                            )
-                        )
-                    }
-                    val cleanNote = note.trim().take(MAX_NOTE_CHARS)
-                    if (cleanNote.isNotEmpty()) {
-                        durable.decisions().put(
-                            TxnDecision(
-                                id = uuid7(now + 2),
-                                ref = manualRef(id),
-                                kind = DecisionKind.NOTE,
-                                value = cleanNote,
-                                createdAt = now,
-                                updatedAt = now,
-                                memberId = session?.member.orEmpty(),
-                                familyRef = session?.let { familyTxnId(it.member, manualRef(id)) }.orEmpty(),
-                            )
-                        )
-                    }
-                }
+                putManualTxn(
+                    durable, uuid7(now), now, signedRial, categoryId, merchant, note, at, accountId,
+                    loadSession(durable)?.member, planId,
+                )
                 derive(durable, derived, extraLookup(store.extraBankNumbers))
                 publishLedger(durable, derived)
                 if (accountId != null) settleTypedBanks()
@@ -2381,7 +2378,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch(Dispatchers.Default) {
             val durable = DurableDb.get(app)
             runCatching {
-                if (writeInstallmentLink(durable, entry, planId)) publishLedger(durable, DerivedDb.get(app))
+                if (writeInstallmentLink(durable, entry.txn.ref, entry.txn.amountRial, planId)) publishLedger(durable, DerivedDb.get(app))
             }.onFailure { logFailure("setInstallmentPayment failed", it) }
         }
     }
@@ -2403,37 +2400,10 @@ class AppVm(app: Application) : AndroidViewModel(app) {
                     firstDue = entry.txn.day, rateBp = rateBp,
                 ) ?: return@runCatching
                 durable.goals().put(plan)
-                writeInstallmentLink(durable, entry, plan.id)
+                writeInstallmentLink(durable, entry.txn.ref, entry.txn.amountRial, plan.id)
                 publishLedger(durable, DerivedDb.get(app))
             }.onFailure { logFailure("addInstallmentFrom failed", it) }
         }
-    }
-
-    /**
-     * The link itself, false when there was nothing to change.
-     *
-     * One decision per transaction, the way a category is: `ref` and `kind` are unique together, so
-     * linking a row to a second plan moves it rather than counting it twice, and unlinking retracts
-     * the same row instead of racing it. The amount goes onto the link — see [InstallmentLink].
-     */
-    private suspend fun writeInstallmentLink(durable: DurableDb, entry: LedgerEntry, planId: String?): Boolean {
-        val value = planId?.let { id -> entry.txn.amountRial?.let { InstallmentLink(id, it).encode() } }
-        val previous = durable.decisions().answerFor(entry.txn.ref, DecisionKind.INSTALLMENT)
-        if (value == null && (previous == null || previous.deleted)) return false
-        if (previous != null && !previous.deleted && previous.value == value) return false
-        val now = maxOf(System.currentTimeMillis(), (previous?.updatedAt ?: 0L) + 1L)
-        durable.decisions().put(
-            TxnDecision(
-                id = previous?.id ?: uuid7(now),
-                ref = entry.txn.ref,
-                kind = DecisionKind.INSTALLMENT,
-                value = value,
-                createdAt = previous?.createdAt ?: now,
-                updatedAt = now,
-                deleted = value == null,
-            )
-        )
-        return true
     }
 
     // ─────────────────────────── طلب و بدهی ───────────────────────────
@@ -3132,6 +3102,8 @@ data class UiState(
     val familyTotal: Boolean = false,
     /** Whether گزارش‌ها reads in dollars. Mirrored from [Store.reportUsd]. */
     val reportUsd: Boolean = false,
+    /** What خانه's «به دلار» card reads the total in. Mirrored from [Store.lensUnit]. */
+    val lensUnit: LensUnit = LensUnit.USD,
     /** Where a tapped notification wants her, until the composition has taken her there. */
     val openTab: Tab? = null,
     /** Whether that notification wanted the review deck in particular. Same one-shot life. */
@@ -3252,4 +3224,88 @@ private fun InputStream.readBytesLimited(maxBytes: Int = MAX_BACKUP_FILE_BYTES):
         out.write(buffer, 0, read)
     }
     return out.toByteArray()
+}
+
+/**
+ * The link itself, false when there was nothing to change.
+ *
+ * One decision per transaction, the way a category is: `ref` and `kind` are unique together, so
+ * linking a row to a second plan moves it rather than counting it twice, and unlinking retracts
+ * the same row instead of racing it. The amount goes onto the link — see [InstallmentLink].
+ */
+internal suspend fun writeInstallmentLink(durable: DurableDb, ref: String, amountRial: Long?, planId: String?): Boolean {
+    val value = planId?.let { id -> amountRial?.let { InstallmentLink(id, it).encode() } }
+    val previous = durable.decisions().answerFor(ref, DecisionKind.INSTALLMENT)
+    if (value == null && (previous == null || previous.deleted)) return false
+    if (previous != null && !previous.deleted && previous.value == value) return false
+    val now = maxOf(System.currentTimeMillis(), (previous?.updatedAt ?: 0L) + 1L)
+    durable.decisions().put(
+        TxnDecision(
+            id = previous?.id ?: uuid7(now),
+            ref = ref,
+            kind = DecisionKind.INSTALLMENT,
+            value = value,
+            createdAt = previous?.createdAt ?: now,
+            updatedAt = now,
+            deleted = value == null,
+        )
+    )
+    return true
+}
+
+/**
+ * [AppVm.addManualTxn]'s write: the row, its answers, and with [planId] its link to that plan, as a
+ * plan's own sheet would make it — one transaction, so neither shows without the other. The row is a
+ * ledger row like any other, spending once in دخل و خرج; the link counts it once toward the plan.
+ * Only money out pays a plan ([installmentPayable]), so a row coming in is never linked.
+ */
+internal suspend fun putManualTxn(
+    durable: DurableDb,
+    id: String,
+    now: Long,
+    signedRial: Long,
+    categoryId: String?,
+    merchant: String,
+    note: String,
+    at: Long,
+    accountId: String?,
+    /** This phone's member id, null outside a household. */
+    member: String?,
+    planId: String? = null,
+) {
+    durable.withTransaction {
+        val ref = manualRef(id)
+        val familyRef = member?.let { familyTxnId(it, ref) }.orEmpty()
+        durable.manual().put(
+            ManualTxn(
+                id = id,
+                at = at,
+                day = tehranDay(at),
+                amountRial = signedRial,
+                accountId = accountId,
+                categoryId = categoryId,
+                merchant = merchant.trim().take(60),
+                createdAt = now,
+                updatedAt = now,
+            )
+        )
+        if (categoryId != null) {
+            durable.decisions().put(
+                TxnDecision(
+                    id = uuid7(now + 1), ref = ref, kind = DecisionKind.CATEGORY, value = categoryId,
+                    createdAt = now, updatedAt = now, memberId = member.orEmpty(), familyRef = familyRef,
+                )
+            )
+        }
+        val cleanNote = note.trim().take(MAX_NOTE_CHARS)
+        if (cleanNote.isNotEmpty()) {
+            durable.decisions().put(
+                TxnDecision(
+                    id = uuid7(now + 2), ref = ref, kind = DecisionKind.NOTE, value = cleanNote,
+                    createdAt = now, updatedAt = now, memberId = member.orEmpty(), familyRef = familyRef,
+                )
+            )
+        }
+        if (planId != null && signedRial < 0L) writeInstallmentLink(durable, ref, -signedRial, planId)
+    }
 }

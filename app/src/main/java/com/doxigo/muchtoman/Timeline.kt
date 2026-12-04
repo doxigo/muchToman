@@ -2623,9 +2623,10 @@ private fun DeckDone(ledger: LedgerView, onDone: () -> Unit, left: Int = 0, onAg
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text(
-                        "${faNumber(Math.round(share * 100.0).toDouble())}٪",
+                        faShare(share),
                         style = figureStyle(MaterialTheme.colorScheme.onSurface, FontWeight.Black),
                         fontSize = 36.sp,
+                        modifier = Modifier.semantics { contentDescription = spokenFa(faShare(share)) },
                     )
                     Spacer(Modifier.height(Space.xs))
                     Text(

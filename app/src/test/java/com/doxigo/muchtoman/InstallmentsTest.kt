@@ -849,6 +849,38 @@ class InstallmentsTest {
         )
         assertEquals("با این تغییر، جمع کل قسط‌ها می‌شه ۷۵ دلار آمریکا.", installmentEditFa(usd, more))
     }
+
+    @Test
+    fun `paying by hand fills in one payment at the one door's price, and leaves it blank with no rate`() {
+        val toman = installmentPayPrefill(installmentProgress(plan(), emptyMap(), emptyList(), first))
+        assertEquals(10_000_000L, toman.rial)
+        assertEquals(CAT_INSTALMENT, toman.categoryId)
+        assertEquals("گوشی", toman.note)
+        assertEquals("با ثبتش، پرداخت «گوشی» حساب می‌شه.", toman.lede)
+        assertNull(toman.hint)
+
+        val gpt = plan().copy(unitId = "usd", unitAmount = 20.0)
+        val priced = installmentPayPrefill(installmentProgress(gpt, emptyMap(), emptyList(), first, rates = mapOf("usd" to 92_000.0)))
+        assertEquals(18_400_000L, priced.rial)
+        assertEquals("۲۰ دلار آمریکا با نرخ امروز؛ اگه با نرخ دیگه‌ای دادی، عوضش کن.", priced.hint)
+        // What the field is filled with saves back to that very Rial.
+        assertEquals(18_400_000L, tomanFieldToRial(rialToField(priced.rial!!)))
+
+        // No rate: no figure at all — never zero, never the price on the day it was saved — and why.
+        val unpriced = installmentPayPrefill(installmentProgress(gpt, emptyMap(), emptyList(), first))
+        assertNull(unpriced.rial)
+        assertEquals("نرخ دلار آمریکا رو نداریم، برای همین مبلغ خالیه؛ هرچی دادی رو بنویس.", unpriced.hint)
+    }
+
+    @Test
+    fun `a bill paid by hand is filed where its last payment was, never as a loan`() {
+        val rent = bill()
+        val paid = entry(first, 80_000_000)
+        val prefill = installmentPayPrefill(installmentProgress(rent, links(rent, paid.txn.ref to 80_000_000), listOf(paid), first + 40))
+        assertEquals("cat_shopping", prefill.categoryId)
+        assertEquals("اجاره", prefill.note)
+        assertNull(installmentPayPrefill(installmentProgress(rent, emptyMap(), emptyList(), first)).categoryId)
+    }
 }
 
 /** The one read the screen takes, against a real database: a plan is a plan and nothing else. */
@@ -882,6 +914,41 @@ class InstallmentsLedgerTest {
             assertEquals(setOf("s:gone:0"), edited.links.keys)
             assertEquals(10_000_000L, edited.paidRial)
             assertEquals(2, edited.paidCount)
+        } finally {
+            derived.close()
+            durable.close()
+        }
+    }
+
+    @Test
+    fun `a payment made by hand is one ledger row, spent once and paid once`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val durable = Room.inMemoryDatabaseBuilder(context, DurableDb::class.java).build()
+        val derived = Room.inMemoryDatabaseBuilder(context, DerivedDb::class.java).build()
+        try {
+            seedBuiltins(durable)
+            val now = System.currentTimeMillis()
+            val today = tehranDay(now)
+            durable.goals().put(newInstallment("plan", "گوشی", 10_000_000, 3, jalaliOf(today).day, now)!!)
+            putManualTxn(durable, "cash", now, -10_000_000, CAT_INSTALMENT, "", "گوشی", now, null, null, planId = "plan")
+            // The link a tick on the plan's sheet would have made: this row, this plan, this amount.
+            val link = durable.decisions().answerFor(manualRef("cash"), DecisionKind.INSTALLMENT)!!
+            assertEquals(InstallmentLink("plan", 10_000_000).encode(), link.value)
+            // Money coming in never pays a plan, whatever it was opened from.
+            putManualTxn(durable, "back", now, 10_000_000, "cat_income", "", "", now, null, null, planId = "plan")
+            assertNull(durable.decisions().answerFor(manualRef("back"), DecisionKind.INSTALLMENT))
+
+            derive(durable, derived, emptyMap(), now)
+            val view = ledgerView(derived, durable)
+            val plan = view.installments.single()
+            assertEquals(listOf(manualRef("cash")), plan.payments.map { it.txn.ref })
+            assertEquals(1, plan.paidCount)
+            assertEquals(10_000_000L, plan.paidRial)
+            // Still a real row of دفتر: in the month's spending once, under قسط و وام, with its note.
+            val row = view.entries.single { it.txn.ref == manualRef("cash") }
+            assertEquals(CAT_INSTALMENT, row.categoryId)
+            assertEquals("گوشی", row.note)
+            assertEquals(10_000_000L, currentMonthReport(view.entries, today).spentRial)
         } finally {
             derived.close()
             durable.close()

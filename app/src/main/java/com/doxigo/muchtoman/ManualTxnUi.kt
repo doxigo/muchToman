@@ -125,6 +125,10 @@ private val ClockMask = digitsMask(':', 2)
  * the row (see [typedOnto]); a bank whose messages are read keeps the figure its own message reports,
  * so the row is never counted twice. The answer is required only while a bank kept by hand is on
  * offer, because only there does a guess move the wrong figure.
+ *
+ * [prefill] is a plan's payment paid by hand ([installmentPayPrefill]): the amount, category and
+ * note filled in, the خرج/دخل choice gone — a payment only ever leaves — and a line saying the row
+ * will count as the plan's.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -135,6 +139,7 @@ fun ManualTxnSheet(
     accounts: List<BankAccount>,
     onSave: (signedRial: Long, categoryId: String?, merchant: String, note: String, at: Long, accountId: String?) -> Unit,
     onDismiss: () -> Unit,
+    prefill: ManualPrefill? = null,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val focus = LocalFocusManager.current
@@ -142,10 +147,10 @@ fun ManualTxnSheet(
     fun close(then: () -> Unit) = scope.hideThen(sheetState, then)
 
     var outgoing by rememberSaveable { mutableStateOf(true) }
-    var amount by rememberSaveable { mutableStateOf("") }
+    var amount by rememberSaveable { mutableStateOf(prefill?.rial?.let(::rialToField).orEmpty()) }
     var merchant by rememberSaveable { mutableStateOf("") }
-    var note by rememberSaveable { mutableStateOf("") }
-    var categoryId by rememberSaveable { mutableStateOf<String?>(null) }
+    var note by rememberSaveable { mutableStateOf(prefill?.note.orEmpty()) }
+    var categoryId by rememberSaveable { mutableStateOf(prefill?.categoryId) }
     // Null until she answers; blank is «نقد».
     var account by rememberSaveable { mutableStateOf<String?>(null) }
 
@@ -199,14 +204,17 @@ fun ManualTxnSheet(
                 .padding(bottom = Space.l),
         ) {
             SheetTitle("تراکنش دستی")
-
-            SheetLabel("خرج بود یا دخل؟")
-            SegmentedChoice(
-                options = listOf(true, false),
-                selected = outgoing,
-                label = { if (it) "خرج" else "دخل" },
-                onSelect = { outgoing = it },
-            )
+            if (prefill != null) {
+                Text(prefill.lede, fontSize = 13.sp, lineHeight = 22.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                SheetLabel("خرج بود یا دخل؟")
+                SegmentedChoice(
+                    options = listOf(true, false),
+                    selected = outgoing,
+                    label = { if (it) "خرج" else "دخل" },
+                    onSelect = { outgoing = it },
+                )
+            }
 
             SheetLabel("چقدر، به $moneyUnit")
             AmountField(
@@ -223,6 +231,9 @@ fun ManualTxnSheet(
                 // easy to misread by a factor of ten.
                 support = rial?.let { faWordsToman(tomanOf(it)).orEmpty() },
             )
+            prefill?.hint?.let {
+                Text(it, fontSize = 12.sp, lineHeight = 20.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
 
             if (accounts.isNotEmpty()) {
                 SheetLabel(if (outgoing) "از کدوم حساب؟" else "به کدوم حساب؟")

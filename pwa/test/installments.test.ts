@@ -10,9 +10,10 @@ import {
   inUnit, installmentLeftRial, installmentMonthlyFa, installmentPaidOfFa, installmentPaymentRial, installmentUnitChips,
   installmentUnitSearch, installmentUnitWordFa, installmentUnits, installmentsUnpriced, installmentsUnpricedFa,
   INSTALLMENT_OWED_NOTE, MAX_RATE_BP, annuityFactor, installmentImpliedFa, installmentInterestFa, installmentLoan, installmentOwedFa,
-  installmentPrincipalShare, installmentSplitFa, rateBpOf, ratePercentFa, rialOfPayments,
+  installmentPrincipalShare, installmentSplitFa, rateBpOf, ratePercentFa, rialOfPayments, installmentPayPrefill,
   INSTALLMENT_FIRST_LOCKED_FA, editedFirstDue, editedInstallment, installmentBelowLinkedFa, installmentEditFa,
 } from '../src/installments';
+import { CAT_INSTALMENT } from '../src/rules';
 import { catalog, resolveType } from '../src/catalog';
 import { dueSoon } from '../src/cheques';
 import { buildStory } from '../src/reports';
@@ -633,6 +634,32 @@ describe('a plan with interest (InstallmentsTest.kt)', () => {
     expect(rateBpOf('')).toBeNull();
     expect(rateBpOf('abc')).toBeNull();
     expect(ratePercentFa(2350)).toBe('۲۳٫۵٪');
+  });
+
+  it('paying by hand fills in one payment at the one door\'s price, and leaves it blank with no rate', () => {
+    const toman = installmentPayPrefill(installmentProgress(plan(), new Map(), [], first));
+    expect(toman).toEqual({ rial: 10_000_000, categoryId: CAT_INSTALMENT, note: 'گوشی', lede: 'با ثبتش، پرداخت «گوشی» حساب می‌شه.', hint: null });
+
+    const gpt = { ...plan(), unitId: 'usd', unitAmount: 20 };
+    const priced = installmentPayPrefill(installmentProgress(gpt, new Map(), [], first, '', { usd: 92_000 }));
+    expect(priced.rial).toBe(18_400_000);
+    expect(priced.hint).toBe('۲۰ دلار آمریکا با نرخ امروز؛ اگه با نرخ دیگه‌ای دادی، عوضش کن.');
+    // What the field is filled with saves back to that very Rial.
+    expect(tomanFieldToRial(rialToField(priced.rial!))).toBe(18_400_000);
+
+    // No rate: no figure at all — never zero, never the price on the day it was saved — and why.
+    const unpriced = installmentPayPrefill(installmentProgress(gpt, new Map(), [], first));
+    expect(unpriced.rial).toBeNull();
+    expect(unpriced.hint).toBe('نرخ دلار آمریکا رو نداریم، برای همین مبلغ خالیه؛ هرچی دادی رو بنویس.');
+  });
+
+  it('a bill paid by hand is filed where its last payment was, never as a loan', () => {
+    const rent = bill();
+    const paid = entry(first, 80_000_000);
+    const prefill = installmentPayPrefill(installmentProgress(rent, links(rent, [paid.txn.ref, 80_000_000]), [paid], first + 40));
+    expect(prefill.categoryId).toBe('cat_shopping');
+    expect(prefill.note).toBe('اجاره');
+    expect(installmentPayPrefill(installmentProgress(rent, new Map(), [], first)).categoryId).toBeNull();
   });
 });
 

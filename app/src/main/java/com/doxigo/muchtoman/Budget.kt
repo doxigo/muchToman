@@ -471,6 +471,12 @@ fun budgetNews(budgets: List<BudgetProgress>, said: List<BudgetMark>): BudgetNew
 // ─────────────────────────── how it is said ───────────────────────────
 
 /**
+ * How much of the cap is gone, as the card and خانه's row print it: [BudgetProgress.percent], truncated
+ * and unclamped, except at the edges — «<۱٪» once a coffee is in it, «>۹۹٪» short of the cap ([faShare]).
+ */
+fun budgetShareFa(budget: BudgetProgress): String = faShare(budget.share.toDouble(), budget.percent)
+
+/**
  * The one line a notification leads with: which category, and what has happened to its budget.
  *
  * The real percent, not the threshold it crossed. She is being told about her own money and «۸۳٪»

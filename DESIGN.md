@@ -142,7 +142,10 @@ Radius scale: field 14 · card 18 · group 22 · sheet 28 · hero 34 · pill ∞
   - **دارایی**: «به دلار» (the change pill's 30 days in Toman against the dollar's rate over the
     same days, and what that leaves in dollars) and «پولت کجاست» (the composition, largest first,
     led by the Toman share and what that Toman would have bought at the dollar of 30 days ago, in
-    the report's `barTint`). Both open the asset report.
+    the report's `barTint`). Both open the asset report. «به دلار» re-reads in coins or gold by a
+    `PillToggle` on its own line under the title (دلار / سکه امامی / گرم طلای ۱۸, remembered as
+    `lensUnit`, دلار by default): the total in that unit leads, then the same 30-day comparison
+    against that asset's recorded rate, or one quiet line saying the rate of that day is not on file.
   - **گزارش**: «این ماه» (income and spending, their bar, the three biggest spending categories as
     the report's own `CategoryShare` rows) and the one headline sentence under it.
 
@@ -288,6 +291,9 @@ mark only and never offered in the category picker.
   `Hero.warn` whenever any caution sentence is on the card, `Hero.mint` only when connected
   and fresh.
 - Figures truncate, never round up; large amounts are spelled out in words underneath.
+- A share of a whole is never a bare «۰٪» for something nor «۱۰۰٪» short of all: «<۱٪» and «>۹۹٪»,
+  the mark and its digits one LTR island, said «کمتر از ۱ درصد» aloud (`faShare`, `spokenFa`). A
+  change that moved says «<۰٫۱٪» where its one place would print «۰» (`faChange`).
 - Charts run LTR inside the RTL page; gain is green in both themes.
 - No gamification: no confetti, streaks, scores, or comparison.
 - Widget and launcher carry the same pair (Widget.kt constants, `widget_bg.xml`,

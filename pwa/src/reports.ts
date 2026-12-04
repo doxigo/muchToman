@@ -18,7 +18,7 @@ import { chequeInsight, pressingCheque } from './cheques';
 import type { ChequeAccount } from './cheques';
 import { INSTALLMENT_REMINDER_DEFAULT, inUnit, installmentIndexIn, installmentInsight, installmentsUnpricedFa, isBill, pressingInstallment } from './installments';
 import type { InstallmentProgress } from './installments';
-import { MONTHS, faCompact, faDigits, faNumber, faRate, moneyUnit, tomanOf } from './format';
+import { MONTHS, faCompact, faDigits, faNumber, faRate, faShare, moneyUnit, tomanOf } from './format';
 import { DAY_MS, TEHRAN_OFFSET_MS, jalaliDay, jalaliMonthLength, jalaliOf, weekStart } from './jalali';
 import type { Goal, LedgerEntry } from './model';
 import { PASS_THROUGH_CATEGORIES, usualSpelling } from './rules';
@@ -649,7 +649,8 @@ export interface Insight {
   tone: InsightTone;
 }
 
-const faPercent = (share: number): string => faNumber(Math.round(share * 100));
+/** A change of at least a whole percent (incomeInDollars says «مثل» under one), rounded. A share is faShare. */
+const faPercent = (change: number): string => faNumber(Math.round(change * 100));
 
 /**
  * What changed, in Persian, from figures computed before any of this ran. Templates, not
@@ -676,12 +677,12 @@ export function narrate(
     const beforeRate = before?.savingsRate ?? null;
     // A negative rate is not «−۲۹٪ remained»: nothing remained, she spent more than came in.
     let text: string;
-    if (rate < 0) text = `${head} ${faPercent(-rate)}٪ بیشتر از درآمدت خرج کردی.`;
-    else if (beforeRate == null) text = `${head} ${faPercent(rate)}٪ از درآمدت مونده.`;
-    else if (rate > beforeRate + 0.01) text = `${head} ${faPercent(rate)}٪ از درآمدت مونده؛ ${beforeNamed} ${faPercent(beforeRate)}٪ بود.`;
-    else if (rate < beforeRate - 0.01) text = `${head} ${faPercent(rate)}٪ از درآمدت مونده؛ ${beforeNamed} ${faPercent(beforeRate)}٪ بود.`;
-    else if (current) text = `پس‌اندازت مثل ${beforeNamed} شد: ${faPercent(rate)}٪.`;
-    else text = `پس‌انداز ${named} مثل ${beforeNamed}ش بود: ${faPercent(rate)}٪.`;
+    if (rate < 0) text = `${head} ${faShare(-rate)} بیشتر از درآمدت خرج کردی.`;
+    else if (beforeRate == null) text = `${head} ${faShare(rate)} از درآمدت مونده.`;
+    else if (rate > beforeRate + 0.01) text = `${head} ${faShare(rate)} از درآمدت مونده؛ ${beforeNamed} ${faShare(beforeRate)} بود.`;
+    else if (rate < beforeRate - 0.01) text = `${head} ${faShare(rate)} از درآمدت مونده؛ ${beforeNamed} ${faShare(beforeRate)} بود.`;
+    else if (current) text = `پس‌اندازت مثل ${beforeNamed} شد: ${faShare(rate)}.`;
+    else text = `پس‌انداز ${named} مثل ${beforeNamed}ش بود: ${faShare(rate)}.`;
     out.push({
       text,
       // A rate, never a Toman figure — and the why names everything the figure left out.
@@ -707,8 +708,8 @@ export function narrate(
       const lead = current && now.range.count === 1 ? '' : `در ${named} `;
       out.push({
         text: delta > 0
-          ? `${lead}سهم «${name}» از خرجت بیشتر شده: ${faPercent(share)}٪ از کل.`
-          : `${lead}سهم «${name}» از خرجت کمتر شده: ${faPercent(share)}٪ از کل.`,
+          ? `${lead}سهم «${name}» از خرجت بیشتر شده: ${faShare(share)} از کل.`
+          : `${lead}سهم «${name}» از خرجت کمتر شده: ${faShare(share)} از کل.`,
         why: `این دسته رو با ${beforeNamed} مقایسه کردیم.`,
         refs: inMonth.filter((e) => e.categoryFa === name).map((e) => e.txn.ref),
         tone: 'NEUTRAL',
@@ -730,7 +731,7 @@ export function narrate(
   if (share != null && now.transactions >= 5) {
     out.push({
       // The app earning its silence, which is the thing actually worth reporting.
-      text: `${faPercent(share)}٪ از ${faNumber(now.transactions)} تراکنش ${named} خودشون دسته‌بندی شدن.`,
+      text: `${faShare(share)} از ${faNumber(now.transactions)} تراکنش ${named} خودشون دسته‌بندی شدن.`,
       why: 'تراکنش‌هایی که بدون پرسیدن ازت دسته‌بندی شدن.',
       refs: monthRefs,
       tone: share >= 0.9 ? 'GOOD' : 'NEUTRAL',

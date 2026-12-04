@@ -15,8 +15,10 @@ import type { AssetType, Kind } from './catalog';
 import { AssetGlyph, assetGlyph } from './assetGlyph';
 import {
   clearWalletError, connectWallet, currentEffective, currentTotals, isWalletAddressFormatValid, nameOr, newHoldingId, rateSeries, recordSnapshot,
-  reinstateHolding, removeHolding, setExcluded, setHolding, setLabel, setOverride, setPaid, useWealthStatus,
+  reinstateHolding, removeHolding, setCar, setExcluded, setHolding, setLabel, setOverride, setPaid, useWealthStatus,
 } from './data';
+import { CAR_ID } from './cars';
+import { CarPicker, CarSection } from './carsUi';
 import { bankCaptionFa, bankStaleDays, bankStaleFa, bankSwitchFa, useLedger } from './derived';
 import type { BankAccountView } from './derived';
 import { ActRow, DeleteRow } from './editsUi';
@@ -25,7 +27,7 @@ import { DAY_MS } from './jalali';
 import { forgetAccount, setBankBalance, toggleBankDisabled } from './ledger';
 import { BankLogo, FundLogo, WalletNetworkLogo, hasFundLogo } from './logos';
 import { holdingKey } from './model';
-import type { WalletOption } from './model';
+import type { CarLink, WalletOption } from './model';
 import { closePage, closeSheet, openPage, openSheet, registerPage, registerSheet, showNotice } from './nav';
 import { paidForOnSave } from './paid';
 import { PaidSection, usePaidDraft } from './paidUi';
@@ -306,12 +308,16 @@ function EditHoldingSheet(props: { typeId: string; holdingKey: string }) {
   const [selectedNetwork, setSelectedNetwork] = useSeeded(() => linkedWallet?.network ?? walletOptions[0]?.network ?? '',
     [linkedWallet?.network, networksKey]);
   const [localWalletError, setLocalWalletError] = useState<string | null>(null);
+  // Which car, while she has one picked here: its price is then the amount, read rather than typed.
+  const [car, setCarDraft] = useState<CarLink | null>(() => holding?.car ?? null);
+  const [carToman, setCarToman] = useState<number | null>(() => (holding?.car ? holding.amount : null));
+  const [pickingCar, setPickingCar] = useState(false);
 
   const manualAmount = parseAmount(text);
   const selectedWallet = walletOptions.find((w) => w.network === selectedNetwork) ?? null;
   const linkedSelection = linkedWallet != null && linkedWallet.network === selectedNetwork &&
     linkedWallet.address === walletAddress.trim() && linkedWallet.contract === selectedWallet?.contract;
-  const amount = source === 'MANUAL' ? manualAmount : linkedSelection ? current : null;
+  const amount = car ? (carToman == null ? null : shownOf(carToman)) : source === 'MANUAL' ? manualAmount : linkedSelection ? current : null;
   const typedRate = (() => { const r = parseAmount(rateText); return r != null && r > 0 ? tomanOfShown(r) : null; })();
   // While she types a rate, the «یعنی …» preview follows it, so the override's effect shows first.
   const previewRate = editingRate ? typedRate ?? rate : rate;
@@ -362,6 +368,15 @@ function EditHoldingSheet(props: { typeId: string; holdingKey: string }) {
     // Never greyed out for an unfinished form — a dead button explains nothing — so a tap that
     // cannot save puts the reason under the field, with the keyboard out of its way.
     (document.activeElement as HTMLElement | null)?.blur();
+    if (car && carToman != null) {
+      if (paid.ok(day)) {
+        setCar(key, typeId, car, carToman);
+        nameIt();
+        paidIt();
+        closeSheet();
+      }
+      return;
+    }
     if (source === 'MANUAL') {
       setManualSubmitted(true);
       if (manualAmount != null && paid.ok(day)) {
@@ -392,16 +407,33 @@ function EditHoldingSheet(props: { typeId: string; holdingKey: string }) {
   const balanceCardShown = source === 'WALLET' && linkedSelection && current != null;
   const fetching = source === 'WALLET' && walletBusy;
 
+  const head = (
+    <div class="edit-head">
+      <AssetIcon type={type} size={42} />
+      <div class="grow">
+        <span>{holding ? (holding.label.trim() ? holding.label : type.fa) : type.fa}</span>
+        {holding?.label.trim() && <span>{type.fa}</span>}
+      </div>
+    </div>
+  );
+  // The picker takes the sheet over until she picks or backs out, as «خریدمش» does its own.
+  if (pickingCar) {
+    return (
+      <Sheet label={holding ? holding.label.trim() || type.fa : type.fa}>
+        <div class="home-sheet">
+          {head}
+          <CarPicker onPick={(picked, toman) => { setCarDraft(picked); setCarToman(toman); setPickingCar(false); }}
+            onClose={() => setPickingCar(false)} />
+          <div style={{ height: 'var(--l)' }} />
+        </div>
+      </Sheet>
+    );
+  }
+
   return (
     <Sheet label={holding ? holding.label.trim() || type.fa : type.fa}>
       <div class="home-sheet">
-        <div class="edit-head">
-          <AssetIcon type={type} size={42} />
-          <div class="grow">
-            <span>{holding ? (holding.label.trim() ? holding.label : type.fa) : type.fa}</span>
-            {holding?.label.trim() && <span>{type.fa}</span>}
-          </div>
-        </div>
+        {head}
 
         {/* Named, not renamed: the label on this holding of it — «تتر شخصی» beside «تتر مشترک». */}
         {!naming ? (
@@ -427,6 +459,13 @@ function EditHoldingSheet(props: { typeId: string; holdingKey: string }) {
           </>
         )}
 
+        {typeId === CAR_ID && (
+          <CarSection car={car} toman={carToman}
+            onPick={() => { (document.activeElement as HTMLElement | null)?.blur(); setPickingCar(true); }}
+            // Back to her own figure, starting from the price she was just shown.
+            onTypeOwn={() => { if (carToman != null) setText(fieldNumber(shownOf(carToman))); setCarDraft(null); setCarToman(null); }} />
+        )}
+
         {type.kind === 'CRYPTO' && (
           <>
             <SheetLabel>موجودی رو چطور وارد می‌کنی؟</SheetLabel>
@@ -445,7 +484,8 @@ function EditHoldingSheet(props: { typeId: string; holdingKey: string }) {
           </>
         )}
 
-        {source === 'MANUAL' ? (
+        {/* A picked car's card above is the amount; there is nothing here to type. */}
+        {car ? null : source === 'MANUAL' ? (
           <>
             <SheetLabel>{prompt}</SheetLabel>
             <div class="bare-label big-amount">

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { faCompact, faHeld, faNumber, faOrdinal, faSignedCompact, faSignedParts, faUsd, faWords, faWordsToman, fieldNumber, groupDigits, moneyUnit, parseAmount, readShowRialFrom, tomanOfShown } from '../src/format';
+import { faChange, faCompact, faHeld, faNumber, faOrdinal, faShare, faSignedCompact, faSignedParts, faUsd, faWords, faWordsToman, fieldNumber, groupDigits, ltrFigure, moneyUnit, parseAmount, readShowRialFrom, spokenFa, tomanOfShown } from '../src/format';
 import { rialToField, tomanFieldToRial } from '../src/installments';
 
 /** The phone's own FormatTest expectations, verbatim where they are literal. */
@@ -85,5 +85,41 @@ describe('format', () => {
     } finally {
       readShowRialFrom(() => false);
     }
+  });
+
+  it('a share is never a bare zero for something, nor a hundred short of all (MoneyTest)', () => {
+    expect(faShare(0)).toBe('۰٪');
+    expect(faShare(0.00004)).toBe(ltrFigure('<۱٪'));
+    expect(faShare(0.004)).toBe(ltrFigure('<۱٪'));
+    expect(faShare(0.005)).toBe(ltrFigure('<۱٪'));
+    expect(faShare(0.01)).toBe('۱٪');
+    expect(faShare(0.42)).toBe('۴۲٪');
+    expect(faShare(0.99)).toBe('۹۹٪');
+    expect(faShare(0.994)).toBe(ltrFigure('>۹۹٪'));
+    expect(faShare(0.996)).toBe(ltrFigure('>۹۹٪'));
+    expect(faShare(1)).toBe('۱۰۰٪');
+    expect(faShare(1.9)).toBe('۱۹۰٪');
+    expect(faShare(0.415, 41)).toBe('۴۱٪');
+    expect(faShare(0.004, 1)).toBe(ltrFigure('<۱٪'));
+    expect(faShare(0.996, 100)).toBe(ltrFigure('>۹۹٪'));
+    expect(faShare(1, 130)).toBe('۱۳۰٪');
+  });
+
+  it('a change that moved is never a bare zero under its caret', () => {
+    expect(faChange(0)).toBe('۰٪');
+    expect(faChange(0.04)).toBe(ltrFigure('<۰٫۱٪'));
+    expect(faChange(-0.04)).toBe(ltrFigure('<۰٫۱٪'));
+    expect(faChange(0.06)).toBe('۰٫۱٪');
+    expect(faChange(-12.5)).toBe('۱۲٫۵٪');
+    expect(faChange(0.09, '۰')).toBe(ltrFigure('<۰٫۱٪'));
+  });
+
+  it('a screen reader hears the edges in words', () => {
+    expect(spokenFa(faShare(0.004))).toBe('کمتر از ۱ درصد');
+    expect(spokenFa(faShare(0.996))).toBe('بیشتر از ۹۹ درصد');
+    expect(spokenFa(faChange(0.04))).toBe('کمتر از ۰٫۱ درصد');
+    expect(spokenFa(`${faShare(0.42)} از کل`)).toBe('۴۲ درصد از کل');
+    expect(spokenFa(`سهم «خوراکی»: ${faShare(0.004)} از کل.`)).toBe('سهم «خوراکی»: کمتر از ۱ درصد از کل.');
+    expect(spokenFa(faSignedCompact(400, false))).toBe(faSignedCompact(400, false));
   });
 });

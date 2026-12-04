@@ -32,12 +32,12 @@ import { readPlans, answerWorthIt } from './plans';
 import { currentMonthReport, reportMonthOf } from './reports';
 import { tehranDay, tehranDayStart } from './jalali';
 import {
-  bidi, faCompact, faDay, faDayMoment, faMoment, faNumber, faSignedCompact, faSignedParts, faWordsToman, tomanOf, moneyUnit,
+  bidi, faCompact, faDay, faDayMoment, faMoment, faNumber, faShare, faSignedCompact, faSignedParts, faWordsToman, tomanOf, moneyUnit,
 } from './format';
 import { closePage, closeSheet, openPage, openSheet, registerPage, registerSheet, registerTab, showNotice } from './nav';
 import { dataVersion, row, rows } from './state';
 import { CheckMark, SearchMark } from './icons';
-import { HeroPanel, PillButton, Screen, ScreenTitle, Sheet, SheetLabel, SheetTitle, SegmentedChoice, SignedFigure, SuggestionStrip, Switch, TitleAddButton } from './ui';
+import { HeroPanel, PillButton, Said, Screen, ScreenTitle, Sheet, SheetLabel, SheetTitle, SegmentedChoice, SignedFigure, SuggestionStrip, Switch, TitleAddButton } from './ui';
 import type { Category, LedgerEntry, Txn } from './model';
 
 // ---- words ------------------------------------------------------------------------------------
@@ -1064,7 +1064,7 @@ function DeckDone({ view, today, left, onAgain }: { view: LedgerView; today: num
         <p class="muted done-caption">هر رقمی که توی گزارش‌هاست، حالا تأییدشده‌ست.</p>
         {share != null && (
           <div class="done-share">
-            <span class="figure">{`${faNumber(Math.round(share * 100))}٪`}</span>
+            <span class="figure"><Said text={faShare(share)} /></span>
             <p class="muted">{`از ${faNumber(month.transactions)} تراکنش این ماه بدون پرسیدن ازت دسته‌بندی شد`}</p>
           </div>
         )}

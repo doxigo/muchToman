@@ -445,6 +445,22 @@ private fun AppScreens(
     // تقویم سررسیدها, a page behind آینده's door. Its sheets are its own: see [DuesCalendarScreen].
     var duesPage by rememberSaveable { mutableStateOf(false) }
     val loanType: (String) -> AssetType = { resolveType(it, state.coins, state.stocks) }
+    // «نقدی یا از جای دیگه دادم» on a plan's sheet, from آینده or the calendar: the manual sheet with
+    // this payment filled in, saving the row and its link in one write.
+    val payByHand: PayByHand = { progress, back ->
+        ManualTxnSheet(
+            categories = state.ledger.categories,
+            categoryUse = state.ledger.categoryUse,
+            notes = state.ledger.notes,
+            accounts = state.bankAccounts,
+            prefill = installmentPayPrefill(progress),
+            onSave = { rial, categoryId, merchant, note, at, accountId ->
+                vm.addManualTxn(rial, categoryId, merchant, note, at, accountId, planId = progress.plan.id)
+                back()
+            },
+            onDismiss = back,
+        )
+    }
 
     // One tab, not three booleans. Three could be true at once, and were: every screen was an
     // overlay with its own «بستن», so an overlay opened from an overlay left her somewhere the
@@ -850,6 +866,7 @@ private fun AppScreens(
             onEditInstallment = vm::editInstallment,
             installmentUnits = remember(state.coins, state.effective) { installmentUnits(catalog(state.coins), state.effective) },
             rates = state.effective,
+            payByHand = payByHand,
             onSaveCheque = vm::saveCheque,
             onDelete = vm::deleteGoal,
             onBack = { duesPage = false },
@@ -939,6 +956,18 @@ private fun AppScreens(
             state.history, state.rateHistory, System.currentTimeMillis() / DAY_MS,
             state.totals.toman, effective["usd"],
         )
+    }
+    // The same card read in coins or grams, when she has picked one — see [assetLens].
+    val lensUnit = state.lensUnit
+    val assetLens = remember(state.history, state.assetRates, state.totals.toman, effective[lensUnit.id], lensUnit) {
+        if (lensUnit == LensUnit.USD) {
+            null
+        } else {
+            assetLens(
+                state.history, state.assetRates[lensUnit.id].orEmpty(), System.currentTimeMillis() / DAY_MS,
+                state.totals.toman, effective[lensUnit.id],
+            )
+        }
     }
     val composition = remember(state.listHoldings, state.coins, effective, state.stocks) {
         compositionByKind(state.listHoldings, state.coins, effective, state.stocks)
@@ -1045,6 +1074,7 @@ private fun AppScreens(
               installmentUnits = remember(state.coins, state.effective) { installmentUnits(catalog(state.coins), state.effective) },
               rates = state.effective,
               onInstallmentPayment = vm::setInstallmentPayment,
+              payByHand = payByHand,
               cheques = state.ledger.cheques,
               bankAccounts = state.bankAccounts,
               reminderDays = state.installmentReminder,
@@ -1380,7 +1410,15 @@ private fun AppScreens(
                         Column(Modifier.padding(edge).padding(top = Space.xxl)) {
                             TabSectionHead(Tab.ASSETS, onOpen = { tab = Tab.ASSETS })
                             Spacer(Modifier.height(Space.s))
-                            lens?.let { DollarLensCard(it, onOpen = { openReport(ReportMode.ASSETS) }) }
+                            lens?.let {
+                                DollarLensCard(
+                                    it,
+                                    onOpen = { openReport(ReportMode.ASSETS) },
+                                    unit = lensUnit,
+                                    asset = assetLens,
+                                    onUnit = vm::setLensUnit,
+                                )
+                            }
                             if (composition.size > 1) {
                                 if (lens != null) Spacer(Modifier.height(Space.m))
                                 WhereMoneyIs(
@@ -1459,7 +1497,8 @@ private fun AppScreens(
                                 if (h.typeId == BANK_ID) banks = true
                                 else editing = Editing(h.typeId, h.key)
                             },
-                            note = if (h.typeId == BANK_ID) bankNote(state) else null,
+                            note = if (h.typeId == BANK_ID) bankNote(state)
+                            else h.car?.let { carNoteFa(it, System.currentTimeMillis()) },
                             wallet = h.wallet,
                             walletRefreshing = h.key in state.refreshingWallets,
                             walletError = state.walletErrors[h.key],
@@ -1625,6 +1664,7 @@ private fun AppScreens(
             onWalletEdit = { vm.clearWalletError(key) },
             onExcluded = { on -> vm.setExcluded(key, on) },
             onSaveManual = { amount -> vm.setHolding(key, typeId, amount); editing = null },
+            onSaveCar = { car, toman -> vm.setCar(key, typeId, car, toman); editing = null },
             onSaveWallet = { option, address, onSuccess ->
                 vm.connectWallet(key, typeId, option, address, onSuccess)
             },

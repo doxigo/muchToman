@@ -18,6 +18,8 @@ data class Wanted(
     /** Her own name for it; blank is the asset's own. */
     val label: String = "",
     val id: String,
+    /** A car picked from the market's list, as on [Holding.car]: [amount] is then its market price. */
+    val car: CarLink? = null,
 ) {
     fun nameOr(default: String): String = label.ifBlank { default }
 }
@@ -53,13 +55,19 @@ fun moveWanted(
         paidRial = paidRial,
         boughtOn = boughtOn,
         paidFor = paidForOnSave(paidRial, edited = true, item.amount, null, valuedInToman),
+        // The car she picked comes along, so the one she bought keeps its market price.
+        car = item.car,
     )
     return holdings + bought to wanted.filterNot { it.id == item.id }
 }
 
-/** Every id whose rate is recorded each day: what she holds and what she wants ([recordRates]). */
+/**
+ * Every id whose rate is recorded each day ([recordRates]): what she holds, what she wants, and the
+ * units خانه's «به دلار» card can read the total in, so their 30-day comparison has a day to start
+ * from whether or not she owns any.
+ */
 fun recordedRateIds(list: List<Holding>, wanted: List<Wanted>): Set<String> =
-    list.mapTo(HashSet()) { it.typeId } + wanted.map { it.typeId }
+    list.mapTo(HashSet()) { it.typeId } + wanted.map { it.typeId } + LensUnit.entries.map { it.id }
 
 // ─────────────────────────── the words ───────────────────────────
 

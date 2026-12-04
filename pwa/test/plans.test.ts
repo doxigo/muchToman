@@ -8,7 +8,7 @@ import { IDBFactory } from 'fake-indexeddb';
 import { BudgetLevel, BudgetPeriod } from '../src/budget';
 import { newCheque } from '../src/cheques';
 import { GoalKind } from '../src/goals';
-import { jalaliDay, tehranDayStart } from '../src/jalali';
+import { jalaliDay, jalaliOf, tehranDayStart } from '../src/jalali';
 import type { Goal } from '../src/model';
 import { entry, goalRow } from './plans-fixture';
 
@@ -90,6 +90,31 @@ describe('plans', () => {
     const [plan] = state.rows('goals');
     expect(plan.startsOn).toBe(first);
     expect(state.row('decisions', `installment:${paid.txn.ref}`)!.value).toBe(`${plan.id}:10000000`);
+  });
+
+  it('a payment made by hand is one ledger row, spent once and paid once', async () => {
+    const { newInstallment } = await import('../src/installments');
+    const { currentMonthReport } = await import('../src/reports');
+    const { tehranDay } = await import('../src/jalali');
+    const { CAT_INSTALMENT } = await import('../src/rules');
+    const now = Date.now();
+    const today = tehranDay(now);
+    state.put('goals', newInstallment('plan', 'گوشی', 10_000_000, 3, jalaliOf(today).day, now)!);
+    plans.payInstallmentByHand('plan', -10_000_000, CAT_INSTALMENT, '', 'گوشی', now, null);
+    const [row] = state.rows('manual');
+    // The link a tick on the plan's sheet would have made: this row, this plan, this amount.
+    expect(state.row('decisions', `installment:m:${row.id}`)!.value).toBe('plan:10000000');
+    // Money coming in never pays a plan, whatever it was opened from.
+    plans.payInstallmentByHand('plan', 10_000_000, 'cat_income', '', '', now, null);
+    expect(state.rows('decisions').filter((d) => d.kind === 'installment')).toHaveLength(1);
+
+    const view = derived.ledger();
+    const plan = plans.readPlans(view.allEntries, view.entries, now).installments[0];
+    expect(plan.payments.map((e) => e.txn.ref)).toEqual([`m:${row.id}`]);
+    expect([plan.paidCount, plan.paidRial]).toEqual([1, 10_000_000]);
+    // Still a real row of دفتر: in the month's spending once, with its note.
+    expect(view.entries.find((e) => e.txn.ref === `m:${row.id}`)!.note).toBe('گوشی');
+    expect(currentMonthReport(view.entries, today).spentRial).toBe(10_000_000);
   });
 
   it('an installment is read as one, and never as a savings goal', async () => {

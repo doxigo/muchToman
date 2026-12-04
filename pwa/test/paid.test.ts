@@ -6,7 +6,7 @@ import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
 import { applyRestore, browserPayload, openBackup, sealBackup } from '../src/backup';
 import { assetShareItems, computeTotals, configureWealth, effectiveRates, setHolding, setPaid, snapshotHistory } from '../src/data';
-import { faUsd } from '../src/format';
+import { faUsd, ltrFigure, spokenFa } from '../src/format';
 import { jalaliDay } from '../src/jalali';
 import type { Holding } from '../src/model';
 import {
@@ -36,6 +36,12 @@ describe('the gain since she bought', () => {
   it('percent truncates and the word carries the sign', () => {
     expect(paidGainFa(-20_000_000, -18.39)).toBe('۲۰ میلیون تومان ضرر، ۱۸٫۳٪');
     expect(paidGainFa(0.4, 0)).toBe('سر به سر');
+  });
+
+  it('a gain too small for its one place is under a tenth, never a bare zero', () => {
+    expect(paidGainFa(5_000, 0.04)).toBe(`۵ هزار تومان سود، ${ltrFigure('<۰٫۱٪')}`);
+    expect(paidUsdFa(-3, -0.09)).toBe(`به دلار: ${faUsd(3)} ضرر، ${ltrFigure('<۰٫۱٪')}`);
+    expect(spokenFa(paidGainFa(5_000, 0.04))).toBe('۵ هزار تومان سود، کمتر از ۰٫۱ درصد');
   });
 
   it('nothing honest to say is no line at all', () => {

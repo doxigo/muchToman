@@ -36,7 +36,7 @@ import {
 import type { Decision, Goal, LedgerEntry } from './model';
 import { loanAmountFa } from './loans';
 import type { Insight } from './reports';
-import { DecisionKind } from './rules';
+import { CAT_INSTALMENT, DecisionKind } from './rules';
 import { MAX_PLAUSIBLE_RIAL } from './sms';
 
 /**
@@ -681,6 +681,49 @@ export function billsLeftThisMonth(installments: InstallmentProgress[], today: n
 /** «این ماه هنوز ۱۲ میلیون تومان از خرج‌های ثابت مونده.» — [billsLeftThisMonth], said. */
 export function billsLeftFa(rial: number): string {
   return `این ماه هنوز ${faCompact(tomanOf(rial))} ${moneyUnit()} از خرج‌های ثابت مونده.`;
+}
+
+// ─────────────────────────── paid by hand ───────────────────────────
+
+/** The payments sheet's way to a payment no message reported. */
+export const INSTALLMENT_PAY_BY_HAND_FA = 'نقدی یا از جای دیگه دادم';
+
+/** Over it, when nothing in the ledger could be this payment. */
+export const INSTALLMENT_NO_CANDIDATES_FA = 'تراکنشی پیدا نشد که بخوره. اگه نقدی یا از جای دیگه دادی، همین‌جا ثبتش کن.';
+
+/**
+ * What [INSTALLMENT_PAY_BY_HAND_FA] opens the manual sheet with (Installments.kt ManualPrefill). The row
+ * it saves is an ordinary ledger row — spending in دخل و خرج once — and the same write links it to the
+ * plan, a payment of it once.
+ */
+export interface ManualPrefill {
+  /** One payment at today's rate; null leaves the amount to her, and [hint] says why. */
+  rial: number | null;
+  categoryId: string | null;
+  note: string;
+  /** Under the title: what saving does besides adding a row. */
+  lede: string;
+  /** Under the amount, on a plan in another unit: the rate the figure is at, or that there is none. */
+  hint: string | null;
+}
+
+/**
+ * [progress]'s next payment as a manual row: `paymentRial` (the one door's price), قسط و وام, the plan's
+ * name as the note. A bill is not a loan, so it takes the category its newest linked payment was filed
+ * under, or none for her to pick.
+ */
+export function installmentPayPrefill(progress: InstallmentProgress): ManualPrefill {
+  const { plan } = progress;
+  const type = resolveType(plan.unitId ?? '', new Map());
+  return {
+    rial: progress.paymentRial,
+    categoryId: isBill(plan) ? progress.payments[0]?.categoryId ?? null : CAT_INSTALMENT,
+    note: plan.nameFa,
+    lede: `با ثبتش، پرداخت «${plan.nameFa}» حساب می‌شه.`,
+    hint: !inUnit(plan) ? null
+      : progress.paymentRial == null ? `نرخ ${type.fa} رو نداریم، برای همین مبلغ خالیه؛ هرچی دادی رو بنویس.`
+      : `${installmentUnitsFa(plan, 1)} با نرخ امروز؛ اگه با نرخ دیگه‌ای دادی، عوضش کن.`,
+  };
 }
 
 // ─────────────────────────── on home ───────────────────────────

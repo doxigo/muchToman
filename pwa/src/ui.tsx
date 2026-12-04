@@ -8,7 +8,7 @@
 import type { ComponentChildren, JSX } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { closePage, closeSheet } from './nav';
-import { faWordsToman, groupDigits, parseAmount, tomanOfShown } from './format';
+import { faWordsToman, groupDigits, parseAmount, spokenFa, tomanOfShown } from './format';
 import { PlusMark } from './icons';
 
 export function ScreenTitle({ children }: { children: ComponentChildren }) {
@@ -160,6 +160,15 @@ export function SwitchRow({ title, sub, checked, onChange, disabled }: {
  */
 export function Live({ children }: { children?: ComponentChildren }) {
   return <div aria-live="polite">{children}</div>;
+}
+
+/**
+ * Text as shown, with its «<۱٪» figures (faShare, faChange) said in words to a screen reader —
+ * Report.kt's `semantics { contentDescription = spokenFa(text) }`. Plain text where there is none.
+ */
+export function Said({ text }: { text: string }) {
+  if (!/\u2066[<>]/.test(text)) return <>{text}</>;
+  return <><span aria-hidden="true">{text}</span><span class="sr-only">{spokenFa(text)}</span></>;
 }
 
 /** Delete, inside the sheet and nowhere else, under its save. */

@@ -86,7 +86,6 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.abs
-import kotlin.math.round
 import kotlin.math.roundToInt
 
 /**
@@ -490,12 +489,14 @@ private fun CompositionBar(
                 )
                 Spacer(Modifier.width(Space.s))
                 Text(kind.fa, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                // Parentheses, not a middot: beside Persian digits «·» reads as a zero.
+                val said = (usd?.let { faUsd(value / it) } ?: "${faCompact(value, 2, pad = true)} $moneyUnit") +
+                    " (${faShare(value / total)})"
                 Text(
-                    // Parentheses, not a middot: beside Persian digits «·» reads as a zero.
-                    (usd?.let { faUsd(value / it) } ?: "${faCompact(value, 2, pad = true)} $moneyUnit") +
-                        " (${faNumber(round(value / total * 100))}٪)",
+                    said,
                     fontSize = 13.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.semantics { contentDescription = spokenFa(said) },
                 )
             }
         }
@@ -577,9 +578,10 @@ private fun ChangeFigure(change: Change, usd: Boolean) {
                 ) {
                     TrendCaret(up = gained, tint = tone, box = 10.dp)
                     Spacer(Modifier.width(6.dp))
+                    val figure = change.percent?.let { faChange(it) } ?: if (gained) "بیشتر" else "کمتر"
                     Text(
-                        change.percent?.let { "${faDecimal(abs(it), 1)}٪" }
-                            ?: if (gained) "بیشتر" else "کمتر",
+                        figure,
+                        modifier = Modifier.semantics { contentDescription = spokenFa(figure) },
                         fontSize = 14.sp,
                         fontFamily = ModamFigures,
                         fontWeight = FontWeight.Bold,
@@ -2098,7 +2100,7 @@ private fun MemberShareRow(
 ) {
     val spoken = spokenOf(rial)
     val share = (rial.toFloat() / total).coerceIn(0f, 1f)
-    val pct = faNumber(percent?.toDouble() ?: round(share * 100.0))
+    val pct = faShare(rial.toDouble() / total, percent)
     Column(
         Modifier
             .fillMaxWidth()
@@ -2116,7 +2118,7 @@ private fun MemberShareRow(
             )
             .padding(vertical = Space.s)
             .semantics(mergeDescendants = true) {
-                contentDescription = "$name: $spoken، $pct درصد"
+                contentDescription = "$name: $spoken، ${spokenFa(pct)}"
             },
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -2136,7 +2138,7 @@ private fun MemberShareRow(
             }
             Spacer(Modifier.width(Space.s))
             Text(
-                "${pct}٪",
+                pct,
                 style = figureStyle(MaterialTheme.colorScheme.onSurfaceVariant, FontWeight.Bold),
                 fontSize = 12.sp,
                 textAlign = TextAlign.End,
@@ -2207,8 +2209,7 @@ internal fun CategoryShare(
             )
             .padding(vertical = Space.s)
             .semantics(mergeDescendants = true) {
-                contentDescription = "$name: $spoken، " +
-                    "${faNumber(round(share * 100.0))} درصد"
+                contentDescription = "$name: $spoken، ${spokenFa(faShare(rial.toDouble() / total))}"
             },
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -2249,7 +2250,7 @@ internal fun CategoryShare(
             )
             Spacer(Modifier.width(Space.s))
             Text(
-                "${faNumber(round(share * 100.0))}٪",
+                faShare(rial.toDouble() / total),
                 style = figureStyle(MaterialTheme.colorScheme.onSurfaceVariant, FontWeight.Bold),
                 fontSize = 12.sp,
                 textAlign = TextAlign.End,
@@ -2377,9 +2378,10 @@ private fun CategorySheet(
                 UsdAside(window.totalRial, aside)
                 window.share?.let { share ->
                     Spacer(Modifier.height(Space.xs))
+                    val said = "${faShare(share)} از ${if (window.income) "درآمد" else "خرج"} این بازه"
                     Text(
-                        "${faNumber(round(share * 100.0))}٪ از " +
-                            "${if (window.income) "درآمد" else "خرج"} این بازه",
+                        said,
+                        modifier = Modifier.semantics { contentDescription = spokenFa(said) },
                         fontSize = 13.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

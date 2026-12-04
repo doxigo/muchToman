@@ -19,7 +19,7 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import {
   BUDGET_PERIODS, BUDGET_TOTAL_FA, BudgetLevel, BudgetPeriod, budgetConflicts, budgetDaysLeftFa, budgetNoteFa,
-  budgetScopeFa, budgetScopeNoteFa, budgetTotalNoteFa,
+  budgetScopeFa, budgetScopeNoteFa, budgetShareFa, budgetTotalNoteFa,
 } from './budget';
 import type { BudgetProgress } from './budget';
 import { catalog, resolveType } from './catalog';
@@ -32,14 +32,15 @@ import type { CategoryGlyph } from './categoryIcon';
 import { useLedger } from './derived';
 import type { LedgerView } from './derived';
 import { requestFamilySync, useFamily } from './family';
-import { bidi, faCompact, faDate, faDay, faDigits, faNumber, faOrdinal, faWeekdayDate, fieldNumber, parseAmount, today as tehranToday, tomanOf, moneyUnit } from './format';
+import { bidi, faCompact, faDate, faDay, faDigits, faNumber, faOrdinal, faWeekdayDate, fieldNumber, parseAmount, spokenFa, today as tehranToday, tomanOf, moneyUnit } from './format';
 import { GOAL_COUNTING_FA, GOAL_HORIZONS, GoalHorizon, GoalKind, WORTH_IT_ANSWERS, goalNoteFa, goalWindowFa } from './goals';
 import type { GoalProgress } from './goals';
 import {
-  INSTALLMENT_FIRST_LOCKED_FA, INSTALLMENT_OWED_NOTE, MAX_INSTALLMENTS, NO_END, billNameSuggestions, billsLeftFa, billsLeftThisMonth,
+  INSTALLMENT_FIRST_LOCKED_FA, INSTALLMENT_NO_CANDIDATES_FA, INSTALLMENT_OWED_NOTE, INSTALLMENT_PAY_BY_HAND_FA, MAX_INSTALLMENTS, NO_END,
+  billNameSuggestions, billsLeftFa, billsLeftThisMonth,
   editedFirstDue, editedInstallment, firstInstallmentDue, inUnit, installmentBelowLinkedFa, installmentCount, installmentDueOn,
   installmentEditFa, installmentProgress, installmentImpliedFa, installmentInterestFa, installmentLeftFa,
-  installmentLineFa, installmentMonthlyFa, installmentNoteFa, installmentOwedFa, installmentPaidBy, installmentPaidOfFa,
+  installmentLineFa, installmentMonthlyFa, installmentNoteFa, installmentOwedFa, installmentPaidBy, installmentPaidOfFa, installmentPayPrefill,
   installmentSplitFa, installmentSummary,
   installmentUnitChips, installmentUnitSearch, installmentUnitTodayFa, installmentUnitWordFa, installmentUnits,
   installmentUpcomingIndex, installmentsUnpriced, installmentsUnpricedFa, isBill, rateBpOf, rialAt, rialToField, tomanFieldToRial,
@@ -49,11 +50,12 @@ import { jalaliMonthsAfter, jalaliOf, tehranDay } from './jalali';
 import { DuesSection } from './duesCalendarUi';
 import { LoansSection } from './loansUi';
 import { BankLogo } from './logos';
-import { DigitsField } from './manualTxn';
+import { DigitsField, ManualTxnSheet } from './manualTxn';
 import type { Category, Goal, LedgerEntry, Txn } from './model';
 import { closeSheet, openSheet, registerSheet, registerTab, showNotice } from './nav';
 import {
-  addBudget, addGoal, addInstallment, addInstallmentFrom, deleteGoal, editBudget, editGoal, editInstallment, keepBudget, readPlans,
+  addBudget, addGoal, addInstallment, addInstallmentFrom, deleteGoal, editBudget, editGoal, editInstallment, keepBudget,
+  payInstallmentByHand, readPlans,
   saveCheque, setChequePassed, setInstallmentPayment,
 } from './plans';
 import type { Plans } from './plans';
@@ -343,7 +345,7 @@ function BudgetCard({ budget, radius, custom, onOpen }: {
   const subtitle = [budget.period.everyFa, budget.window.fa, budgetScopeFa(budget)].filter((s) => s !== '').join(' • ');
   const spent = faCompact(tomanOf(budget.spentRial));
   const cap = faCompact(tomanOf(budget.capRial));
-  const label = `${budget.categoryFa}، ${subtitle}: ${spent} از ${cap} ${moneyUnit()}، ${faNumber(budget.percent)} درصد. ` +
+  const label = `${budget.categoryFa}، ${subtitle}: ${spent} از ${cap} ${moneyUnit()}، ${spokenFa(budgetShareFa(budget))}. ` +
     `${budgetDaysLeftFa(budget)}. ${note}`;
   return (
     <BandCard radius={radius} onOpen={onOpen} label={label} tone={budgetTone(budget.level)}>
@@ -357,7 +359,7 @@ function BudgetCard({ budget, radius, custom, onOpen }: {
       </span>
       <span class="plan-figure-row mt-m">
         <FitFigure text={bidi(`${spent} از ${cap}`)} />
-        <span class="figure plan-percent">{faNumber(budget.percent)}٪</span>
+        <span class="figure plan-percent">{budgetShareFa(budget)}</span>
       </span>
       <span class="mt-s"><Bar share={budget.share} /></span>
       <span class="plan-sub mt-s">{budgetDaysLeftFa(budget)}</span>
@@ -1041,16 +1043,28 @@ function InstallmentUnitChoice({ units, selected, onSelect }: { units: AssetType
 /**
  * Which transactions paid this plan, and the doors to editing it (InstallmentSheet) and deleting it. Two lists
  * of one row: linked and ticked, then the ones that could be a payment, its exact amount first. Cash
- * is entered in دفتر first like anything else, and then turns up here — no figure typed twice.
+ * has no message, so «نقدی یا از جای دیگه دادم» opens the manual sheet filled in for this payment, in
+ * this sheet's place: saved, the row is in دفتر like any other and already ticked here; backed out
+ * of, nothing is written and she is back on the plan. No figure typed twice.
  */
 function InstallmentPaymentsSheet({ id }: { id: string }) {
   const { plans } = usePlans();
   const paired = useFamily().paired;
   const close = useClose();
+  const [paying, setPaying] = useState(false);
   const progress = plans.installments.find((p) => p.plan.id === id) ?? null;
   useGone(progress == null, close);
   if (!progress) return null;
   const { plan } = progress;
+  if (paying) {
+    return (
+      <ManualTxnSheet prefill={installmentPayPrefill(progress)} onDismiss={() => setPaying(false)}
+        onSave={(rial, categoryId, merchant, note, at, account) => {
+          payInstallmentByHand(plan.id, rial, categoryId, merchant, note, at, account);
+          setPaying(false);
+        }} />
+    );
+  }
   const change = (entry: LedgerEntry, paid: boolean) => setInstallmentPayment(entry, paid ? plan.id : null);
   return (
     <Sheet onClose={() => close()} label={plan.nameFa}>
@@ -1073,8 +1087,9 @@ function InstallmentPaymentsSheet({ id }: { id: string }) {
         <>
           <SheetLabel>{isBill(plan) ? 'کدوم تراکنش پرداختش بود؟' : 'کدوم تراکنش پرداخت این قسط بود؟'}</SheetLabel>
           {progress.candidates.length === 0
-            ? <p class="plan-lede">تراکنشی پیدا نشد که بخوره. اگه نقدی دادی، اول توی دفتر دستی ثبتش کن.</p>
+            ? <p class="plan-lede">{INSTALLMENT_NO_CANDIDATES_FA}</p>
             : progress.candidates.map((entry) => <PaymentRow key={entry.txn.ref} entry={entry} paid={false} onChange={(v) => change(entry, v)} />)}
+          <div class="mt-m"><PillButton block label={INSTALLMENT_PAY_BY_HAND_FA} onClick={() => setPaying(true)} /></div>
         </>
       )}
       <div class="mt-l">

@@ -599,7 +599,7 @@ private fun ChangePill(change: Change, onClick: () -> Unit) {
     }
     val figure = when {
         flat -> "بدون تغییر"
-        change.percent != null -> "${faDecimal(abs(change.percent), 1)}٪"
+        change.percent != null -> faChange(change.percent)
         else -> faCompact(abs(change.delta))
     }
     val tail = when {
@@ -635,6 +635,7 @@ private fun ChangePill(change: Change, onClick: () -> Unit) {
                 fontFamily = ModamFigures,
                 fontWeight = FontWeight.Bold,
                 color = tone,
+                modifier = Modifier.semantics { contentDescription = spokenFa(figure) },
             )
         }
         Spacer(Modifier.width(Space.s))

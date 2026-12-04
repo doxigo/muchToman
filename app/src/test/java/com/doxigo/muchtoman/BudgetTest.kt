@@ -174,6 +174,18 @@ class BudgetTest {
     }
 
     @Test
+    fun `a budget barely touched or all but gone says so, not «۰٪» or the cap`() {
+        fun gone(rial: Long) = budgetProgress(budget(50_000_000), listOf(entry(first + 1, -rial)), first + 5)
+        assertEquals("۰٪", budgetShareFa(budgetProgress(budget(50_000_000), emptyList(), first + 5)))
+        assertEquals(0, gone(200_000).percent)
+        assertEquals(ltrFigure("<۱٪"), budgetShareFa(gone(200_000)))
+        assertEquals(99, gone(49_800_000).percent)
+        assertEquals(ltrFigure(">۹۹٪"), budgetShareFa(gone(49_800_000)))
+        assertEquals("۸۳٪", budgetShareFa(gone(41_600_000))) // truncated, as the notification says it
+        assertEquals("۱۳۰٪", budgetShareFa(gone(65_000_000)))
+    }
+
+    @Test
     fun `transfers and hidden duplicates are not spending here either`() {
         val rows = listOf(
             entry(first + 1, -10_000_000),

@@ -190,7 +190,7 @@ export function searchFold(s: string): string {
 }
 
 // ZWNJ and spaces vary by keyboard and source ("بیت‌کوین", "بیت کوین", "بیتکوین").
-const searchKey = (s: string): string => faLetters(s).replaceAll('‌', '').replaceAll(' ', '').toLowerCase();
+export const searchKey = (s: string): string => faLetters(s).replaceAll('‌', '').replaceAll(' ', '').toLowerCase();
 
 /** Found by the Persian name she reads, the latin one she may know it by, or the ticker. */
 export function matchesSearch(t: AssetType, query: string): boolean {

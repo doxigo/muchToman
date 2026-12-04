@@ -149,6 +149,49 @@ test('a wanted thing is priced under her holdings, then bought into them at toda
   await expect(page.getByRole('dialog', { name: 'سفر' }).getByRole('button', { name: 'حذف این دارایی' })).toBeVisible();
 });
 
+test('a car picked from the market\'s list is priced, and keeps that price when /cars stops answering', async ({ page, context }) => {
+  let down = false;
+  const cars: Record<string, unknown> = {
+    '/cars': { updatedAt: Date.now(), brands: [{ id: 'irankhodro', name: 'ایران خودرو' }, { id: 'saipa', name: 'سایپا' }] },
+    '/cars/irankhodro': { updatedAt: Date.now(), brand: 'ایران خودرو', models: [{ id: 'peugeot206', name: 'پژو 206', from: 1380, to: 1402 }] },
+    '/cars/irankhodro/peugeot206': { updatedAt: Date.now(), years: [{ year: 1402, trim: 'تیپ 3', toman: 2250000000 }, { year: 1401, trim: 'تیپ 3', toman: 2050000000 }] },
+  };
+  await context.route(/\/cars(\/|$)/, (route) => {
+    const body = cars[new URL(route.request().url()).pathname];
+    return down || !body ? route.fulfill({ status: 502, json: { code: 'unavailable' } }) : route.fulfill({ json: body });
+  });
+  await onboard(page);
+  await page.getByRole('tab', { name: 'دارایی' }).click();
+  await page.getByRole('button', { name: 'اضافه کردن دارایی' }).click();
+  await page.getByRole('dialog', { name: 'چی می‌خوای اضافه کنی؟' }).getByRole('button', { name: /^خودرو/ }).click();
+  const sheet = page.getByRole('dialog', { name: 'خودرو' });
+  await sheet.getByRole('button', { name: 'انتخاب از قیمت بازار' }).click();
+  await sheet.getByRole('textbox', { name: 'جستجو' }).fill('ایران');
+  await expect(sheet.getByRole('button', { name: 'سایپا' })).toHaveCount(0);
+  await sheet.getByRole('button', { name: 'ایران خودرو' }).click();
+  await sheet.getByRole('button', { name: /^پژو ۲۰۶/ }).click();
+  await sheet.getByRole('button', { name: /^۱۴۰۲/ }).click();
+  await expect(sheet.getByText('پژو ۲۰۶ مدل ۱۴۰۲')).toBeVisible();
+  await expect(sheet.getByText('قیمت بازار، همین الان')).toBeVisible();
+  await expect(sheet.getByText('قیمت برای تیپ ۳؛ اگه ماشینت تیپ بالاتریه، قیمت رو خودت بنویس.')).toBeVisible();
+  await sheet.getByRole('button', { name: 'ذخیره', exact: true }).click();
+  await expect(sheet).toHaveCount(0);
+  await expect(page.getByText('پژو ۲۰۶ مدل ۱۴۰۲، قیمت بازار')).toBeVisible();
+
+  // The source down for the next visit: the price stays, never «نرخش پیدا نشد».
+  down = true;
+  await page.reload();
+  await page.getByRole('tab', { name: 'دارایی' }).click();
+  await expect(page.getByText('پژو ۲۰۶ مدل ۱۴۰۲، قیمت بازار')).toBeVisible();
+  await expect(page.getByText('نرخش پیدا نشد')).toHaveCount(0);
+
+  // Typed over, it is hers again.
+  await page.getByRole('button', { name: /^خودرو/ }).click();
+  await sheet.getByRole('button', { name: 'قیمت رو خودم می‌نویسم' }).click();
+  await sheet.getByRole('button', { name: 'ذخیره', exact: true }).click();
+  await expect(page.getByText('دستی وارد شده')).toBeVisible();
+});
+
 test('the launcher shortcuts land on the sheet, the deck\'s tab and دارایی, once each', async ({ page }) => {
   await onboard(page);
   await page.goto('/?open=txn');
@@ -429,6 +472,35 @@ test('a budget counts this month against its cap', async ({ page }) => {
   await expect(card).toContainText('۲۵٪');
 });
 
+test('a budget barely touched says «<۱٪», the mark left of its digit, and in words to a screen reader', async ({ page }) => {
+  await onboard(page);
+  await addManual(page, '5000', 'نون', 'خواربار');
+  await page.getByRole('tab', { name: 'آینده' }).click();
+  await page.getByRole('button', { name: 'اولین بودجه' }).click();
+  const sheet = page.getByRole('dialog', { name: 'بودجهٔ تازه' });
+  await sheet.getByRole('button', { name: 'خواربار', exact: true }).click();
+  await sheet.getByRole('textbox', { name: 'سقف خرج به تومان' }).fill('1000000');
+  await sheet.getByRole('button', { name: 'ذخیره بودجه' }).click();
+  await expect(sheet).toHaveCount(0);
+  const card = page.getByRole('button', { name: /^خواربار،/ });
+  const percent = card.locator('.plan-percent');
+  await expect(percent).toHaveText('\u2066<۱٪\u2069');
+  await expect(card).toHaveAccessibleName(/کمتر از ۱ درصد\./);
+  // Laid out by the browser, not just typed: in this right-to-left card the «<» is drawn on the left
+  // of its «۱», pointing at nothing — bare, it would be mirrored and set after the figure.
+  const left = await percent.evaluate((el) => {
+    const text = el.firstChild as Text;
+    const at = (ch: string): number => {
+      const range = document.createRange();
+      range.setStart(text, text.data.indexOf(ch));
+      range.setEnd(text, text.data.indexOf(ch) + 1);
+      return range.getBoundingClientRect().left;
+    };
+    return at('<') < at('۱');
+  });
+  expect(left).toBe(true);
+});
+
 test('a bill has no count to ask and says this month\'s on its card', async ({ page }) => {
   await onboard(page);
   await page.getByRole('tab', { name: 'آینده' }).click();
@@ -544,6 +616,55 @@ test('a plan is edited in place from its sheet, its payment still linked and its
   await expect(edited).toContainText('قسط اول پرداخت شد.');
   await expect(edited.getByRole('checkbox', { checked: true })).toHaveCount(1);
   await expect(edited).toContainText('قسط پنجم');
+});
+
+test('a payment paid by hand is filed from the plan\'s sheet and counted as paid; backing out writes nothing', async ({ page }) => {
+  await onboard(page);
+  await page.getByRole('tab', { name: 'آینده' }).click();
+  await page.getByRole('button', { name: 'اولین قسط یا خرج ثابت' }).click();
+  const form = page.getByRole('dialog', { name: 'قسط تازه' });
+  await form.getByRole('textbox', { name: 'مثلاً گوشی، یا وام خونه' }).fill('گوشی');
+  await form.getByRole('textbox', { name: 'مبلغ هر قسط به تومان' }).pressSequentially('1000000');
+  await form.getByRole('textbox', { name: 'چند قسط مونده؟' }).fill('12');
+  await form.getByRole('button', { name: 'ذخیره قسط' }).click();
+  await expect(form).toHaveCount(0);
+
+  await page.getByRole('button', { name: /^گوشی/ }).click();
+  const plan = page.getByRole('dialog', { name: 'گوشی' });
+  await expect(plan).toContainText('تراکنشی پیدا نشد که بخوره. اگه نقدی یا از جای دیگه دادی، همین‌جا ثبتش کن.');
+  await plan.getByRole('button', { name: 'نقدی یا از جای دیگه دادم' }).click();
+  const txn = page.getByRole('dialog', { name: 'تراکنش دستی' });
+  await expect(txn).toContainText('با ثبتش، پرداخت «گوشی» حساب می‌شه.');
+  await expect(txn.getByRole('textbox', { name: 'مبلغ به تومان' })).toHaveValue('۱٬۰۰۰٬۰۰۰');
+  await expect(txn.getByRole('button', { name: 'قسط و وام، انتخاب‌شده' })).toBeVisible();
+  await expect(txn.getByRole('textbox', { name: 'توضیحات' })).toHaveValue('گوشی');
+  // A payment only ever leaves: no خرج/دخل to get wrong.
+  await expect(txn.getByText('خرج بود یا دخل؟')).toHaveCount(0);
+
+  // Backing out lands on the plan, with nothing written.
+  await txn.getByRole('button', { name: 'انصراف' }).click();
+  await expect(plan).toContainText('تراکنشی پیدا نشد که بخوره.');
+  await expect(plan).not.toContainText('پرداخت‌هایی که وصل کردی');
+  // Typed rows on disk; one only once the save below has run, so a cancel that wrote would leave two.
+  const stored = () => page.evaluate(() => new Promise<number>((resolve) => {
+    const open = indexedDB.open('muchtoman');
+    open.onsuccess = () => {
+      const count = open.result.transaction('local_v3').objectStore('local_v3').index('t').count('manual');
+      count.onsuccess = () => { open.result.close(); resolve(count.result); };
+    };
+  }));
+  expect(await stored()).toBe(0);
+
+  // Saved, it is back on the plan as the first payment, and in دفتر once.
+  await plan.getByRole('button', { name: 'نقدی یا از جای دیگه دادم' }).click();
+  await txn.getByRole('button', { name: 'ثبت تراکنش' }).click();
+  await expect(plan).toContainText('قسط اول پرداخت شد.');
+  await expect(plan).toContainText('پرداخت‌هایی که وصل کردی');
+  await expect(plan.getByRole('checkbox', { checked: true })).toHaveCount(1);
+  await expect.poll(stored).toBe(1);
+  await page.keyboard.press('Escape');
+  await page.getByRole('tab', { name: 'دفتر' }).click();
+  await expect(page.getByRole('button').filter({ hasText: signed('−۱', 'میلیون') })).toHaveCount(1);
 });
 
 test('joins a household and reads Android payloads that omit their defaults', async ({ page, context }) => {

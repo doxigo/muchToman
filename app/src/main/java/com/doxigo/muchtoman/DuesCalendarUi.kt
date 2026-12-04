@@ -104,6 +104,7 @@ internal fun DuesCalendarScreen(
     onEditInstallment: (String, String, Long, Int, Int, String, Double, Int?) -> Unit,
     installmentUnits: List<AssetType>,
     rates: Map<String, Double>,
+    payByHand: PayByHand,
     onSaveCheque: (String?, String, Long, Long, String) -> Unit,
     onDelete: (String) -> Unit,
     onBack: () -> Unit,
@@ -181,6 +182,7 @@ internal fun DuesCalendarScreen(
                 onDelete(progress.plan.id)
             },
             onDismiss = { openPlan = null },
+            payByHand = payByHand,
             onEdit = { openPlan = null; editingPlan = progress.plan.id },
         )
     }

@@ -16,15 +16,16 @@ import type { ComponentChildren } from 'preact';
 import { useMemo } from 'preact/hooks';
 import { ActIcon, CategoryIcon, categoryHue, customGlyphs, glyphOf } from './categoryIcon';
 import type { CategoryGlyph } from './categoryIcon';
+import { carNoteFa } from './cars';
 import { BANK_ID, KIND_FA, compositionByKind, holdingsByKind, resolveType, valuedInToman } from './catalog';
 import type { AssetType, Kind } from './catalog';
-import { changeOver, computeTotals, backupReminderDue, currentEffective, currentList, dollarLens, heldTomanCostUsd, nameOr, refreshAll, useWealthStatus } from './data';
-import type { Change, DollarLens, Totals } from './data';
+import { LENS_UNITS, assetLens, assetLensSpokenFa, changeOver, computeTotals, backupReminderDue, currentEffective, currentList, dollarLens, heldTomanCostUsd, lensAmountFa, lensChangeFa, lensNoHistoryFa, lensNoRateFa, lensUnitOf, lensWords, nameOr, refreshAll, useWealthStatus } from './data';
+import type { AssetLens, Change, DollarLens, LensUnit, Totals } from './data';
 import { bankCountNoteFa, useLedger } from './derived';
 import type { LedgerView } from './derived';
 import { familyAssetViews, setFamilyTotal, useFamily } from './family';
 import type { FamilyAssetView } from './family';
-import { bidi, faAgo, faCompact, faDay, faDecimal, faHeld, faNumber, faRate, faUsd, faWordsToman, tomanOf, usdOf, moneyUnit, shownOf } from './format';
+import { bidi, faAgo, faChange, faCompact, faDay, faDecimal, faHeld, faNumber, faRate, faShare, faUsd, faWordsToman, spokenFa, tomanOf, usdOf, moneyUnit, shownOf } from './format';
 import { Chevron, PersonMark, PlusMark, TabIcon, TrendCaret } from './icons';
 import type { TabId } from './icons';
 import { DAY_MS, tehranDay } from './jalali';
@@ -32,16 +33,16 @@ import { holdingKey } from './model';
 import type { Coin, Holding, LedgerEntry, WalletLink } from './model';
 import { openPage, openReport, openSheet, registerTab, selectTab } from './nav';
 import { readPlans } from './plans';
-import { BudgetLevel, budgetNoteFa } from './budget';
+import { BudgetLevel, budgetNoteFa, budgetShareFa } from './budget';
 import type { BudgetProgress } from './budget';
 import { chequeWhenFa, dueSoon } from './cheques';
 import type { DueItem } from './cheques';
 import { BankLogo } from './logos';
 import { buildStory, monthLeftFa } from './reports';
 import type { HomeStory } from './reports';
-import { BAR_TINT, CategoryShareRow, InsightCard, QuietStart, roundEven } from './report';
-import { dataVersion, pref, useData } from './state';
-import { ActionCircle, HeroPanel, PillToggle, ScreenTitle, Section, TitleAddButton } from './ui';
+import { BAR_TINT, CategoryShareRow, InsightCard, QuietStart } from './report';
+import { dataVersion, pref, setPref, useData } from './state';
+import { ActionCircle, HeroPanel, PillToggle, Said, ScreenTitle, Section, TitleAddButton } from './ui';
 import { AssetIcon, RowAmount, RowTitle, rateIn, useAutoSize, useNow } from './homeSheets';
 import { LoansHeroStrip } from './loansUi';
 import { WISHLIST_FA, wantedMissingFa, wantedName, wantedTotals } from './wishlist';
@@ -270,13 +271,13 @@ function ChangePill({ change, onClick }: { change: Change; onClick: () => void }
   const gained = change.delta > 0;
   const tone = flat ? 'var(--hero-muted)' : gained ? 'var(--hero-mint)' : 'var(--hero-warn)';
   const figure = flat ? 'بدون تغییر'
-    : change.percent != null ? `${faDecimal(Math.abs(change.percent), 1)}٪` : faCompact(Math.abs(change.delta));
+    : change.percent != null ? faChange(change.percent) : faCompact(Math.abs(change.delta));
   const tail = flat ? 'در ۳۰ روز گذشته' : gained ? 'بیشتر از ۳۰ روز پیش' : 'کمتر از ۳۰ روز پیش';
   return (
     <button type="button" class="hero-door" onClick={onClick}>
       <span class="pillbox figure" style={{ '--tone': tone }}>
         {!flat && <TrendCaret up={gained} color={tone} />}
-        {figure}
+        <Said text={figure} />
       </span>
       {tail}
       {/* The chevron is what makes a percentage on a green field a door rather than a statistic. */}
@@ -325,6 +326,13 @@ function TabSections({ view, total, effective, list, coins }: {
   const usd = rateIn(effective, 'usd');
   const lens = useMemo(() => dollarLens(history, rateHistory, Math.trunc(Date.now() / DAY_MS), total, usd),
     [history, rateHistory, total, usd]);
+  // The same card read in coins or grams, when she has picked one (data.ts assetLens).
+  const unit = lensUnitOf(pref('lensUnit'));
+  const assetRates = pref('assetRates');
+  const unitRate = rateIn(effective, unit.id);
+  const asset = useMemo(() => unit.id === 'usd' ? null
+    : assetLens(history, Object.hasOwn(assetRates, unit.id) ? assetRates[unit.id] : {}, Math.trunc(Date.now() / DAY_MS), total, unitRate),
+  [history, assetRates, total, unitRate, unit]);
   const composition = compositionByKind(list, coins, effective);
   return (
     <>
@@ -348,7 +356,7 @@ function TabSections({ view, total, effective, list, coins }: {
       {(lens || composition.length > 1) && (
         <section class="tab-section">
           <TabSectionHead tab="ASSETS" onOpen={() => selectTab('ASSETS')} />
-          {lens && <DollarLensCard lens={lens} />}
+          {lens && <DollarLensCard lens={lens} unit={unit} asset={asset} />}
           {composition.length > 1 && <WhereMoneyIs composition={composition} lens={lens} usdNow={usd} />}
         </section>
       )}
@@ -431,11 +439,11 @@ function BudgetLine({ budget, custom }: { budget: BudgetProgress; custom: Record
   const over = budget.overRial > 0;
   const tone = over ? 'var(--error)' : budget.level >= BudgetLevel.NEAR || budget.outpacing ? 'var(--secondary)' : 'var(--primary)';
   const hue = categoryHue(budget.categoryFa, custom);
-  const said = over ? 'از سقف گذشتی' : `${faNumber(budget.percent)}٪`;
+  const said = over ? 'از سقف گذشتی' : budgetShareFa(budget);
   const note = budgetNoteFa(budget);
   return (
     <button type="button" class="budget-line" onClick={() => selectTab('BUDGET')}
-      aria-label={`${budget.categoryFa}: ${over ? 'از سقف گذشتی' : `${faNumber(budget.percent)} درصد از سقف رفته`}${note ? `. ${note}` : ''}`}>
+      aria-label={`${budget.categoryFa}: ${over ? 'از سقف گذشتی' : `${spokenFa(said)} از سقف رفته`}${note ? `. ${note}` : ''}`}>
       <span class="budget-line-row">
         <span class="disc" style={{ width: '32px', height: '32px', background: `color-mix(in srgb, ${hue} 16%, transparent)` }}>
           <CategoryIcon glyph={glyphOf(budget.categoryFa, custom)} size={17} stroke={1.5} color={hue} />
@@ -568,7 +576,7 @@ function Holdings({ list, effective, coins, view, refreshing, errors }: {
                     rate={rateIn(effective, h.typeId)} excluded={h.excluded}
                     // The bank row is not hers to edit — its amount comes from the messages.
                     onClick={() => (bank ? openSheet('bank') : openSheet('editHolding', { typeId: h.typeId, holdingKey: holdingKey(h) }))}
-                    note={bank ? bankNote(view) : null} wallet={h.wallet}
+                    note={bank ? bankNote(view) : h.car ? carNoteFa(h.car, Date.now()) : null} wallet={h.wallet}
                     walletRefreshing={refreshing.has(holdingKey(h))} walletError={errors.get(holdingKey(h)) ?? null} />
                 );
               })}
@@ -599,7 +607,7 @@ function Wishlist({ effective, coins }: { effective: Record<string, number>; coi
           return (
             <HoldingRow key={w.id} type={type} name={wantedName(w, type.fa)} amount={w.amount} rate={rateIn(effective, w.typeId)}
               excluded={false} onClick={() => openSheet('wanted', { typeId: w.typeId, id: w.id })}
-              note={null} wallet={null} walletRefreshing={false} walletError={null} />
+              note={w.car ? carNoteFa(w.car, Date.now()) : null} wallet={null} walletRefreshing={false} walletError={null} />
           );
         })}
         <button type="button" class="band-row add-row" onClick={() => openSheet('pickType', { wish: true })}>
@@ -706,28 +714,67 @@ registerTab('ASSETS', { Component: AssetsTab });
  * Whether she is any richer, or the dollar simply went up (Home.kt DollarLensCard): the answer
  * first, then the two moves on one scale — hers in the spending-share colour, the dollar's muted,
  * because the dollar is the yardstick and not a second account.
+ *
+ * `unit` re-reads it in coins or grams of gold, chosen by the PillToggle on its own line under the
+ * title. A button cannot hold buttons, so this card alone is a div: its door is a button stretched
+ * under everything, and the toggle sits above the door (home.css .lens-card).
  */
-function DollarLensCard({ lens }: { lens: DollarLens }) {
-  const flat = Math.abs(lens.real) < 0.05;
-  const tone = flat ? 'var(--on-surface-variant)' : lens.real > 0 ? 'var(--tertiary)' : 'var(--error)';
-  const figure = flat ? 'بدون تغییر' : `${faDecimal(Math.abs(lens.real), 1)}٪`;
-  const tail = flat ? 'در ۳۰ روز گذشته' : lens.real > 0 ? 'بیشتر از ۳۰ روز پیش' : 'کمتر از ۳۰ روز پیش';
-  const top = Math.max(Math.abs(lens.wealth), Math.abs(lens.dollar));
+function DollarLensCard({ lens, unit, asset }: { lens: DollarLens; unit: LensUnit; asset: AssetLens | null }) {
+  const usd = unit.id === 'usd';
+  const [figure, tail] = lensChangeFa(lens.real);
+  const label = usd
+    ? `به دلار: ${figure} ${tail}. دارایی‌ات ${lensWords(lens.wealth)}، نرخ دلار ${lensWords(lens.dollar)}. برای گزارش دارایی باز کن`
+    : assetLensSpokenFa(unit, asset);
   return (
-    <HomeCard title="به دلار" onOpen={() => openReport('ASSETS')}
-      label={`به دلار: ${figure} ${tail}. دارایی‌ات ${lensWords(lens.wealth)}، نرخ دلار ${lensWords(lens.dollar)}. برای گزارش دارایی باز کن`}>
-      <LeadFigure figure={figure} tone={tone} tail={tail} up={flat ? undefined : lens.real > 0} />
-      <span class="lens-bars">
-        <LensBar label="دارایی‌ات" percent={lens.wealth} top={top} tint="var(--primary)" />
-        <LensBar label="نرخ دلار" percent={lens.dollar} top={top} tint="var(--on-surface-variant)" />
+    <div class="home-card lens-card">
+      <button type="button" class="lens-door" onClick={() => openReport('ASSETS')} aria-label={label} />
+      <span class="head" aria-hidden="true"><span>{unit.title}</span><Chevron size={18} /></span>
+      <PillToggle options={LENS_UNITS} selected={unit} label={(u) => u.fa} onSelect={(u) => setPref('lensUnit', u.id)} />
+      <span class="lens-body" aria-hidden="true">
+        {usd ? <LensChange lens={lens} unit={unit} lead /> : <AssetLensBody unit={unit} asset={asset} />}
       </span>
-    </HomeCard>
+    </div>
   );
 }
 
-const lensWords = (percent: number): string =>
-  Math.abs(percent) < 0.05 ? 'بدون تغییر'
-    : percent > 0 ? `${faDecimal(percent, 1)} درصد بیشتر` : `${faDecimal(-percent, 1)} درصد کمتر`;
+/** The verdict and its two bars, against whichever rate `unit` names (Home.kt LensChange). */
+function LensChange({ lens, unit, lead }: { lens: DollarLens; unit: LensUnit; lead: boolean }) {
+  const flat = Math.abs(lens.real) < 0.05;
+  const tone = flat ? 'var(--on-surface-variant)' : lens.real > 0 ? 'var(--tertiary)' : 'var(--error)';
+  const [figure, tail] = lensChangeFa(lens.real);
+  const up = flat ? undefined : lens.real > 0;
+  const top = Math.max(Math.abs(lens.wealth), Math.abs(lens.dollar));
+  return (
+    <>
+      {lead ? <LeadFigure figure={figure} tone={tone} tail={tail} up={up} /> : (
+        // Under the coin count it is the evidence, not the answer: the same words a size down.
+        <span class="lens-change">
+          <span class="figure" style={{ color: tone }}>{up != null && <TrendCaret up={up} color={tone} size={8} />}{figure}</span>
+          <span class="tail">{tail}</span>
+        </span>
+      )}
+      <span class="lens-bars">
+        <LensBar label="دارایی‌ات" percent={lens.wealth} top={top} tint="var(--primary)" />
+        <LensBar label={unit.rateFa} percent={lens.dollar} top={top} tint="var(--on-surface-variant)" />
+      </span>
+    </>
+  );
+}
+
+/**
+ * The total in coins or grams — «۱۲٫۴ سکه امامی» — then the dollar card's comparison against that
+ * asset's rate, when the base day's rate was recorded (Home.kt AssetLensBody). Without it, one
+ * quiet line says why; with no rate today, the words say that instead of a figure.
+ */
+function AssetLensBody({ unit, asset }: { unit: LensUnit; asset: AssetLens | null }) {
+  if (!asset) return <span class="lead-note ink">{lensNoRateFa(unit)}</span>;
+  return (
+    <>
+      <LeadFigure figure={lensAmountFa(asset.amount)} tone="var(--on-surface)" tail={unit.fa} />
+      {asset.change ? <LensChange lens={asset.change} unit={unit} lead={false} /> : <span class="lead-note">{lensNoHistoryFa(unit)}</span>}
+    </>
+  );
+}
 
 /** The shortest a lens bar is drawn while it still reads as a move rather than as none. */
 const LENS_FLOOR = 0.04;
@@ -746,10 +793,6 @@ function LensBar({ label, percent, top, tint }: { label: string; percent: number
     </span>
   );
 }
-
-/** A share as she would say it: whole percents, with a decimal only where the whole would be «۰». */
-const sharePercent = (share: number): string =>
-  share < 0.01 ? faDecimal(share * 100, 1) : faNumber(roundEven(share * 100));
 
 /**
  * What the total is made of, largest first (Home.kt WhereMoneyIs), led by the share that matters
@@ -770,8 +813,8 @@ function WhereMoneyIs({ composition, lens, usdNow }: {
     ? `با نرخ دلار ۳۰ روز پیش، همین پول تومنی ${bidi(faUsd(Math.abs(cost)))} ${cost > 0 ? 'بیشتر' : 'کمتر'} می‌ارزید.` : null;
   return (
     <HomeCard title="پولت کجاست" onOpen={() => openReport('ASSETS')}
-      label={`پولت کجاست: ${parts.map(([kind, v]) => `${KIND_FA[kind]} ${sharePercent(v / total)} درصد`).join('، ')}. ${costWords ? `${costWords} ` : ''}برای گزارش دارایی باز کن`}>
-      {toman != null && <LeadFigure figure={`${sharePercent(toman / total)}٪`} tone="var(--on-surface)" tail="از دارایی‌ات به تومانه" />}
+      label={`پولت کجاست: ${parts.map(([kind, v]) => `${KIND_FA[kind]} ${spokenFa(faShare(v / total))}`).join('، ')}. ${costWords ? `${costWords} ` : ''}برای گزارش دارایی باز کن`}>
+      {toman != null && <LeadFigure figure={faShare(toman / total)} tone="var(--on-surface)" tail="از دارایی‌ات به تومانه" />}
       {toman != null && costWords && <span class="lead-note">{costWords}</span>}
       {/* Floored like the month's bar: a sliver under the gap would be a kind she holds drawn as none. */}
       <span class="where-bar">
@@ -782,7 +825,7 @@ function WhereMoneyIs({ composition, lens, usdNow }: {
           <span key={kind} class="where-kind">
             <span class="dot" style={{ background: BAR_TINT[kind] }} />
             <span class="name">{KIND_FA[kind]}</span>
-            <span class="figure">{`${sharePercent(v / total)}٪`}</span>
+            <span class="figure">{faShare(v / total)}</span>
           </span>
         ))}
       </span>

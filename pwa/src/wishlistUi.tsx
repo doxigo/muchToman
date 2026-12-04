@@ -5,12 +5,14 @@
  */
 import { useState } from 'preact/hooks';
 import type { AssetType } from './catalog';
+import { CAR_ID } from './cars';
+import { CarPicker, CarSection } from './carsUi';
 import { resolveType, valuedInToman } from './catalog';
 import { currentEffective, rateSeries } from './data';
 import { bidi, faCompact, faWords, fieldNumber, moneyUnit, parseAmount, shownOf, showRial, today, tomanOfShown } from './format';
 import { AssetIcon, FitLine, rateIn } from './homeSheets';
 import { DAY_MS } from './jalali';
-import type { Wanted } from './model';
+import type { CarLink, Wanted } from './model';
 import { closeSheet, registerSheet, showNotice } from './nav';
 import { PaidSection, usePaidDraft } from './paidUi';
 import { RateTrend } from './rateTrend';
@@ -32,9 +34,14 @@ function WantedSheet({ typeId, id }: { typeId: string; id: string }) {
   const [labelText, setLabelText] = useState(() => item?.label ?? '');
   const [submitted, setSubmitted] = useState(false);
   const [buying, setBuying] = useState(false);
+  // A car she picked from the market's list: its price is then the amount — see cars.ts.
+  const [car, setCar] = useState<CarLink | null>(() => item?.car ?? null);
+  const [carToman, setCarToman] = useState<number | null>(() => (item?.car ? item.amount : null));
+  const [pickingCar, setPickingCar] = useState(false);
   const typed = parseAmount(text);
-  const amount = typed == null ? null : inMoney ? tomanOfShown(typed) : typed;
-  const draft: Wanted | null = amount == null ? null : { typeId, amount, label: labelText.trim().slice(0, 32), id };
+  const amount = car ? carToman : typed == null ? null : inMoney ? tomanOfShown(typed) : typed;
+  const draft: Wanted | null = amount == null ? null
+    : { typeId, amount, label: labelText.trim().slice(0, 32), id, ...(car ? { car } : {}) };
   const name = draft ? wantedName(draft, type.fa) : item ? wantedName(item, type.fa) : type.fa;
   const prompt = inMoney ? `قیمتش چند ${showRial() ? 'ریال' : 'تومن'}ه؟` : `چند ${bidi(type.unitFa)} می‌خوای؟`;
 
@@ -64,18 +71,30 @@ function WantedSheet({ typeId, id }: { typeId: string; id: string }) {
           </div>
         </div>
 
-        {buying && draft ? <BuyStep item={draft} type={type} rate={rate} name={name} onBack={() => setBuying(false)} /> : (
+        {buying && draft ? <BuyStep item={draft} type={type} rate={rate} name={name} onBack={() => setBuying(false)} />
+          : pickingCar ? (
+            <CarPicker onPick={(picked, toman) => { setCar(picked); setCarToman(toman); setPickingCar(false); }}
+              onClose={() => setPickingCar(false)} />
+          ) : (
           <>
-            <SheetLabel>{prompt}</SheetLabel>
-            <div class="bare-label big-amount">
-              <AmountField label={prompt} raw={text} decimals={9} words={false} autoFocus={item == null}
-                onRaw={(v) => { setText(v); setSubmitted(false); }} onEnter={save}
-                error={typed != null || (!text.trim() && !submitted) ? null
-                  : !text.trim() ? 'مقدارش رو بنویس.' : 'این عدد قابل خوندن نیست. فقط عدد وارد کن.'} />
-            </div>
-            {/* The figure she just typed, in words — the guard against an extra zero. */}
-            {typed != null && Number.isInteger(typed) && typed >= 1000 && (
-              <p class="edit-words">{`${faWords(typed)} ${bidi(inMoney ? moneyUnit() : type.unitFa)}`}</p>
+            {typeId === CAR_ID && (
+              <CarSection car={car} toman={carToman} onPick={() => { blur(); setPickingCar(true); }}
+                onTypeOwn={() => { if (carToman != null) setText(fieldNumber(shownOf(carToman))); setCar(null); setCarToman(null); }} />
+            )}
+            {!car && (
+              <>
+                <SheetLabel>{prompt}</SheetLabel>
+                <div class="bare-label big-amount">
+                  <AmountField label={prompt} raw={text} decimals={9} words={false} autoFocus={item == null}
+                    onRaw={(v) => { setText(v); setSubmitted(false); }} onEnter={save}
+                    error={typed != null || (!text.trim() && !submitted) ? null
+                      : !text.trim() ? 'مقدارش رو بنویس.' : 'این عدد قابل خوندن نیست. فقط عدد وارد کن.'} />
+                </div>
+                {/* The figure she just typed, in words — the guard against an extra zero. */}
+                {typed != null && Number.isInteger(typed) && typed >= 1000 && (
+                  <p class="edit-words">{`${faWords(typed)} ${bidi(inMoney ? moneyUnit() : type.unitFa)}`}</p>
+                )}
+              </>
             )}
 
             {!inMoney && (

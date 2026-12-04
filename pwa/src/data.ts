@@ -3,17 +3,18 @@
  * with the ledger; where Kotlin summed `bankTotal(bankAccounts, disabledBanks)` this takes the
  * figure as `bankToman` — null when there are no bank accounts to show at all.
  *
- * Network: `/rates` and `/wallet-balance` are fetched same-origin (the sync Worker proxies both;
+ * Network: `/rates`, `/cars` and `/wallet-balance` are fetched same-origin (the sync Worker proxies both;
  * the page's CSP is connect-src 'self'), and coin logos are rewritten to its `/coin-icon` proxy.
  * There is no APK update note in a browser, so the payload's `latest` is dropped unread.
  */
 import { useEffect, useState } from 'preact/hooks';
+import { refreshCars } from './cars';
 import { BANK_ID, TOMAN_BY_DEFINITION, TOMAN_ID, catalogOrdered, resolveType } from './catalog';
 import type { Stock } from './catalog';
-import { faCompact, faNumber, moneyUnit } from './format';
+import { faCompact, faDecimal, faHeld, faNumber, moneyUnit } from './format';
 import { DAY_MS } from './jalali';
 import { holdingKey } from './model';
-import type { Coin, Holding, Rates, WalletLink, WalletOption } from './model';
+import type { CarLink, Coin, Holding, Rates, WalletLink, WalletOption } from './model';
 import { sanitizeQuips } from './quips';
 import { BANKS, MAX_PLAUSIBLE_RIAL, bankFa } from './sms';
 import { batch, pref, setPref } from './state';
@@ -346,6 +347,65 @@ export function dollarLens(history: Record<string, number>, rateHistory: Record<
  */
 export const heldTomanCostUsd = (lens: DollarLens, toman: number, usdNow: number): number =>
   toman / usdNow * lens.dollar / 100;
+
+/**
+ * What خانه's «به دلار» card reads the total in (Data.kt LensUnit). Dollars unless she picks
+ * otherwise, so nobody's card changes on its own; `id` is the catalog id and the stored choice.
+ */
+export interface LensUnit { id: string; fa: string; title: string; asset: string; rateFa: string }
+export const LENS_UNITS: LensUnit[] = [
+  { id: 'usd', fa: 'دلار', title: 'به دلار', asset: 'دلار', rateFa: 'نرخ دلار' },
+  { id: 'coin_emami', fa: 'سکه امامی', title: 'به سکه', asset: 'سکه امامی', rateFa: 'نرخ سکه' },
+  { id: 'gold18', fa: 'گرم طلای ۱۸', title: 'به طلا', asset: 'طلای ۱۸', rateFa: 'نرخ طلا' },
+];
+/** A stored choice back to its unit: nothing stored, or anything unknown, is dollars. */
+export const lensUnitOf = (id: string | null | undefined): LensUnit => LENS_UNITS.find((u) => u.id === id) ?? LENS_UNITS[0];
+
+/**
+ * The total in coins or grams (Data.kt AssetLens): today's total over today's rate, and the dollar
+ * card's own comparison against this asset's recorded rate — null when the base day's rate is not
+ * on file, which the card says rather than borrowing a neighbour's.
+ */
+export interface AssetLens { amount: number; change: DollarLens | null }
+
+/** Null with no rate today: no figure at all, never a zero. */
+export function assetLens(history: Record<string, number>, series: Record<string, number>, today: number,
+  current: number, rateNow: number | null | undefined, windowDays = 30): AssetLens | null {
+  if (rateNow == null || !(rateNow > 0) || !Number.isFinite(rateNow)) return null;
+  return { amount: current / rateNow, change: dollarLens(history, series, today, current, rateNow, windowDays) };
+}
+
+/** «۱۲٫۴»: truncated to one place, two under one, and never a bare «۰». */
+export const lensAmountFa = (amount: number): string =>
+  amount >= 1 ? faHeld(amount, 1) : amount >= 0.01 ? faHeld(amount, 2) : `کمتر از ${faHeld(0.01, 2)}`;
+
+/** No rate for the unit today, in the paid line's words (paid.ts PAID_NO_USD_FA). */
+export const lensNoRateFa = (unit: LensUnit): string => `نرخ امروز ${unit.asset} رو نداریم؛ ${unit.title} حساب نشد.`;
+
+/** Why a coin or gold card has no comparison: the base day's rate was never recorded. */
+export const lensNoHistoryFa = (unit: LensUnit): string => `نرخ ۳۰ روز پیش ${unit.asset} رو نداریم؛ برای همین مقایسه‌ای نیست.`;
+
+/** «۴٫۲٪ کمتر از ۳۰ روز پیش» split as the card sets it: the figure, then the words it finishes. */
+export const lensChangeFa = (real: number): [string, string] =>
+  Math.abs(real) < 0.05 ? ['بدون تغییر', 'در ۳۰ روز گذشته']
+    : [`${faDecimal(Math.abs(real), 1)}٪`, real > 0 ? 'بیشتر از ۳۰ روز پیش' : 'کمتر از ۳۰ روز پیش'];
+
+/** «۸ درصد بیشتر»: one bar's move, as the card's sentence says it. */
+export const lensWords = (percent: number): string =>
+  Math.abs(percent) < 0.05 ? 'بدون تغییر'
+    : percent > 0 ? `${faDecimal(percent, 1)} درصد بیشتر` : `${faDecimal(-percent, 1)} درصد کمتر`;
+
+/** The coin or gold card as one spoken sentence — what the eye gets from it, in order. */
+export function assetLensSpokenFa(unit: LensUnit, lens: AssetLens | null): string {
+  let body: string;
+  if (!lens) body = lensNoRateFa(unit);
+  else if (!lens.change) body = `${lensAmountFa(lens.amount)} ${unit.fa}. ${lensNoHistoryFa(unit)}`;
+  else {
+    const [figure, tail] = lensChangeFa(lens.change.real);
+    body = `${lensAmountFa(lens.amount)} ${unit.fa}، ${figure} ${tail}. دارایی‌ات ${lensWords(lens.change.wealth)}، ${unit.rateFa} ${lensWords(lens.change.dollar)}.`;
+  }
+  return `${unit.title}: ${body} برای گزارش دارایی باز کن`;
+}
 
 /**
  * Overrides over fetched rates, and rate 1 pinned on top of both for Toman, the bank balances
@@ -722,8 +782,9 @@ export function recordSnapshot(countedBefore?: Totals, now = Date.now()): void {
   // Stale rates refuse today's point, but the rebase still stands.
   const list = currentList();
   const day = snapshotDay(base, pref('rateHistory'), list, currentEffective(), rates?.updatedAt ?? 0, now,
-    // What she wants to buy is charted too, never counted — see wishlist.ts.
-    pref('assetRates'), rates?.toman ?? {}, [...list, ...pref('wanted')].map((h) => h.typeId));
+    // What she wants to buy is charted too, never counted — see wishlist.ts — and the units خانه's
+    // «به دلار» card reads the total in, so their comparison has a day to start from (Wishlist.kt recordedRateIds).
+    pref('assetRates'), rates?.toman ?? {}, [...[...list, ...pref('wanted')].map((h) => h.typeId), ...LENS_UNITS.map((u) => u.id)]);
   const next = day?.history ?? base;
   if (!sameRecord(next, history)) setPref('history', next);
   if (day && !sameRecord(day.rates, pref('rateHistory'))) setPref('rateHistory', day.rates);
@@ -751,18 +812,30 @@ export function setHoldings(list: Holding[]): void {
  * is made: the picker hands out a fresh key. Copied, not rebuilt, so an edit never un-excludes
  * a set-aside asset nor drops her name for it.
  */
-function saveHolding(key: string, typeId: string, amount: number, wallet: WalletLink | null): void {
+function saveHolding(key: string, typeId: string, amount: number, wallet: WalletLink | null, car: CarLink | null = null): void {
   const list = pref('holdings');
   const next = list.some((h) => holdingKey(h) === key)
-    ? list.map((h) => (holdingKey(h) === key ? { ...h, amount, wallet } : h))
-    : [...list, { typeId, amount, excluded: false, wallet, label: '', id: key }];
+    ? list.map((h) => (holdingKey(h) === key ? withCar({ ...h, amount, wallet }, car) : h))
+    : [...list, withCar({ typeId, amount, excluded: false, wallet, label: '', id: key }, car)];
   persist(catalogOrdered(next));
 }
 
-/** Typing an amount is taking it over by hand: any wallet link goes. */
+/** `car` set, or the key gone — absent, as on every holding saved before it, rather than null. */
+function withCar(h: Holding, car: CarLink | null): Holding {
+  const next = { ...h };
+  delete next.car;
+  return car ? { ...next, car } : next;
+}
+
+/** Typing an amount is taking it over by hand: any wallet link goes, and any picked car. */
 export function setHolding(key: string, typeId: string, amount: number): void {
   saveHolding(key, typeId, amount, null);
   setStatus({ walletErrors: without(status.walletErrors, [key]) });
+}
+
+/** A car she picked from the market's list, at the price the picker showed her — see cars.ts. */
+export function setCar(key: string, typeId: string, car: CarLink, toman: number): void {
+  saveHolding(key, typeId, toman, null, car);
 }
 
 /** Her own name for a holding, or blank to go back to the asset's own. */
@@ -905,6 +978,7 @@ export async function refreshRates(): Promise<void> {
   setStatus({ loading: false, error: failure });
   recordSnapshot();
   void fillRateGaps();
+  void refreshCars();
 }
 
 /**
