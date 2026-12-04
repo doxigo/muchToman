@@ -55,6 +55,20 @@ class MoneyTest {
     }
 
     @Test
+    fun `a holding's adjust writes what its preview promised, and never below nothing`() {
+        // 38.5 g of gold (dec 3): binary noise from 0.1 + 0.2 is erased, the amount's own places kept.
+        assertEquals("41", adjustedField(38.5, 2.5, 1, 3))
+        assertEquals("36", adjustedField(38.5, 2.5, -1, 3))
+        assertEquals("0.3", adjustedField(0.1, 0.2, 1, 3))
+        // A dust balance past the asset's places keeps its own.
+        assertEquals("0.1234568", adjustedField(0.1234567, 0.0000001, 1, 2))
+        assertEquals("0", adjustedField(4.0, 4.0, -1, 0))
+        assertNull(adjustedField(4.0, 5.0, -1, 0))
+        assertEquals("اضافه کنی می‌شه ۴۱ گرم، کم کنی ۳۶ گرم.", adjustOutcomeFa("41", "36", "گرم"))
+        assertEquals("اضافه کنی می‌شه ۱۲٬۵۰۰٬۰۰۰ تومان.", adjustOutcomeFa("12500000", null, "تومان"))
+    }
+
+    @Test
     fun `rejects nonsense instead of guessing`() {
         assertNull(parseAmount("abc"))
         assertNull(parseAmount("۱۲۳x"))

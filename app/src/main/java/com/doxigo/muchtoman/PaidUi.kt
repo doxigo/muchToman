@@ -80,7 +80,9 @@ internal fun PaidSection(
 ) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     if (!draft.open) {
-        PillButton("قیمت خریدش رو بنویس", { draft.open = true }, Modifier.padding(top = Space.m))
+        // The section closed, not a pill hanging off the rate line above it: it stands where
+        // «چند خریدی؟» will open, with a section's air over it (SheetLabel's).
+        PillButton("قیمت خریدش رو بنویس", { draft.open = true }, Modifier.padding(top = Space.xxl))
         return
     }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { faChange, faCompact, faHeld, faNumber, faOrdinal, faShare, faSignedCompact, faSignedParts, faUsd, faWords, faWordsToman, fieldNumber, groupDigits, ltrFigure, moneyUnit, parseAmount, readShowRialFrom, spokenFa, tomanOfShown } from '../src/format';
+import { adjustOutcomeFa, adjustedField, faChange, faCompact, faHeld, faNumber, faOrdinal, faShare, faSignedCompact, faSignedParts, faUsd, faWords, faWordsToman, fieldNumber, groupDigits, ltrFigure, moneyUnit, parseAmount, readShowRialFrom, spokenFa, tomanOfShown } from '../src/format';
 import { rialToField, tomanFieldToRial } from '../src/installments';
 
 /** The phone's own FormatTest expectations, verbatim where they are literal. */
@@ -56,6 +56,17 @@ describe('format', () => {
     expect(fieldNumber(1e-7)).toBe('0.0000001');
     expect(fieldNumber(0)).toBe('0');
     for (const v of [1.43, 0.4, 0.1234567, 10_709.13, 1e-7, 187_350.5]) expect(parseAmount(fieldNumber(v))).toBe(v);
+  });
+
+  it("a holding's adjust writes what its preview promised, and never below nothing (MoneyTest)", () => {
+    expect(adjustedField(38.5, 2.5, 1, 3)).toBe('41');
+    expect(adjustedField(38.5, 2.5, -1, 3)).toBe('36');
+    expect(adjustedField(0.1, 0.2, 1, 3)).toBe('0.3');
+    expect(adjustedField(0.1234567, 0.0000001, 1, 2)).toBe('0.1234568');
+    expect(adjustedField(4, 4, -1, 0)).toBe('0');
+    expect(adjustedField(4, 5, -1, 0)).toBeNull();
+    expect(adjustOutcomeFa('41', '36', 'گرم')).toBe('اضافه کنی می‌شه ۴۱ گرم، کم کنی ۳۶ گرم.');
+    expect(adjustOutcomeFa('12500000', null, 'تومان')).toBe('اضافه کنی می‌شه ۱۲٬۵۰۰٬۰۰۰ تومان.');
   });
 
   it('keeps the sign on the digits', () => {

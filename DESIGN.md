@@ -252,6 +252,17 @@ confirming) and دارایی's bank row counts it («۱ قدیمی»); a bank sh
 quiet — its row says «دستی» and when she wrote it. A **door** that leads elsewhere
 (the backup reminder) is a card with a chevron, not a pill.
 
+**A secondary act ends the line it works on.** On a holding's sheet the name's pill ends the title
+line (the title wraps rather than cut), «اضافه یا کم کردن» ends the amount's own question
+(`SheetLabel(act = …)`, `.sheet-label-line`) and «تغییر نرخ» the rate's; the one door to a closed
+section, «قیمت خریدش رو بنویس», stands where «چند خریدی؟» opens, with a section's air over it. On lines
+of their own they were four loose pills at three alignments, and the adjust split the amount from its
+«یعنی …». Open, the adjust is a panel under the amount — `surfaceContainer`, `Radius.card`, the
+«یعنی …» card's sibling — holding its question with the unit («چقدر گرم اضافه یا کم شده؟»), the change,
+a line under it saying what each side makes the amount, and «اضافه کن» / «کم کن» in equal cells; the
+pill that opened it reads «بستن». A pill may lead with a pen mark (`lead`, children on the PWA), never
+a typed «＋».
+
 **A commit never greys out.** It is `PRIMARY` from the moment the sheet opens, and a tap on an
 unfinished form saves nothing: it lets go of focus (the keyboard was covering the words) and
 raises a sentence under each field that is in the way — «مبلغش رو بنویس.», «دسته‌اش رو انتخاب
