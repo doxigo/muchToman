@@ -227,6 +227,14 @@ which link actually answered.
   costs no time when that one fails. The Iranian sources carry the Tehran premium. USD prices
   are cross-rated through whatever dollar rate the fiat chain produced. A build where any source
   failed logs `rates build degraded` with its `sources` (Workers Logs).
+- **Cars:** `hamrah-mechanic.com/carprice/`, its own path rather than `/rates`, so a phone with
+  no car never downloads it. `GET /cars` lists brands, `/cars/<brand>` its models with their
+  year span, `/cars/<brand>/<model>` one Toman price per year with the trim it is for; each is
+  one upstream page, read from its Next.js data on first ask and cached 12 hours per colo, and
+  a path is checked against the level above before anything is fetched. No second source: it is
+  the one public source found that prices used cars by year (bama.ir and iranjib quote only new
+  cars; Divar and khodro45 value one car at a time through a form). It sits behind ArvanCloud,
+  as bitpin does; not yet probed from the edge.
 - **Wallet balances:** mempool.space for Bitcoin, JSON-RPC for supported EVM networks and
   Solana, and TronGrid for TRON. These calls use public addresses only and are read-only.
 
