@@ -23,8 +23,20 @@ import kotlin.math.roundToLong
  *
  * ponytail: private only. A household plan needs its links to travel with it, which is a new sync
  * record kind and so a server deploy before any client; add it when two people pay one plan.
- * Editing a plan is delete-and-add for the same reason budgets keep their category — a plan with a
- * different amount or length is a different plan — until somebody's loan actually changes terms.
+ *
+ * ## Editing — the same plan, changed
+ *
+ * Rent goes up every year, so a plan is edited in place ([editedInstallment]): the same row and id,
+ * so every payment linked to it stays linked. Name, amount, unit, rate, count, and قسط or خرج ثابت
+ * can all change. Two things the links settle: once one is linked the first due stays put — the
+ * payments are counted from it — and the count can't go below the payments linked.
+ *
+ * A new amount counts for every due, the ones gone by too: the plan has one amount, and its
+ * progress is read off the links the same way after an edit as before ([installmentEditFa] says
+ * under the amount what that does to the whole and to what is behind).
+ *
+ * ponytail: one amount for the whole plan. A rent that is 10 million until مهر and 12 after needs an
+ * amount per stretch of months; add it when a raise reading as «behind» actually bothers somebody.
  *
  * ## Bills — «خرج ثابت»
  *
@@ -387,6 +399,11 @@ data class InstallmentProgress(
      * Empty once the plan is paid off.
      */
     val candidates: List<LedgerEntry>,
+    /**
+     * Her links to this plan by the transaction each is on, the forgotten ones too — what an edit
+     * keeps, how many payments it may not go below, and what [installmentEditFa] re-counts.
+     */
+    val links: Map<String, InstallmentLink> = emptyMap(),
 ) {
     /** A due day went by without its payment. Said as a fact, in words; colour only confirms it. */
     val behind: Boolean get() = overdueCount > 0
@@ -458,7 +475,76 @@ fun installmentProgress(
                     .thenByDescending { it.txn.day },
             )
             .take(INSTALLMENT_CANDIDATES),
+        links = mine,
     )
+}
+
+// ─────────────────────────── editing ───────────────────────────
+
+/**
+ * [plan] with her edited answers, or null when they are not a plan or ask what its links forbid.
+ *
+ * The same id, so every link stays on it. [count] is the whole plan's, from its first due — not
+ * «what is left» as on a new plan, since the payments it has are on it — or [NO_END] for a bill.
+ * With any payment [linked] the first due stays where it is and [dayOfMonth] is not read: every
+ * payment is counted from that date. With none, the day moves within the first due's own month,
+ * never to another, which would drop dues gone by from what she owes without a word. Fewer
+ * payments than are linked is refused: each link paid a due the plan has to still have.
+ */
+fun editedInstallment(
+    plan: Goal,
+    linked: Int,
+    nameFa: String,
+    paymentRial: Long,
+    count: Int,
+    dayOfMonth: Int,
+    now: Long,
+    mineId: String = "",
+    unitId: String = "",
+    unitAmount: Double = 0.0,
+    rateBp: Int? = null,
+): Goal? {
+    if ((count != NO_END && count < linked) || dayOfMonth !in 1..31) return null
+    val first = editedFirstDue(plan, linked, dayOfMonth)
+    return newInstallment(plan.id, nameFa, paymentRial, count, dayOfMonth, now, mineId, first, unitId, unitAmount, rateBp)
+        ?.copy(createdAt = plan.createdAt, ownerMemberId = plan.ownerMemberId)
+}
+
+/** Where an edited plan's first due falls: where it was once a payment is [linked], else [dayOfMonth] of its month. */
+fun editedFirstDue(plan: Goal, linked: Int, dayOfMonth: Int): Long {
+    if (linked > 0) return plan.startsOn
+    val start = jalaliOf(plan.startsOn)
+    return jalaliDay(start.year, start.month, minOf(dayOfMonth, jalaliMonthLength(start.year, start.month)))
+}
+
+/** Under the day once a payment is linked: why it no longer moves. */
+const val INSTALLMENT_FIRST_LOCKED_FA = "چون پرداخت بهش وصل کردی، اولین سررسید دیگه عوض نمی‌شه؛ پرداخت‌ها از همین تاریخ شمرده می‌شن."
+
+/** «۳ پرداخت بهش وصل کردی؛ کمتر از ۳ قسط نمی‌شه.» — a count below what is linked, refused. */
+fun installmentBelowLinkedFa(linked: Int): String =
+    "${faNumber(linked.toDouble())} پرداخت بهش وصل کردی؛ کمتر از ${faNumber(linked.toDouble())} قسط نمی‌شه."
+
+/**
+ * Under the amount while she edits: what the answers do to the whole and to what is behind, read
+ * off the same links ([after] is [installmentProgress] of the edited plan). Null when neither moves.
+ */
+fun installmentEditFa(before: InstallmentProgress, after: InstallmentProgress): String? {
+    if (after.done && !before.done) return "با این تغییر، همه‌ی قسط‌ها پرداخت‌شده حساب می‌شه."
+    val total = installmentWholeFa(after)?.takeIf { it != installmentWholeFa(before) }?.let { "جمع کل قسط‌ها می‌شه $it" }
+    val behind = when {
+        after.overdueCount == before.overdueCount && after.overdueRial == before.overdueRial -> null
+        after.behind -> "${installmentAmountFa(after.plan, after.overdueCount, after.overdueRial)} از سررسیدهای گذشته پرداخت‌نشده حساب می‌شه"
+        else -> "از سررسیدهای گذشته چیزی پرداخت‌نشده نمی‌مونه"
+    }
+    val said = listOfNotNull(total, behind).ifEmpty { return null }
+    return "با این تغییر، ${said.joinToString(" و ")}."
+}
+
+/** A plan's whole, as its card says it — in Toman, or in its own unit. Null for a bill. */
+private fun installmentWholeFa(progress: InstallmentProgress): String? {
+    val count = progress.count ?: return null
+    if (progress.plan.inUnit) return installmentUnitsFa(progress.plan, count)
+    return progress.totalRial?.let { "${faCompact(tomanOf(it))} $moneyUnit" }
 }
 
 /**

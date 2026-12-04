@@ -11,6 +11,7 @@ import {
   installmentUnitSearch, installmentUnitWordFa, installmentUnits, installmentsUnpriced, installmentsUnpricedFa,
   INSTALLMENT_OWED_NOTE, MAX_RATE_BP, annuityFactor, installmentImpliedFa, installmentInterestFa, installmentLoan, installmentOwedFa,
   installmentPrincipalShare, installmentSplitFa, rateBpOf, ratePercentFa, rialOfPayments, installmentPayPrefill,
+  INSTALLMENT_FIRST_LOCKED_FA, editedFirstDue, editedInstallment, installmentBelowLinkedFa, installmentEditFa,
 } from '../src/installments';
 import { CAT_INSTALMENT } from '../src/rules';
 import { catalog, resolveType } from '../src/catalog';
@@ -659,5 +660,106 @@ describe('a plan with interest (InstallmentsTest.kt)', () => {
     expect(prefill.categoryId).toBe('cat_shopping');
     expect(prefill.note).toBe('اجاره');
     expect(installmentPayPrefill(installmentProgress(rent, new Map(), [], first)).categoryId).toBeNull();
+  });
+});
+
+describe('a plan edited in place (InstallmentsTest.kt)', () => {
+  const editNow = tehranDayStart(first) + 10 * 3_600_000;
+  const loan = (rateBp: number | null = 2400): Goal => ({ ...plan('loan', 10_000_000, 12), ...(rateBp != null ? { rateBp } : {}) });
+
+  it('keeps its id, so every payment linked to it stays linked', () => {
+    const p = { ...plan(), createdAt: 7 };
+    const paid = entry(first, 10_000_000);
+    const decisions: Decision[] = [{
+      id: 'd1', ref: paid.txn.ref, kind: 'installment', value: encodeInstallmentLink({ planId: p.id, rial: 10_000_000 }),
+      createdAt: 0, updatedAt: 0, deleted: false, memberId: '', familyRef: '',
+    }];
+    const edited = editedInstallment(p, 1, ' گوشی سامسونگ ', 12_000_000, 5, 31, editNow)!;
+    expect(edited).toMatchObject({ id: p.id, nameFa: 'گوشی سامسونگ', targetRial: 12_000_000, createdAt: 7, updatedAt: editNow, shared: false });
+    expect(installmentCount(edited)).toBe(5);
+    const linked = installmentLinks(decisions, [edited]);
+    expect([...linked.keys()]).toEqual([paid.txn.ref]);
+    const progress = installmentProgress(edited, linked, [paid], first);
+    expect(progress.payments).toEqual([paid]);
+    expect(progress.links).toEqual(linked);
+  });
+
+  it('once a payment is linked the first due stays put, and with none it moves inside its own month', () => {
+    const p = plan();
+    expect(editedInstallment(p, 1, 'گوشی', 10_000_000, 3, 10, editNow)!.startsOn).toBe(first);
+    expect(editedFirstDue(p, 1, 10)).toBe(first);
+    const moved = editedInstallment(p, 0, 'گوشی', 10_000_000, 3, 10, editNow)!;
+    expect(moved.startsOn).toBe(jalaliDay(1405, 6, 10));
+    expect(moved.endsOn).toBe(jalaliDay(1405, 8, 10));
+    expect(editedFirstDue({ ...p, startsOn: jalaliDay(1405, 7, 5) }, 0, 31)).toBe(jalaliDay(1405, 7, 30));
+    expect(INSTALLMENT_FIRST_LOCKED_FA).toBe('چون پرداخت بهش وصل کردی، اولین سررسید دیگه عوض نمی‌شه؛ پرداخت‌ها از همین تاریخ شمرده می‌شن.');
+  });
+
+  it('refuses a count below the payments linked, and says so', () => {
+    const p = plan('phone', 10_000_000, 6);
+    expect(editedInstallment(p, 3, 'گوشی', 10_000_000, 2, 31, editNow)).toBeNull();
+    expect(installmentCount(editedInstallment(p, 3, 'گوشی', 10_000_000, 3, 31, editNow)!)).toBe(3);
+    expect(installmentBelowLinkedFa(3)).toBe('۳ پرداخت بهش وصل کردی؛ کمتر از ۳ قسط نمی‌شه.');
+    expect(editedInstallment(p, 0, ' ', 10_000_000, 3, 31, editNow)).toBeNull();
+    expect(editedInstallment(p, 0, 'گوشی', 0, 3, 31, editNow)).toBeNull();
+    expect(editedInstallment(p, 0, 'گوشی', 10_000_000, MAX_INSTALLMENTS + 1, 31, editNow)).toBeNull();
+    const asBill = editedInstallment(loan(), 3, 'وام', 10_000_000, NO_END, 31, editNow, '', '', 0, 2400)!;
+    expect(isBill(asBill)).toBe(true);
+    expect(asBill.rateBp).toBeUndefined();
+    const back = editedInstallment(asBill, 3, 'وام', 10_000_000, 12, 31, editNow, '', '', 0, 2400)!;
+    expect(installmentCount(back)).toBe(12);
+    expect(back.rateBp).toBe(2400);
+    expect(back.startsOn).toBe(first);
+  });
+
+  it("re-prices on a change of unit or rate, its links counted the edited plan's way", () => {
+    const p = loan(null);
+    const three = links(p, ['a', 10_000_000], ['b', 10_000_000], ['c', 10_000_000]);
+    const inUsd = editedInstallment(p, 3, 'وام', 18_000_000, 12, 31, editNow, '', 'usd', 20, 2400)!;
+    const priced = installmentProgress(inUsd, three, [], first, '', dollars);
+    expect(priced.paymentRial).toBe(18_400_000);
+    expect(priced.paidCount).toBe(3);
+    expect(installmentOwedFa(priced)).toBe('اصل بدهیِ مونده: ۱۶۳٫۲۴ دلار آمریکا، حدود ۱۵ میلیون تومان');
+    const inToman = editedInstallment(inUsd, 3, 'وام', 10_000_000, 12, 31, editNow, '', '', 0, 2400)!;
+    expect(inUnit(inToman)).toBe(false);
+    expect(inToman.unitAmount).toBeUndefined();
+    const back = installmentProgress(inToman, three, [], first, '', dollars);
+    expect(back.paymentRial).toBe(10_000_000);
+    expect(back.paidCount).toBe(3);
+    expect(installmentOwedFa(back)).toBe('اصل بدهیِ مونده: ۸٫۱ میلیون تومان');
+    const plain = editedInstallment(inToman, 3, 'وام', 10_000_000, 12, 31, editNow)!;
+    expect(installmentOwedFa(installmentProgress(plain, three, [], first))).toBeNull();
+  });
+
+  it('says under the amount what an edit does to the whole and to what is behind', () => {
+    const rent = bill();
+    const day = jalaliMonthsAfter(first, 2) + 1;
+    const before = installmentProgress(rent, links(rent, ['a', 80_000_000], ['b', 80_000_000], ['c', 80_000_000]), [], day);
+    expect(before.behind).toBe(false);
+    const raised = editedInstallment(rent, 3, 'اجاره', 90_000_000, NO_END, 31, editNow)!;
+    const after = installmentProgress(raised, before.links, before.payments, day);
+    expect(installmentEditFa(before, after)).toBe('با این تغییر، ۳ میلیون تومان از سررسیدهای گذشته پرداخت‌نشده حساب می‌شه.');
+    expect(installmentEditFa(before, before)).toBeNull();
+    expect(installmentEditFa(after, before)).toBe('با این تغییر، از سررسیدهای گذشته چیزی پرداخت‌نشده نمی‌مونه.');
+
+    const phone = plan();
+    const one = installmentProgress(phone, links(phone, ['a', 10_000_000]), [], first);
+    const longer = installmentProgress(editedInstallment(phone, 1, 'گوشی', 10_000_000, 5, 31, editNow)!, one.links, one.payments, first);
+    expect(installmentEditFa(one, longer)).toBe('با این تغییر، جمع کل قسط‌ها می‌شه ۵ میلیون تومان.');
+
+    const second = jalaliMonthsAfter(first, 1);
+    const two = installmentProgress(phone, links(phone, ['a', 10_000_000], ['b', 10_000_000]), [], second + 1);
+    const dearer = installmentProgress(editedInstallment(phone, 2, 'گوشی', 12_000_000, 3, 31, editNow)!, two.links, two.payments, second + 1);
+    expect(installmentEditFa(two, dearer))
+      .toBe('با این تغییر، جمع کل قسط‌ها می‌شه ۳٫۶ میلیون تومان و ۴۰۰ هزار تومان از سررسیدهای گذشته پرداخت‌نشده حساب می‌شه.');
+
+    const half = installmentProgress(phone, links(phone, ['a', 5_000_000], ['b', 5_000_000], ['c', 5_000_000]), [], first);
+    const cheap = installmentProgress(editedInstallment(phone, 3, 'گوشی', 5_000_000, 3, 31, editNow)!, half.links, half.payments, first);
+    expect(installmentEditFa(half, cheap)).toBe('با این تغییر، همه‌ی قسط‌ها پرداخت‌شده حساب می‌شه.');
+
+    const gpt = inDollars();
+    const usd = installmentProgress(gpt, new Map(), [], first, '', dollars);
+    const more = installmentProgress(editedInstallment(gpt, 0, 'چت‌جی‌پی‌تی', 23_000_000, 3, 31, editNow, '', 'usd', 25)!, new Map(), [], first, '', dollars);
+    expect(installmentEditFa(usd, more)).toBe('با این تغییر، جمع کل قسط‌ها می‌شه ۷۵ دلار آمریکا.');
   });
 });

@@ -585,6 +585,39 @@ test('a loan with a rate splits each payment and says roughly what settling earl
   await expect(plan).toContainText('سود کل قسط‌ها با سالی ۲۴٪: ۱٫۴ میلیون تومان');
 });
 
+test('a plan is edited in place from its sheet, its payment still linked and its first due locked', async ({ page }) => {
+  await onboard(page);
+  await addManual(page, '1000000', 'فروشگاه', 'خواربار');
+  await page.getByRole('tab', { name: 'آینده' }).click();
+  await page.getByRole('button', { name: 'اولین قسط یا خرج ثابت' }).click();
+  const add = page.getByRole('dialog', { name: 'قسط تازه' });
+  await add.getByRole('textbox', { name: 'مثلاً گوشی، یا وام خونه' }).fill('گوشی');
+  await add.getByRole('textbox', { name: 'مبلغ هر قسط به تومان' }).pressSequentially('1000000');
+  await add.getByRole('textbox', { name: 'چند قسط مونده؟' }).fill('3');
+  await add.getByRole('button', { name: 'ذخیره قسط' }).click();
+  await expect(add).toHaveCount(0);
+  await page.getByRole('button', { name: /^گوشی/ }).click();
+  const plan = page.getByRole('dialog', { name: 'گوشی' });
+  await plan.getByRole('checkbox').first().check();
+  await expect(plan).toContainText('پرداخت‌هایی که وصل کردی');
+
+  await plan.getByRole('button', { name: 'ویرایش قسط' }).click();
+  const edit = page.getByRole('dialog', { name: 'ویرایش قسط' });
+  // A payment is linked: the day is not asked, and the sheet says why.
+  await expect(edit).toContainText('چون پرداخت بهش وصل کردی، اولین سررسید دیگه عوض نمی‌شه');
+  await expect(edit.getByText('چندمِ هر ماه سررسیده؟')).toHaveCount(0);
+  await expect(edit.getByRole('textbox', { name: 'کلاً چند قسطه؟' })).toHaveValue('۳');
+  await edit.getByRole('textbox', { name: 'مثلاً گوشی، یا وام خونه' }).fill('گوشی نو');
+  await edit.getByRole('textbox', { name: 'کلاً چند قسطه؟' }).fill('5');
+  await expect(edit).toContainText('با این تغییر، جمع کل قسط‌ها می‌شه ۵ میلیون تومان.');
+  await edit.getByRole('button', { name: 'ذخیره تغییرات' }).click();
+  // Back on the plan's own sheet, renamed, five long, the payment still on it.
+  const edited = page.getByRole('dialog', { name: 'گوشی نو' });
+  await expect(edited).toContainText('قسط اول پرداخت شد.');
+  await expect(edited.getByRole('checkbox', { checked: true })).toHaveCount(1);
+  await expect(edited).toContainText('قسط پنجم');
+});
+
 test('a payment paid by hand is filed from the plan\'s sheet and counted as paid; backing out writes nothing', async ({ page }) => {
   await onboard(page);
   await page.getByRole('tab', { name: 'آینده' }).click();

@@ -720,6 +720,136 @@ class InstallmentsTest {
         assertEquals("۲۳٫۵٪", ratePercentFa(2350))
     }
 
+    // ─────────────────────────── editing ───────────────────────────
+
+    private val editNow = tehranDayStart(first) + 10 * 3_600_000L
+
+    @Test
+    fun `an edited plan keeps its id, so every payment linked to it stays linked`() {
+        val p = plan()
+        val paid = entry(first, 10_000_000)
+        val decisions = listOf(
+            TxnDecision("d1", paid.txn.ref, DecisionKind.INSTALLMENT, InstallmentLink(p.id, 10_000_000).encode(), 0, 0),
+        )
+        val edited = editedInstallment(p.copy(createdAt = 7), 1, " گوشی سامسونگ ", 12_000_000, 5, 31, editNow)!!
+        assertEquals(p.id, edited.id)
+        assertEquals("گوشی سامسونگ", edited.nameFa)
+        assertEquals(12_000_000L, edited.targetRial)
+        assertEquals(5, installmentCount(edited))
+        assertEquals(7L, edited.createdAt)
+        assertEquals(editNow, edited.updatedAt)
+        assertFalse(edited.shared)
+        val links = installmentLinks(decisions, listOf(edited))
+        assertEquals(setOf(paid.txn.ref), links.keys)
+        val progress = installmentProgress(edited, links, listOf(paid), first)
+        assertEquals(listOf(paid), progress.payments)
+        assertEquals(links, progress.links)
+    }
+
+    @Test
+    fun `once a payment is linked the first due stays put, and with none it moves inside its own month`() {
+        val p = plan()
+        // Linked: the day she typed is not read — every payment is counted from the first due.
+        assertEquals(first, editedInstallment(p, 1, "گوشی", 10_000_000, 3, 10, editNow)!!.startsOn)
+        assertEquals(first, editedFirstDue(p, 1, 10))
+        // Nothing linked: the 10th of the same month, never a month that drops a due gone by.
+        val moved = editedInstallment(p, 0, "گوشی", 10_000_000, 3, 10, editNow)!!
+        assertEquals(jalaliDay(1405, 6, 10), moved.startsOn)
+        assertEquals(jalaliDay(1405, 8, 10), moved.endsOn)
+        // مهر has no 31st.
+        assertEquals(jalaliDay(1405, 7, 30), editedFirstDue(p.copy(startsOn = jalaliDay(1405, 7, 5)), 0, 31))
+        assertEquals(
+            "چون پرداخت بهش وصل کردی، اولین سررسید دیگه عوض نمی‌شه؛ پرداخت‌ها از همین تاریخ شمرده می‌شن.",
+            INSTALLMENT_FIRST_LOCKED_FA,
+        )
+    }
+
+    @Test
+    fun `a count below the payments linked is refused, and said`() {
+        val p = plan(count = 6)
+        assertNull(editedInstallment(p, 3, "گوشی", 10_000_000, 2, 31, editNow))
+        assertEquals(3, installmentCount(editedInstallment(p, 3, "گوشی", 10_000_000, 3, 31, editNow)!!))
+        assertEquals("۳ پرداخت بهش وصل کردی؛ کمتر از ۳ قسط نمی‌شه.", installmentBelowLinkedFa(3))
+        // What a new plan refuses, an edit refuses too.
+        assertNull(editedInstallment(p, 0, " ", 10_000_000, 3, 31, editNow))
+        assertNull(editedInstallment(p, 0, "گوشی", 0, 3, 31, editNow))
+        assertNull(editedInstallment(p, 0, "گوشی", 10_000_000, MAX_INSTALLMENTS + 1, 31, editNow))
+        // A bill has no count to fall below, and no rate; made an installment again it takes both.
+        val bill = editedInstallment(loanPlan(), 3, "وام", 10_000_000, NO_END, 31, editNow, rateBp = 2400)!!
+        assertTrue(bill.isBill)
+        assertNull(bill.rateBp)
+        val back = editedInstallment(bill, 3, "وام", 10_000_000, 12, 31, editNow, rateBp = 2400)!!
+        assertEquals(12, installmentCount(back))
+        assertEquals(2400, back.rateBp)
+        assertEquals(first, back.startsOn)
+    }
+
+    @Test
+    fun `a change of unit or rate re-prices the plan, its links counted the edited plan's way`() {
+        val p = loanPlan(null)
+        val three = links(p, "a" to 10_000_000L, "b" to 10_000_000L, "c" to 10_000_000L)
+        // Into dollars with a rate: priced today, three payments still three, the loan in dollars.
+        val inUsd = editedInstallment(p, 3, "وام", 18_000_000, 12, 31, editNow, unitId = "usd", unitAmount = 20.0, rateBp = 2400)!!
+        val priced = installmentProgress(inUsd, three, emptyList(), first, rates = dollars)
+        assertEquals(18_400_000L, priced.paymentRial)
+        assertEquals(3, priced.paidCount)
+        assertEquals("اصل بدهیِ مونده: ۱۶۳٫۲۴ دلار آمریکا، حدود ۱۵ میلیون تومان", installmentOwedFa(priced))
+        // Back into Toman: the unit goes, the same links paid 30 million of it.
+        val inToman = editedInstallment(inUsd, 3, "وام", 10_000_000, 12, 31, editNow, rateBp = 2400)!!
+        assertEquals("", inToman.unitId)
+        assertEquals(0.0, inToman.unitAmount, 0.0)
+        val back = installmentProgress(inToman, three, emptyList(), first, rates = dollars)
+        assertEquals(10_000_000L, back.paymentRial)
+        assertEquals(3, back.paidCount)
+        assertEquals("اصل بدهیِ مونده: ۸٫۱ میلیون تومان", installmentOwedFa(back))
+        // A rate taken off splits nothing any more.
+        val plain = editedInstallment(inToman, 3, "وام", 10_000_000, 12, 31, editNow)!!
+        assertNull(installmentOwedFa(installmentProgress(plain, three, emptyList(), first)))
+    }
+
+    @Test
+    fun `under the amount, what an edit does to the whole and to what is behind`() {
+        // Rent up from 8 to 9 million with three months paid at 8: the new amount counts for those too.
+        val rent = bill()
+        val day = jalaliMonthsAfter(first, 2) + 1
+        val before = installmentProgress(rent, links(rent, "a" to 80_000_000L, "b" to 80_000_000L, "c" to 80_000_000L), emptyList(), day)
+        assertFalse(before.behind)
+        val raised = editedInstallment(rent, 3, "اجاره", 90_000_000, NO_END, 31, editNow)!!
+        val after = installmentProgress(raised, before.links, before.payments, day)
+        assertEquals("با این تغییر، ۳ میلیون تومان از سررسیدهای گذشته پرداخت‌نشده حساب می‌شه.", installmentEditFa(before, after))
+        assertNull(installmentEditFa(before, before))
+        assertEquals("با این تغییر، از سررسیدهای گذشته چیزی پرداخت‌نشده نمی‌مونه.", installmentEditFa(after, before))
+
+        // Longer: its whole.
+        val phone = plan()
+        val one = installmentProgress(phone, links(phone, "a" to 10_000_000L), emptyList(), first)
+        val longer = installmentProgress(editedInstallment(phone, 1, "گوشی", 10_000_000, 5, 31, editNow)!!, one.links, one.payments, first)
+        assertEquals("با این تغییر، جمع کل قسط‌ها می‌شه ۵ میلیون تومان.", installmentEditFa(one, longer))
+
+        // Dearer, a day after the second due with two paid: the whole and what is behind together.
+        val second = jalaliMonthsAfter(first, 1)
+        val two = installmentProgress(phone, links(phone, "a" to 10_000_000L, "b" to 10_000_000L), emptyList(), second + 1)
+        val dearer = installmentProgress(editedInstallment(phone, 2, "گوشی", 12_000_000, 3, 31, editNow)!!, two.links, two.payments, second + 1)
+        assertEquals(
+            "با این تغییر، جمع کل قسط‌ها می‌شه ۳٫۶ میلیون تومان و ۴۰۰ هزار تومان از سررسیدهای گذشته پرداخت‌نشده حساب می‌شه.",
+            installmentEditFa(two, dearer),
+        )
+
+        // Cheaper, until what she paid covers all of it.
+        val half = installmentProgress(phone, links(phone, "a" to 5_000_000L, "b" to 5_000_000L, "c" to 5_000_000L), emptyList(), first)
+        val cheap = installmentProgress(editedInstallment(phone, 3, "گوشی", 5_000_000, 3, 31, editNow)!!, half.links, half.payments, first)
+        assertEquals("با این تغییر، همه‌ی قسط‌ها پرداخت‌شده حساب می‌شه.", installmentEditFa(half, cheap))
+
+        // In dollars, the whole is said in dollars.
+        val gpt = inDollars()
+        val usd = installmentProgress(gpt, emptyMap(), emptyList(), first, rates = dollars)
+        val more = installmentProgress(
+            editedInstallment(gpt, 0, "چت‌جی‌پی‌تی", 23_000_000, 3, 31, editNow, unitId = "usd", unitAmount = 25.0)!!,
+            emptyMap(), emptyList(), first, rates = dollars,
+        )
+        assertEquals("با این تغییر، جمع کل قسط‌ها می‌شه ۷۵ دلار آمریکا.", installmentEditFa(usd, more))
+    }
+
     @Test
     fun `paying by hand fills in one payment at the one door's price, and leaves it blank with no rate`() {
         val toman = installmentPayPrefill(installmentProgress(plan(), emptyMap(), emptyList(), first))
@@ -757,6 +887,39 @@ class InstallmentsTest {
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
 class InstallmentsLedgerTest {
+    @Test
+    fun `a plan edited in place keeps its links through the database`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val durable = Room.inMemoryDatabaseBuilder(context, DurableDb::class.java).build()
+        val derived = Room.inMemoryDatabaseBuilder(context, DerivedDb::class.java).build()
+        try {
+            seedBuiltins(durable)
+            val now = System.currentTimeMillis()
+            val today = tehranDay(now)
+            val plan = newInstallment("plan", "گوشی", 10_000_000, 3, jalaliOf(today).day, now)!!
+            durable.goals().put(plan)
+            durable.decisions().put(
+                TxnDecision("d1", "s:gone:0", DecisionKind.INSTALLMENT, InstallmentLink("plan", 10_000_000).encode(), now, now)
+            )
+            val linked = installmentLinks(durable.decisions().ofKind(DecisionKind.INSTALLMENT), listOf(plan)).size
+            assertEquals(1, linked)
+            durable.goals().put(editedInstallment(plan, linked, "گوشی نو", 5_000_000, 6, 1, now + 1)!!)
+
+            val edited = ledgerView(derived, durable).installments.single()
+            assertEquals("plan", edited.plan.id)
+            assertEquals("گوشی نو", edited.plan.nameFa)
+            assertEquals(plan.startsOn, edited.plan.startsOn)
+            assertEquals(6, edited.count)
+            // The one link is still on it, and at the new amount it covers two payments.
+            assertEquals(setOf("s:gone:0"), edited.links.keys)
+            assertEquals(10_000_000L, edited.paidRial)
+            assertEquals(2, edited.paidCount)
+        } finally {
+            derived.close()
+            durable.close()
+        }
+    }
+
     @Test
     fun `a payment made by hand is one ledger row, spent once and paid once`() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()

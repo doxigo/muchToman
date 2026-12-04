@@ -100,6 +100,10 @@ internal fun DuesCalendarScreen(
     /** The reminder's window from تنظیمات, which widens «near» as خانه's list does. */
     reminderDays: Int,
     onInstallmentPayment: (LedgerEntry, String?) -> Unit,
+    /** Plan id and the edit sheet's answers — as on آینده: see [BudgetScreen]. */
+    onEditInstallment: (String, String, Long, Int, Int, String, Double, Int?) -> Unit,
+    installmentUnits: List<AssetType>,
+    rates: Map<String, Double>,
     payByHand: PayByHand,
     onSaveCheque: (String?, String, Long, Long, String) -> Unit,
     onDelete: (String) -> Unit,
@@ -111,6 +115,7 @@ internal fun DuesCalendarScreen(
     var shown by rememberSaveable { mutableLongStateOf(here.startDay) }
     // By id, as آینده opens them, so a payment ticked in the sheet moves the row behind it.
     var openPlan by rememberSaveable { mutableStateOf<String?>(null) }
+    var editingPlan by rememberSaveable { mutableStateOf<String?>(null) }
     var openCheque by rememberSaveable { mutableStateOf<String?>(null) }
     val bounds = remember(installments, cheques, today) { duesBounds(installments, cheques, today) }
     val month = reportMonthOf(shown).coerceIn(bounds)
@@ -178,6 +183,20 @@ internal fun DuesCalendarScreen(
             },
             onDismiss = { openPlan = null },
             payByHand = payByHand,
+            onEdit = { openPlan = null; editingPlan = progress.plan.id },
+        )
+    }
+    installments.firstOrNull { it.plan.id == editingPlan }?.let { progress ->
+        InstallmentSheet(
+            editing = progress,
+            units = installmentUnits,
+            rates = rates,
+            onSave = { name, payment, count, day, unit, units, rate ->
+                editingPlan = null
+                openPlan = progress.plan.id
+                onEditInstallment(progress.plan.id, name, payment, count, day, unit, units, rate)
+            },
+            onDismiss = { editingPlan = null; openPlan = progress.plan.id },
         )
     }
     cheques.firstOrNull { it.id == openCheque }?.let { cheque ->

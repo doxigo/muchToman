@@ -22,7 +22,7 @@ import {
   budgetScopeFa, budgetScopeNoteFa, budgetShareFa, budgetTotalNoteFa,
 } from './budget';
 import type { BudgetProgress } from './budget';
-import { catalog } from './catalog';
+import { catalog, resolveType } from './catalog';
 import type { AssetType } from './catalog';
 import { chequeDateDigits, chequeTitleFa, chequeWarningFa, chequeWhenFa, parseChequeDate } from './cheques';
 import { currentEffective } from './data';
@@ -32,12 +32,14 @@ import type { CategoryGlyph } from './categoryIcon';
 import { useLedger } from './derived';
 import type { LedgerView } from './derived';
 import { requestFamilySync, useFamily } from './family';
-import { bidi, faCompact, faDate, faDay, faDigits, faNumber, faOrdinal, faWeekdayDate, parseAmount, spokenFa, today as tehranToday, tomanOf, moneyUnit } from './format';
+import { bidi, faCompact, faDate, faDay, faDigits, faNumber, faOrdinal, faWeekdayDate, fieldNumber, parseAmount, spokenFa, today as tehranToday, tomanOf, moneyUnit } from './format';
 import { GOAL_COUNTING_FA, GOAL_HORIZONS, GoalHorizon, GoalKind, WORTH_IT_ANSWERS, goalNoteFa, goalWindowFa } from './goals';
 import type { GoalProgress } from './goals';
 import {
-  INSTALLMENT_NO_CANDIDATES_FA, INSTALLMENT_OWED_NOTE, INSTALLMENT_PAY_BY_HAND_FA, MAX_INSTALLMENTS, NO_END, billNameSuggestions, billsLeftFa, billsLeftThisMonth, firstInstallmentDue,
-  installmentDueOn, installmentImpliedFa, installmentInterestFa, installmentLeftFa,
+  INSTALLMENT_FIRST_LOCKED_FA, INSTALLMENT_NO_CANDIDATES_FA, INSTALLMENT_OWED_NOTE, INSTALLMENT_PAY_BY_HAND_FA, MAX_INSTALLMENTS, NO_END,
+  billNameSuggestions, billsLeftFa, billsLeftThisMonth,
+  editedFirstDue, editedInstallment, firstInstallmentDue, inUnit, installmentBelowLinkedFa, installmentCount, installmentDueOn,
+  installmentEditFa, installmentProgress, installmentImpliedFa, installmentInterestFa, installmentLeftFa,
   installmentLineFa, installmentMonthlyFa, installmentNoteFa, installmentOwedFa, installmentPaidBy, installmentPaidOfFa, installmentPayPrefill,
   installmentSplitFa, installmentSummary,
   installmentUnitChips, installmentUnitSearch, installmentUnitTodayFa, installmentUnitWordFa, installmentUnits,
@@ -52,7 +54,8 @@ import { DigitsField, ManualTxnSheet } from './manualTxn';
 import type { Category, Goal, LedgerEntry, Txn } from './model';
 import { closeSheet, openSheet, registerSheet, registerTab, showNotice } from './nav';
 import {
-  addBudget, addGoal, addInstallment, addInstallmentFrom, deleteGoal, editBudget, editGoal, keepBudget, payInstallmentByHand, readPlans,
+  addBudget, addGoal, addInstallment, addInstallmentFrom, deleteGoal, editBudget, editGoal, editInstallment, keepBudget,
+  payInstallmentByHand, readPlans,
   saveCheque, setChequePassed, setInstallmentPayment,
 } from './plans';
 import type { Plans } from './plans';
@@ -804,8 +807,11 @@ function ChequeSheet({ id }: { id?: string }) {
  * for a bill, three: a rent has no count. The choice leads because it decides what the rest asks.
  * The dates they imply are written out before she saves. [fromPayment] is a payment she has just
  * filed: its amount, its day, and the day of the month is not asked — it is the day money left.
+ * [editing] is the same sheet filled in (BudgetUi.kt): the count is the whole plan's, the day is not
+ * asked once a payment is linked and the sheet says why, and a line under the amount says what the
+ * answers do to the whole and to what is behind.
  */
-function InstallmentSheet({ fromPayment, onSave, onDismiss, units = [], rates = {} }: {
+function InstallmentSheet({ fromPayment, onSave, onDismiss, units = [], rates = {}, editing = null }: {
   fromPayment: LedgerEntry | null;
   /**
    * Name, one payment in Rial today, the count or NO_END, the day, the unit (blank for Toman), the amount
@@ -816,46 +822,71 @@ function InstallmentSheet({ fromPayment, onSave, onDismiss, units = [], rates = 
   /** What the amount can be stated in besides Toman (installmentUnits). Empty asks in Toman only. */
   units?: AssetType[];
   rates?: Readonly<Record<string, number>>;
+  /** The plan she is editing, as the screen behind shows it. The count saved is then the whole plan's. */
+  editing?: InstallmentProgress | null;
 }) {
   const [today] = useState(() => tehranDay(Date.now()));
+  const plan = editing?.plan ?? null;
+  const linked = editing?.links.size ?? 0;
+  // A plan's unit with no price today is still its unit: dropped from the chips, the amount would be
+  // read as Toman and twenty dollars saved as twenty Toman.
+  const offered = plan && inUnit(plan) && !units.some((t) => t.id === plan.unitId)
+    ? [...units, resolveType(plan.unitId ?? '', new Map())] : units;
   const firstDue = fromPayment?.txn.day ?? null;
   const paid = fromPayment?.txn.amountRial;
-  const [name, setName] = useState('');
-  const [amount, setAmount] = useState(paid != null ? rialToField(paid) : '');
-  const [countText, setCountText] = useState('');
-  const [rateText, setRateText] = useState('');
-  const [bill, setBill] = useState(false);
+  const [name, setName] = useState(plan?.nameFa ?? '');
+  const [amount, setAmount] = useState(plan ? (inUnit(plan) ? fieldNumber(plan.unitAmount ?? 0) : rialToField(plan.targetRial))
+    : paid != null ? rialToField(paid) : '');
+  const [countText, setCountText] = useState(plan ? String(installmentCount(plan) ?? '') : '');
+  const [rateText, setRateText] = useState(plan?.rateBp != null ? fieldNumber(plan.rateBp / 100) : '');
+  const [bill, setBill] = useState(plan ? isBill(plan) : false);
   // Today's day: the likeliest moment to add a plan is the day a payment has just gone.
-  const [dayText, setDayText] = useState(String(jalaliOf(firstDue ?? today).day));
+  const [dayText, setDayText] = useState(String(jalaliOf(plan?.startsOn ?? firstDue ?? today).day));
   // Blank for Toman, the default; otherwise a catalog id.
-  const [unit, setUnit] = useState('');
-  const unitType = units.find((t) => t.id === unit) ?? null;
+  const [unit, setUnit] = useState(plan?.unitId ?? '');
+  const unitType = offered.find((t) => t.id === unit) ?? null;
   const typed = parseAmount(amount);
   const unitAmount = unitType && typed != null && typed > 0 && Number.isFinite(typed) ? typed : null;
   // In a unit, what one payment is in Toman today — the same arithmetic the plan is read with.
-  const paymentRial = unitType ? (unitAmount == null ? null : rialAt(unitAmount, rates[unitType.id])) : tomanFieldToRial(amount);
+  const todayRial = unitType ? (unitAmount == null ? null : rialAt(unitAmount, rates[unitType.id])) : tomanFieldToRial(amount);
+  // Edited in a unit with no price today: the price it was saved at, which on a plan in a unit is only
+  // ever a souvenir — no figure reads it — so the edit can still be saved.
+  const paymentRial = todayRial ?? (plan && unitAmount != null && inUnit(plan) && unit === plan.unitId ? plan.targetRial : null);
   const unitWord = unitType ? installmentUnitWordFa(unitType) : moneyUnit();
   const count = wholeIn(countText, 1, MAX_INSTALLMENTS);
   // Blank is no rate; anything else has to be one.
   const rateBp = rateBpOf(rateText);
   const rateBad = !bill && rateText.trim() !== '' && rateBp == null;
+  const rate = !bill && rateText.trim() !== '' ? rateBp : null;
   const dayOfMonth = wholeIn(dayText, 1, 31);
   // Raised by a save tap that could not save, as in BudgetSheet.
   const [tried, setTried] = useState(false);
   const countBad = !bill && count == null && (tried || countText.trim() !== '');
-  const first = firstDue ?? (dayOfMonth != null ? firstInstallmentDue(dayOfMonth, today) : null);
+  // Each linked payment paid a due the plan has to still have.
+  const belowLinked = !bill && count != null && count < linked;
+  // Once a payment is linked the day is the first due's, and the line under the dates says why.
+  const locked = plan != null && linked > 0;
+  const first = firstDue ?? (dayOfMonth == null ? null : plan ? editedFirstDue(plan, linked, dayOfMonth) : firstInstallmentDue(dayOfMonth, today));
+  // While editing, the plan these answers make, read off the same links — null until they make one.
+  const n = bill ? NO_END : count;
+  const edited = editing && n != null && paymentRial != null && dayOfMonth != null && !rateBad
+    ? editedInstallment(editing.plan, linked, name.trim() || editing.plan.nameFa, paymentRial, n, dayOfMonth, Date.now(), '',
+      unitType?.id ?? '', unitAmount ?? 0, rate)
+    : null;
+  const change = editing && edited ? installmentEditFa(editing, installmentProgress(edited, editing.links, editing.payments, today, '', rates)) : null;
+  const title = plan ? (bill ? 'ویرایش خرج ثابت' : 'ویرایش قسط') : bill ? 'خرج ثابت تازه' : 'قسط تازه';
+  const countAsk = plan ? 'کلاً چند قسطه؟' : firstDue != null ? 'چند قسط، با همین یکی؟' : 'چند قسط مونده؟';
   const save = () => {
     // Never dimmed: a tap that cannot save says why, as BudgetSheet's does.
     (document.activeElement as HTMLElement | null)?.blur();
     setTried(true);
-    const n = bill ? NO_END : count;
-    if (name.trim() === '' || paymentRial == null || n == null || dayOfMonth == null || rateBad) return;
-    onSave(name.trim(), paymentRial, n, dayOfMonth, unitType?.id ?? '', unitAmount ?? 0, !bill && rateText.trim() !== '' ? rateBp : null);
+    if (name.trim() === '' || paymentRial == null || n == null || dayOfMonth == null || rateBad || belowLinked) return;
+    onSave(name.trim(), paymentRial, n, dayOfMonth, unitType?.id ?? '', unitAmount ?? 0, rate);
   };
 
   return (
-    <Sheet onClose={onDismiss} label={bill ? 'خرج ثابت تازه' : 'قسط تازه'}>
-      <SheetTitle>{bill ? 'خرج ثابت تازه' : 'قسط تازه'}</SheetTitle>
+    <Sheet onClose={onDismiss} label={title}>
+      <SheetTitle>{title}</SheetTitle>
       <div class="mt-m">
         <SegmentedChoice options={[false, true]} selected={bill} label={(b) => (b ? 'خرج ثابت' : 'قسط')} onSelect={setBill} />
       </div>
@@ -866,26 +897,29 @@ function InstallmentSheet({ fromPayment, onSave, onDismiss, units = [], rates = 
         error={tried && name.trim() === '' ? 'اسمش رو بنویس.' : null} />
       {bill && <SuggestionStrip offered={billNameSuggestions(name)} onPick={setName} />}
       <SheetLabel>{bill ? 'هر ماه چقدره' : 'هر قسط چقدره'}، به {unitWord}</SheetLabel>
-      {units.length > 0 && <InstallmentUnitChoice units={units} selected={unit} onSelect={setUnit} />}
-      <div class={units.length > 0 ? 'mt-s' : undefined}>
+      {offered.length > 0 && <InstallmentUnitChoice units={offered} selected={unit} onSelect={setUnit} />}
+      <div class={offered.length > 0 ? 'mt-s' : undefined}>
         <AmountField key={unit} label={bill ? 'مبلغ هر ماه' : 'مبلغ هر قسط'} ariaLabel={`${bill ? 'مبلغ هر ماه' : 'مبلغ هر قسط'} به ${unitWord}`}
           raw={amount} onRaw={setAmount} decimals={unitType ? unitType.dec : 1} words={!unitType}
           error={amount.trim() === '' ? (tried ? 'مبلغش رو بنویس.' : null) : paymentRial == null ? UNREADABLE : null} />
       </div>
-      {unitType && paymentRial != null && <SheetNote>{installmentUnitTodayFa(paymentRial)}</SheetNote>}
+      {unitType && todayRial != null && <SheetNote>{installmentUnitTodayFa(todayRial)}</SheetNote>}
+      {/* What the edit does to the whole and to what is behind: the amount counts for every due. */}
+      {change && <p class="plan-lede ink plan-change">{change}</p>}
       {!bill && (
         <>
-          <SheetLabel>{firstDue != null ? 'چند قسط، با همین یکی؟' : 'چند قسط مونده؟'}</SheetLabel>
+          <SheetLabel>{countAsk}</SheetLabel>
           {/* The range names the fix for a blank count as well as a wrong one. */}
-          <TextField ariaLabel={firstDue != null ? 'چند قسط، با همین یکی؟' : 'چند قسط مونده؟'}
+          <TextField ariaLabel={countAsk}
             value={faDigits(countText)} onInput={(v) => setCountText(v.slice(0, 4))} inputMode="numeric"
-            error={countBad ? `یه عدد بین ۱ و ${faNumber(MAX_INSTALLMENTS)} بنویس.` : null}
-            support={firstDue != null ? 'همین پرداخت می‌شه قسط اول؛ قسط‌های قبلش رو نشمار.'
+            error={countBad ? `یه عدد بین ۱ و ${faNumber(MAX_INSTALLMENTS)} بنویس.` : belowLinked ? installmentBelowLinkedFa(linked) : null}
+            support={plan ? 'از اولین سررسید تا آخری، با اونایی که دادی.'
+              : firstDue != null ? 'همین پرداخت می‌شه قسط اول؛ قسط‌های قبلش رو نشمار.'
               : 'اگه چندتاش رو قبلاً دادی، فقط باقی‌مونده‌ها رو بشمار.'} />
-          <InstallmentRateField text={rateText} onText={setRateText} bad={rateBad} paymentRial={paymentRial} count={count} rateBp={rateBp} />
+          <InstallmentRateField text={rateText} onText={setRateText} bad={rateBad} paymentRial={todayRial} count={count} rateBp={rateBp} />
         </>
       )}
-      {firstDue == null && (
+      {firstDue == null && !locked && (
         <>
           <SheetLabel>چندمِ هر ماه سررسیده؟</SheetLabel>
           {/* Its words are the line under it, «یه روز بین ۱ و ۳۱.», whenever the day is not one. */}
@@ -894,6 +928,7 @@ function InstallmentSheet({ fromPayment, onSave, onDismiss, units = [], rates = 
           </div>
         </>
       )}
+      {locked && <SheetLabel>سررسیدها</SheetLabel>}
       {/* The two dates the answers imply, so a wrong count or day is caught before it is saved. Announced
           only while it is the day's refusal: the dates change with every digit of the count. */}
       <SheetNote live={first == null}>
@@ -902,23 +937,40 @@ function InstallmentSheet({ fromPayment, onSave, onDismiss, units = [], rates = 
           : count == null ? `اولین سررسید: ${faDate(first)}`
           : `اولین سررسید ${faDate(first)}، آخری ${faDate(jalaliMonthsAfter(first, count - 1))}.`}
       </SheetNote>
+      {locked && <SheetNote>{INSTALLMENT_FIRST_LOCKED_FA}</SheetNote>}
       <div class="sheet-actions">
-        <PillButton voice="primary" block label={bill ? 'ذخیره خرج ثابت' : 'ذخیره قسط'} onClick={save} />
+        <PillButton voice="primary" block label={plan ? 'ذخیره تغییرات' : bill ? 'ذخیره خرج ثابت' : 'ذخیره قسط'} onClick={save} />
       </div>
     </Sheet>
   );
 }
 
-/** 'installment' {fromRef?}: a new plan — from the tab, or made from a payment she has just filed. */
-function InstallmentRoute({ fromRef }: { fromRef?: string }) {
-  const { view } = usePlans();
+/**
+ * 'installment' {fromRef?, id?}: a new plan — from the tab, or made from a payment she has just
+ * filed — or with [id] that plan edited. Out of the edit, saved or not, she is back on the plan's
+ * own sheet she opened it from.
+ */
+function InstallmentRoute({ fromRef, id }: { fromRef?: string; id?: string }) {
+  const { view, plans } = usePlans();
   const close = useClose();
   const entry = fromRef != null ? view.allEntries.find((e) => e.txn.ref === fromRef) ?? null : null;
-  useGone(fromRef != null && entry == null, close);
-  if (fromRef != null && entry == null) return null;
+  const editing = id != null ? plans.installments.find((p) => p.plan.id === id) ?? null : null;
+  const gone = (fromRef != null && entry == null) || (id != null && editing == null);
+  useGone(gone, close);
+  if (gone) return null;
   // From a payment the amount is that payment's, in Toman: no unit to choose (BudgetUi.kt InstallmentLinkSheet).
   const rates = currentEffective();
   const units = entry ? [] : installmentUnits(catalog(pref('rates')?.coins ?? []), rates);
+  if (editing) {
+    const back = () => openSheet('installmentPayments', { id: editing.plan.id });
+    return (
+      <InstallmentSheet fromPayment={null} editing={editing} units={units} rates={rates} onDismiss={back}
+        onSave={(name, payment, count, day, unit, unitAmount, rate) => {
+          editInstallment(editing.plan.id, name, payment, count, day, unit, unitAmount, rate);
+          back();
+        }} />
+    );
+  }
   return (
     <InstallmentSheet fromPayment={entry} units={units} rates={rates} onDismiss={() => close()}
       onSave={(name, payment, count, day, unit, unitAmount, rate) => close(() => {
@@ -989,7 +1041,7 @@ function InstallmentUnitChoice({ units, selected, onSelect }: { units: AssetType
 }
 
 /**
- * Which transactions paid this plan — the whole of what editing a plan means, plus delete. Two lists
+ * Which transactions paid this plan, and the doors to editing it (InstallmentSheet) and deleting it. Two lists
  * of one row: linked and ticked, then the ones that could be a payment, its exact amount first. Cash
  * has no message, so «نقدی یا از جای دیگه دادم» opens the manual sheet filled in for this payment, in
  * this sheet's place: saved, the row is in دفتر like any other and already ticked here; backed out
@@ -1041,6 +1093,7 @@ function InstallmentPaymentsSheet({ id }: { id: string }) {
         </>
       )}
       <div class="mt-l">
+        <PillButton block label={isBill(plan) ? 'ویرایش خرج ثابت' : 'ویرایش قسط'} onClick={() => openSheet('installment', { id: plan.id })} />
         <SheetDelete label={isBill(plan) ? 'حذف این خرج ثابت' : 'حذف این قسط'} onConfirmed={() => close(synced(paired, () => deleteGoal(plan.id)))} />
       </div>
     </Sheet>

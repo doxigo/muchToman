@@ -18,6 +18,13 @@
  * exactly as it was. The payment stays the figure; the loan under it is derived by the annuity
  * formula at a twelfth of the yearly rate a month, counted in payments of the plan's own size so
  * Toman and every other unit share one arithmetic, priced through installmentPaymentRial last.
+ *
+ * Editing is in place (Installments.kt § Editing): the same row and id, so every linked payment stays
+ * linked. Once one is linked the first due stays put — the payments are counted from it — and the
+ * count can't go below the payments linked. A new amount counts for every due, past ones too, and
+ * [installmentEditFa] says under the amount what that does to the whole and to what is behind.
+ * ponytail: one amount for the whole plan; an amount per stretch of months when a raise reading as
+ * «behind» actually bothers somebody.
  */
 import { BANK_ID, matchesSearch, resolveType, valuedInToman } from './catalog';
 import type { AssetType } from './catalog';
@@ -338,6 +345,8 @@ export interface InstallmentProgress {
   olderRial: number;
   /** Her outgoing rows that could pay this plan, nearest [paymentRial] first then newest; newest alone with no price. */
   candidates: LedgerEntry[];
+  /** Her links to this plan by transaction, forgotten ones too — what an edit keeps, may not go below, and re-counts. */
+  links: ReadonlyMap<string, InstallmentLink>;
 }
 
 export function installmentProgress(
@@ -396,7 +405,63 @@ export function installmentProgress(
       .sort((a, b) => (payment == null ? 0 : Math.abs((a.txn.amountRial ?? 0) - payment) - Math.abs((b.txn.amountRial ?? 0) - payment)) ||
         b.txn.day - a.txn.day)
       .slice(0, INSTALLMENT_CANDIDATES),
+    links: mine,
   };
+}
+
+// ─────────────────────────── editing ───────────────────────────
+
+/**
+ * [plan] with her edited answers, or null when they are not a plan or ask what its links forbid
+ * (Installments.kt editedInstallment). The same id, so every link stays. [count] is the whole plan's
+ * from its first due, or NO_END. With any payment [linked] the first due stays and [dayOfMonth] is
+ * not read; with none it moves within its own month. Fewer payments than are linked is refused.
+ */
+export function editedInstallment(
+  plan: Goal, linked: number, nameFa: string, paymentRial: number, count: number, dayOfMonth: number, now: number,
+  mineId = '', unitId = '', unitAmount = 0, rateBp: number | null = null,
+): Goal | null {
+  if ((count !== NO_END && count < linked) || !Number.isInteger(dayOfMonth) || dayOfMonth < 1 || dayOfMonth > 31) return null;
+  const made = newInstallment(plan.id, nameFa, paymentRial, count, dayOfMonth, now, mineId, editedFirstDue(plan, linked, dayOfMonth),
+    unitId, unitAmount, rateBp);
+  return made && { ...made, createdAt: plan.createdAt, ownerMemberId: plan.ownerMemberId };
+}
+
+/** Where an edited plan's first due falls: where it was once a payment is [linked], else [dayOfMonth] of its month. */
+export function editedFirstDue(plan: Goal, linked: number, dayOfMonth: number): number {
+  if (linked > 0) return plan.startsOn;
+  const start = jalaliOf(plan.startsOn);
+  return jalaliDay(start.year, start.month, Math.min(dayOfMonth, jalaliMonthLength(start.year, start.month)));
+}
+
+/** Under the day once a payment is linked: why it no longer moves. */
+export const INSTALLMENT_FIRST_LOCKED_FA = 'چون پرداخت بهش وصل کردی، اولین سررسید دیگه عوض نمی‌شه؛ پرداخت‌ها از همین تاریخ شمرده می‌شن.';
+
+/** «۳ پرداخت بهش وصل کردی؛ کمتر از ۳ قسط نمی‌شه.» — a count below what is linked, refused. */
+export const installmentBelowLinkedFa = (linked: number): string =>
+  `${faNumber(linked)} پرداخت بهش وصل کردی؛ کمتر از ${faNumber(linked)} قسط نمی‌شه.`;
+
+/**
+ * Under the amount while she edits: what the answers do to the whole and to what is behind, read off
+ * the same links ([after] is installmentProgress of the edited plan). Null when neither moves.
+ */
+export function installmentEditFa(before: InstallmentProgress, after: InstallmentProgress): string | null {
+  if (after.done && !before.done) return 'با این تغییر، همه‌ی قسط‌ها پرداخت‌شده حساب می‌شه.';
+  const whole = installmentWholeFa(after);
+  const total = whole != null && whole !== installmentWholeFa(before) ? `جمع کل قسط‌ها می‌شه ${whole}` : null;
+  const behind = after.overdueCount === before.overdueCount && after.overdueRial === before.overdueRial ? null
+    : after.behind ? `${installmentAmountFa(after.plan, after.overdueCount, after.overdueRial)} از سررسیدهای گذشته پرداخت‌نشده حساب می‌شه`
+    : 'از سررسیدهای گذشته چیزی پرداخت‌نشده نمی‌مونه';
+  const said = [total, behind].filter((x): x is string => x != null);
+  return said.length === 0 ? null : `با این تغییر، ${said.join(' و ')}.`;
+}
+
+/** A plan's whole, as its card says it — in Toman, or in its own unit. Null for a bill. */
+function installmentWholeFa(progress: InstallmentProgress): string | null {
+  const { count, plan } = progress;
+  if (count == null) return null;
+  if (inUnit(plan)) return installmentUnitsFa(plan, count);
+  return progress.totalRial == null ? null : `${faCompact(tomanOf(progress.totalRial))} ${moneyUnit()}`;
 }
 
 /**
