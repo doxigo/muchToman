@@ -34,9 +34,12 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
@@ -63,9 +66,12 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -197,6 +203,8 @@ fun BudgetScreen(
     var editingGoal by rememberSaveable { mutableStateOf<String?>(null) }
     var addingInstallment by rememberSaveable { mutableStateOf(false) }
     var openInstallment by rememberSaveable { mutableStateOf<String?>(null) }
+    // Opened from a card's due row, which puts the question that records that payment first.
+    var openAtDue by rememberSaveable { mutableStateOf(false) }
     var editingInstallment by rememberSaveable { mutableStateOf<String?>(null) }
     var addingCheque by rememberSaveable { mutableStateOf(false) }
     var editingCheque by rememberSaveable { mutableStateOf<String?>(null) }
@@ -341,9 +349,13 @@ fun BudgetScreen(
             installments.forEachIndexed { i, progress ->
                 InstallmentCard(
                     progress,
+                    today = planDay,
+                    // The calendar's «near», so a due reads in the same colour on both.
+                    soonDays = maxOf(14, reminderDays),
                     shape = bandShape(i, installmentRows),
                     divided = true,
-                    onOpen = { openInstallment = progress.plan.id },
+                    onOpen = { openInstallment = progress.plan.id; openAtDue = false },
+                    onRecord = { openInstallment = progress.plan.id; openAtDue = true },
                 )
             }
             AddRow(
@@ -536,6 +548,7 @@ fun BudgetScreen(
             onDismiss = { openInstallment = null },
             payByHand = payByHand,
             onEdit = { openInstallment = null; editingInstallment = progress.plan.id },
+            atDue = openAtDue,
         )
     }
     // Out of the form, saved or not, she is back on the plan's sheet she opened it from.
@@ -894,20 +907,33 @@ private fun goalWindowFa(progress: GoalProgress): String {
 // ─────────────────────────── one installment ───────────────────────────
 
 /**
- * A goal card's construction, read as a plan: what her links add up to out of the whole, and
- * which payment is next. A bill has no whole, so no figure and no bar: its name, what it costs a
- * month, and the one sentence about this month — [installmentNoteFa].
+ * A goal card's construction, read as a plan: what her links add up to out of the whole and what is
+ * left, then three payments of it ([InstallmentWindow]) — the one just paid, the one due, the one after
+ * — so where she stands in the run is on the card, not one sheet away. A bill has no whole and no run,
+ * so no figure, no bar and no window: its name, what it costs a month, and the one sentence about this
+ * month, [installmentNoteFa]. On a plan the window says what that sentence said about the next
+ * payment, so the sentence stays only when it is loud: behind, or paid off.
  *
  * The card opens on «پرداخت‌ها», not «ویرایش»: what she comes back to it for each month is to say
- * which transaction paid it, and the sheet behind it is that list.
+ * which transaction paid it, and the sheet behind it is that list. The due row opens the same sheet at
+ * that question ([onRecord]).
  */
 @Composable
-private fun InstallmentCard(progress: InstallmentProgress, shape: Shape, divided: Boolean, onOpen: () -> Unit) {
+private fun InstallmentCard(
+    progress: InstallmentProgress,
+    today: Long,
+    soonDays: Int,
+    shape: Shape,
+    divided: Boolean,
+    onOpen: () -> Unit,
+    onRecord: () -> Unit,
+) {
     val tone = when {
         progress.done -> MaterialTheme.colorScheme.tertiary
         progress.behind -> MaterialTheme.colorScheme.error
         else -> MaterialTheme.colorScheme.primary
     }
+    val window = installmentWindow(progress, today, soonDays)
     BandCard(shape = shape, divided = divided, onOpen = onOpen, openLabel = "پرداخت‌ها") {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -953,7 +979,7 @@ private fun InstallmentCard(progress: InstallmentProgress, shape: Shape, divided
             Spacer(Modifier.height(Space.s))
             Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        installmentNoteFa(progress, tehranDay(System.currentTimeMillis()))?.let { (text, loud) ->
+        installmentNoteFa(progress, today)?.takeIf { window.isEmpty() || it.second }?.let { (text, loud) ->
             Spacer(Modifier.height(Space.xs))
             Text(
                 text,
@@ -963,6 +989,111 @@ private fun InstallmentCard(progress: InstallmentProgress, shape: Shape, divided
                 color = if (loud) tone else MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+        if (window.isNotEmpty()) {
+            Spacer(Modifier.height(Space.m))
+            InstallmentWindow(window, today, onRecord)
+        }
+    }
+}
+
+/**
+ * A plan's three payments on its card ([installmentWindow]): the one just paid, quiet, «پرداخت شد»;
+ * the one due, on the paper, its countdown in the calendar's tone; the one after, «بعدی». Each leads
+ * with a mark in the app's one pen — the tick on a muted disc, the ring still open, a hairline ring —
+ * and names itself as the schedule does, «قسط پانزدهم، ۱۲ مرداد».
+ *
+ * The due row is the card's one target of its own, and it is never a tick: it opens the payments sheet
+ * at «کدوم تراکنش پرداخت … بود؟», where a transaction, or «نقدی یا از جای دیگه دادم», records it. A
+ * payment is a ledger row, linked; a tick here would count the same money twice.
+ */
+@Composable
+private fun InstallmentWindow(rows: List<WindowPayment>, today: Long, onRecord: () -> Unit) {
+    val ink = MaterialTheme.colorScheme.onSurface
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        rows.forEach { p ->
+            val late = p.state == DueState.LATE
+            // The due row says its day in the calendar's colour; the others stay quiet unless gone by.
+            val tone = when {
+                p.current -> dueTone(listOf(p.state))
+                late -> MaterialTheme.colorScheme.error
+                else -> muted
+            }
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .then(
+                        if (p.current) {
+                            Modifier
+                                .clip(RoundedCornerShape(Radius.field))
+                                .background(MaterialTheme.colorScheme.background)
+                                .clickable(role = Role.Button, onClickLabel = "ثبت پرداختش", onClick = onRecord)
+                                .heightIn(min = 48.dp)
+                        } else {
+                            Modifier.heightIn(min = 36.dp)
+                        },
+                    )
+                    .padding(horizontal = Space.m, vertical = Space.xs),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                WindowMark(p, tone)
+                Spacer(Modifier.width(Space.m))
+                Text(
+                    buildAnnotatedString {
+                        withStyle(
+                            SpanStyle(
+                                color = if (p.current) ink else muted,
+                                fontWeight = if (p.current) FontWeight.Bold else FontWeight.Normal,
+                            ),
+                        ) { append("قسط ${faOrdinal(p.index + 1)}") }
+                        withStyle(SpanStyle(color = muted, fontSize = 13.sp)) { append("، ${faDayMonth(p.day, today)}") }
+                    },
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp,
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(Modifier.width(Space.s))
+                Text(
+                    p.word,
+                    fontSize = 13.sp,
+                    fontWeight = when {
+                        late -> FontWeight.Bold
+                        p.current -> FontWeight.SemiBold
+                        else -> FontWeight.Normal
+                    },
+                    color = tone,
+                )
+                if (p.current) {
+                    Icon(
+                        Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = muted,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** A window row's mark: paid, the tick on a muted disc; due, the ring still open, in its tone; after, a hairline. */
+@Composable
+private fun WindowMark(p: WindowPayment, tone: Color) {
+    if (p.state == DueState.PAID) {
+        val muted = MaterialTheme.colorScheme.onSurfaceVariant
+        Box(
+            Modifier
+                .size(20.dp)
+                .clip(CircleShape)
+                .background(muted.copy(alpha = 0.16f)),
+            contentAlignment = Alignment.Center,
+        ) { CheckMark(muted, size = 14.dp, stroke = 1.8.dp) }
+        return
+    }
+    val ring = if (p.current || p.state == DueState.LATE) tone else MaterialTheme.colorScheme.outline
+    val width = if (p.current) 2.dp else 1.2.dp
+    Canvas(Modifier.size(20.dp)) {
+        drawCircle(ring, radius = (size.minDimension - width.toPx()) / 2, style = pen(width))
     }
 }
 
@@ -2237,6 +2368,8 @@ internal fun InstallmentPaymentsSheet(
     payByHand: PayByHand,
     /** Opens the plan's own form, its answers filled in. */
     onEdit: () -> Unit,
+    /** Opened from the card's due row: the question that records that payment comes first. */
+    atDue: Boolean = false,
 ) {
     var paying by rememberSaveable(progress.plan.id) { mutableStateOf(false) }
     if (paying) {
@@ -2270,6 +2403,32 @@ internal fun InstallmentPaymentsSheet(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
+            // What records the payment due: the rows that could be it, and cash. Under the title when she
+            // came from the card's due row, which asked exactly this; after the plan's story otherwise.
+            val record = @Composable {
+                if (!progress.done) {
+                    SheetLabel(
+                        if (progress.plan.isBill) "کدوم تراکنش پرداختش بود؟"
+                        else "کدوم تراکنش پرداخت قسط ${faOrdinal(progress.paidCount + 1)} بود؟",
+                    )
+                    if (progress.candidates.isEmpty()) {
+                        Text(
+                            INSTALLMENT_NO_CANDIDATES_FA,
+                            fontSize = 13.sp,
+                            lineHeight = 22.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        progress.candidates.forEach { entry ->
+                            PaymentRow(entry, paid = false) { onChange(entry, it) }
+                        }
+                    }
+                    Spacer(Modifier.height(Space.m))
+                    PillButton(INSTALLMENT_PAY_BY_HAND_FA, { paying = true }, modifier = Modifier.fillMaxWidth(), block = true)
+                }
+            }
+            if (atDue) record()
+
             InstallmentSchedule(progress)
             InstallmentLoanLines(progress)
 
@@ -2290,23 +2449,7 @@ internal fun InstallmentPaymentsSheet(
                 }
             }
 
-            if (!progress.done) {
-                SheetLabel(if (progress.plan.isBill) "کدوم تراکنش پرداختش بود؟" else "کدوم تراکنش پرداخت این قسط بود؟")
-                if (progress.candidates.isEmpty()) {
-                    Text(
-                        INSTALLMENT_NO_CANDIDATES_FA,
-                        fontSize = 13.sp,
-                        lineHeight = 22.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                } else {
-                    progress.candidates.forEach { entry ->
-                        PaymentRow(entry, paid = false) { onChange(entry, it) }
-                    }
-                }
-                Spacer(Modifier.height(Space.m))
-                PillButton(INSTALLMENT_PAY_BY_HAND_FA, { paying = true }, modifier = Modifier.fillMaxWidth(), block = true)
-            }
+            if (!atDue) record()
 
             Spacer(Modifier.height(Space.l))
             PillButton(

@@ -48,6 +48,15 @@ data class DuesMonth(
     val paid: Int,
 )
 
+/** Where a due falling on [day] stands on [today]: the calendar's one rule, and an installment card's. */
+fun dueState(day: Long, paid: Boolean, today: Long, soonDays: Int): DueState = when {
+    paid -> DueState.PAID
+    day < today -> DueState.LATE
+    day == today -> DueState.TODAY
+    day - today <= soonDays -> DueState.SOON
+    else -> DueState.LATER
+}
+
 /**
  * [month]'s dues. [installments] are every plan, paid off ones too, so a month gone by keeps what fell
  * due in it; [cheques] every cheque she wrote, passed ones too. [soonDays] is how far ahead a due is
@@ -60,13 +69,7 @@ fun duesMonth(
     today: Long,
     soonDays: Int,
 ): DuesMonth {
-    fun state(day: Long, paid: Boolean) = when {
-        paid -> DueState.PAID
-        day < today -> DueState.LATE
-        day == today -> DueState.TODAY
-        day - today <= soonDays -> DueState.SOON
-        else -> DueState.LATER
-    }
+    fun state(day: Long, paid: Boolean) = dueState(day, paid, today, soonDays)
     val owed = cheques.filter { it.startsOn >= month.startDay && it.startsOn < month.endDay }.map {
         MonthDue(
             it.id, DueKind.CHEQUE, chequeTitleFa(it), it.startsOn, it.targetRial,
@@ -168,3 +171,41 @@ fun duesDoorFa(now: DuesMonth): String =
  */
 fun duesHomeFa(now: DuesMonth): String =
     duesDoorFa(now) + if (now.paid > 0) "، ${faNumber(now.paid.toDouble())} تا پرداخت شده" else ""
+
+// ─────────────────────────── one plan's window ───────────────────────────
+
+/** One payment on an installment card's window — see [installmentWindow]. */
+data class WindowPayment(
+    /** Which payment, from 0: «قسط پانزدهم» is 14. */
+    val index: Int,
+    val day: Long,
+    val state: DueState,
+    /** The one the next link settles: the row that opens the way to record it. */
+    val current: Boolean,
+    /** Its state in words: «پرداخت شد», a countdown, «بعدی». */
+    val word: String,
+)
+
+/**
+ * An installment card's three payments: the last one paid, the one due now — the first not covered,
+ * which the next link settles, as [InstallmentProgress.paidCount] counts — and the one after; fewer at
+ * either end of the plan. None for a plan paid off, and none for a bill: a rent has no run to place
+ * her in, and its card's one sentence already says this month and the next.
+ *
+ * The countdown is the cheque card's corner ([chequeWhenFa]). The one after says «بعدی» unless its
+ * day has come too, when it says so in the same words rather than look as if it were still ahead.
+ */
+fun installmentWindow(progress: InstallmentProgress, today: Long, soonDays: Int): List<WindowPayment> {
+    val count = progress.count ?: return emptyList()
+    if (progress.done) return emptyList()
+    val now = progress.paidCount
+    return (now - 1..now + 1).filter { it in 0 until count }.map { i ->
+        val day = installmentDueOn(progress.plan, i)
+        val word = when {
+            i < now -> "پرداخت شد"
+            i == now || day <= today -> chequeWhenFa(day, today)
+            else -> "بعدی"
+        }
+        WindowPayment(i, day, dueState(day, paid = i < now, today, soonDays), current = i == now, word = word)
+    }
+}

@@ -108,8 +108,8 @@ export function SearchMark({ size = 20, color = 'currentColor' }: Mark) {
   );
 }
 
-export function CheckMark({ size = 40, color = 'currentColor' }: Mark) {
-  return <Svg size={size}><path {...PEN} stroke={color} stroke-width={3} d={`M${size * .22} ${size * .56} L${size * .42} ${size * .74} L${size * .78} ${size * .3}`} /></Svg>;
+export function CheckMark({ size = 40, color = 'currentColor', stroke = 3 }: Mark & { stroke?: number }) {
+  return <Svg size={size}><path {...PEN} stroke={color} stroke-width={stroke} d={`M${size * .22} ${size * .56} L${size * .42} ${size * .74} L${size * .78} ${size * .3}`} /></Svg>;
 }
 
 /** Family.kt CompanionGlyph: a head and the top of a pair of shoulders. */

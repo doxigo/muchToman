@@ -207,6 +207,16 @@ Radius scale: field 14 · card 18 · group 22 · sheet 28 · hero 34 · pill ∞
   have no such mark and lead with their name. A cheque's caution follows the budget's: the
   sentence in ink, amber on the countdown beside its figure, bold `error` only once the date has
   passed uncovered. A chip that names a bank carries its logo (`bank-chip`, `Chip(lead = …)`).
+- **An installment's card places her in the run** (`InstallmentWindow`, `.inst-window`): under the
+  figure, bar and «… قسط مونده» line, three payments — the last paid, quiet, a tick on a muted disc
+  and «پرداخت شد»; the one due, on the paper (`background`, `Radius.field`, 48dp), its ring open in
+  the calendar's tone and its countdown in the cheque card's words («۳ روز مونده», «فردا», «۲ روز
+  گذشته»), with a chevron; the one after, a hairline ring and «بعدی» (or its own countdown once its
+  day has come too). Each names itself as the schedule does, «قسط هشتم، ۱۶ آذر». The due row is the
+  card's one target of its own and never a tick: it opens the payments sheet with «کدوم تراکنش پرداخت
+  قسط هشتم بود؟» first, where a transaction or «نقدی یا از جای دیگه دادم» records it. The card's
+  «قسط هشتم: …» line went, since the window says it; behind and paid off stay said in words. A bill
+  has no window: no run to place her in, and its one sentence already says this month and the next.
 - **تقویم سررسیدها reads by day.** The month sits centred between its two steps (the earlier on
   the start side), heading the grid; «برگشت به این ماه» under it when away. A day with dues sets
   its number on a 34dp disc in the tone of what falls due — `error` late, amber near, `primary`

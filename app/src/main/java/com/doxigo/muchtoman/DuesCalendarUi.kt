@@ -275,7 +275,7 @@ private fun MonthStepper(month: ReportMonth, here: ReportMonth, bounds: ClosedRa
 
 /** The colour that confirms a day's or a row's words: late, near, ahead, or paid. */
 @Composable
-private fun dueTone(states: Collection<DueState>): Color = when {
+internal fun dueTone(states: Collection<DueState>): Color = when {
     DueState.LATE in states -> MaterialTheme.colorScheme.error
     DueState.TODAY in states || DueState.SOON in states -> MaterialTheme.colorScheme.secondary
     DueState.LATER in states -> MaterialTheme.colorScheme.primary

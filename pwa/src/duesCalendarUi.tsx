@@ -26,10 +26,10 @@ import { PillButton, Screen } from './ui';
 import './duesCalendar.css';
 
 /** خانه's own window for «near»: two weeks, or the reminder's if she set a longer one. */
-const soonDays = (): number => Math.max(14, pref('installmentReminder'));
+export const soonDays = (): number => Math.max(14, pref('installmentReminder'));
 
 /** The colour that confirms a day's or a row's words: late, near, ahead, or paid. */
-function toneOf(states: readonly DueState[]): string {
+export function toneOf(states: readonly DueState[]): string {
   if (states.includes('LATE')) return 'var(--error)';
   if (states.includes('TODAY') || states.includes('SOON')) return 'var(--secondary)';
   if (states.includes('LATER')) return 'var(--primary)';
