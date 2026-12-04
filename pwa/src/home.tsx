@@ -37,7 +37,7 @@ import type { BudgetProgress } from './budget';
 import { chequeWhenFa, dueSoon } from './cheques';
 import type { DueItem } from './cheques';
 import { BankLogo } from './logos';
-import { buildStory } from './reports';
+import { buildStory, monthLeftFa } from './reports';
 import type { HomeStory } from './reports';
 import { BAR_TINT, CategoryShareRow, InsightCard, QuietStart, roundEven } from './report';
 import { dataVersion, pref, useData } from './state';
@@ -452,16 +452,20 @@ export function MonthFlow({ story, onOpen }: { story: HomeStory; onOpen: () => v
   const spent = tomanOf(month.spentRial);
   // Where the خرج went, three deep: the report's own category rows, the long list one tap away.
   const top = month.spentRial > 0 ? month.spendingByCategory.slice(0, 3) : [];
+  const left = story.left;
+  const leftWords = left ? monthLeftFa(left) : null;
   return (
     <HomeCard title="این ماه" class="month-flow" onOpen={onOpen}
       label={`این ماه: درآمد ${faCompact(income)} ${moneyUnit()}، خرج ${faCompact(spent)} ${moneyUnit()}`
         + top.map(([name, rial]) => `، ${name} ${faCompact(tomanOf(rial))} ${moneyUnit()}`).join('')
-        + '. برای گزارش کامل باز کن'}>
+        + `. ${leftWords ? `${leftWords} ` : ''}برای گزارش کامل باز کن`}>
       <span class="halves">
         <FlowHalf label="درآمد" rial={month.incomeRial} tone="var(--tertiary)" />
         <FlowHalf label="خرج" rial={month.spentRial} tone="var(--on-surface)" />
       </span>
       {(month.incomeRial > 0 || month.spentRial > 0) && <FlowBar incomeRial={month.incomeRial} spentRial={month.spentRial} />}
+      {/* What the month leaves once its dues are paid; short is said in ink, as آینده says a warning. */}
+      {left && leftWords && <span class={`month-left${left.leftRial < 0 ? ' short' : ''}`}>{leftWords}</span>}
       {top.length > 0 && (
         <span class="top-spend">
           <span class="caption">بیشترین خرج‌ها</span>

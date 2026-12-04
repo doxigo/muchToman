@@ -1367,6 +1367,8 @@ data class HomeStory(
      * other two: a cheque the account cannot cover is a penalty on a date, not a reading of her month.
      */
     val attentionCheque: Goal? = null,
+    /** What the month leaves once its dues are paid — «این ماه»'s one sentence. See [monthLeft]. */
+    val left: MonthLeft? = null,
 ) {
     /** The one line worth leading with, and never more than one. */
     val headline: Insight? get() = wins.firstOrNull() ?: insights.firstOrNull { it.tone != Insight.Tone.ATTENTION }
@@ -1420,6 +1422,11 @@ fun buildStory(
     val pressing = pressingBudget(budgets)
     val payment = pressingInstallment(installments, today, installmentDays)
     val cheque = pressingCheque(cheques, accounts, today, installmentDays)
+    // Her plans and cheques are private, so on a household's ledger the sentence reads her own rows
+    // and says so — see [monthLeft].
+    val mine = scopedTo(entries, mineId, shared = false)
+    val own = mine.size != entries.size
+    val hers = if (own) monthReport(mine, here, countPassThrough, excluded) else month
     return HomeStory(
         month = month,
         previous = previous,
@@ -1436,5 +1443,96 @@ fun buildStory(
         attentionBudget = pressing,
         attentionInstallment = payment?.first,
         attentionCheque = cheque,
+        left = monthLeft(hers.incomeRial, hers.spentRial, installments, cheques, today, own),
     )
+}
+
+/** What [monthLeft] worked out: the figure, and what the sentence has to name. */
+data class MonthLeft(
+    /** Income so far − spent so far − the priced dues left. Negative when it comes up short. */
+    val leftRial: Long,
+    /** The dues in it: what is still unpaid of this Jalali month's payments and cheques. */
+    val duesRial: Long,
+    /** «قسط», «خرج ثابت», «چک» — the kinds [duesRial] holds, in that order, for the sentence. */
+    val kinds: List<String>,
+    /** Dues with no rate today, by name: said in words, and in no figure. */
+    val unpriced: List<String>,
+    /** The figures are her own rows rather than the household's the card above them shows. */
+    val own: Boolean,
+)
+
+/**
+ * This month's income so far, less what she has spent so far, less every due still unpaid by the
+ * end of the Jalali month: each plan's payment for this month — installment or bill, priced through
+ * [InstallmentProgress.paymentRial], so a dollar bill counts at today's rate — and every cheque she
+ * wrote dated this month and not yet passed. A due already gone by earlier this month still counts;
+ * one paid does not. Arrears from months before are not this month's: the plan's own card says
+ * those. A due with no rate is named in [MonthLeft.unpriced] and left out of the figure, never
+ * counted as zero. Other spending is not predicted — the sentence names what it took off.
+ *
+ * Null when the month has neither income nor a due left: a figure that is only «you spent this»
+ * negated is the card's own خرج said twice.
+ *
+ * **Whose.** Plans and cheques are private to the phone that made them, so the dues are always
+ * hers. On a household's ledger the card shows everyone's income and خرج, and her dues against the
+ * household's income would read what is left as more than it is — the others' dues are not on this
+ * phone — and differently on every phone of one family. So [incomeRial] and [spentRial] are hers
+ * there too ([scopedTo], the private cap's rule), and [own] makes the sentence say «خودت».
+ *
+ * A Toman plan's payment is what its links leave uncovered of it, as [billsLeftThisMonth] reads a
+ * bill, so half a payment made is half off; a plan in another unit is paid one link a payment.
+ */
+fun monthLeft(
+    incomeRial: Long,
+    spentRial: Long,
+    installments: List<InstallmentProgress>,
+    cheques: List<Goal>,
+    today: Long,
+    own: Boolean = false,
+): MonthLeft? {
+    val month = reportMonthOf(today)
+    var dues = 0L
+    val kinds = linkedSetOf<String>()
+    val unpriced = mutableListOf<String>()
+    for (p in installments) {
+        val index = installmentIndexIn(p.plan, today)
+        if (index < 0 || p.count?.let { index >= it } == true) continue
+        val owed = when {
+            p.plan.inUnit -> if (p.paidCount > index) 0L else p.paymentRial ?: run { unpriced += p.plan.nameFa; 0L }
+            else -> (p.plan.targetRial * (index + 1) - p.paidRial).coerceIn(0L, p.plan.targetRial)
+        }
+        if (owed <= 0L) continue
+        dues += owed
+        kinds += if (p.plan.isBill) "خرج ثابت" else "قسط"
+    }
+    val written = cheques.filter { !it.deleted && it.endsOn == null && it.startsOn >= month.startDay && it.startsOn < month.endDay }
+    if (written.isNotEmpty()) {
+        dues += written.sumOf { it.targetRial }
+        kinds += "چک"
+    }
+    if (incomeRial <= 0L && dues <= 0L && unpriced.isEmpty()) return null
+    val order = listOf("قسط", "خرج ثابت", "چک")
+    return MonthLeft(incomeRial - spentRial - dues, dues, order.filter { it in kinds }, unpriced, own)
+}
+
+/**
+ * The card's sentence: «بعد از خرج تا امروز و قسط و چکی که تا آخر ماه مونده، از درآمد این ماه ۱۲
+ * میلیون تومان می‌مونه.», or «… کم میاد.» when it comes up short. Truncated, as every figure is. A due
+ * with no rate follows in [installmentsUnpricedFa]'s words.
+ */
+fun monthLeftFa(left: MonthLeft): String {
+    val spent = if (left.own) "خرج خودت" else "خرج"
+    val income = if (left.own) "درآمد خودت" else "درآمد این ماه"
+    val figure = "${faCompact(tomanOf(abs(left.leftRial)))} $moneyUnit"
+    val short = left.leftRial < 0L
+    val main = if (left.kinds.isEmpty()) {
+        "بعد از $spent تا امروز، از $income $figure ${if (short) "کم اومده" else "مونده"}."
+    } else {
+        val dues = when (left.kinds.size) {
+            1 -> left.kinds[0]
+            else -> left.kinds.dropLast(1).joinToString("، ") + " و " + left.kinds.last()
+        }
+        "بعد از $spent تا امروز و ${dues}ی که تا آخر ماه مونده، از $income $figure ${if (short) "کم میاد" else "می‌مونه"}."
+    }
+    return if (left.unpriced.isEmpty()) main else "$main ${installmentsUnpricedFa(left.unpriced)}"
 }

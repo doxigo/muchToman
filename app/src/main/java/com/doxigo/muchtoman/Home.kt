@@ -74,13 +74,15 @@ fun MonthFlow(story: HomeStory, onOpen: () -> Unit, modifier: Modifier = Modifie
     // Where the خرج went, three deep: the report's own category rows, so «where did it go?» is
     // answered on the glance surface and the long list stays one tap away.
     val top = if (month.spentRial > 0) month.spendingByCategory.take(3) else emptyList()
+    val left = story.left
+    val leftWords = left?.let(::monthLeftFa)
     HomeCard(
         title = "این ماه",
         // One accessibility node, not five: read out separately these are loose numbers and
         // labels; together they are the sentence the eye gets in a glance.
         description = "این ماه: درآمد ${faCompact(income)} $moneyUnit، خرج ${faCompact(spent)} $moneyUnit" +
             top.joinToString("") { (name, rial) -> "، $name ${faCompact(tomanOf(rial))} $moneyUnit" } +
-            ". برای گزارش کامل باز کن",
+            ". " + (leftWords?.let { "$it " } ?: "") + "برای گزارش کامل باز کن",
         // The card is the cash-flow report's own opening paragraph, so the card is the door to
         // the rest of it — tapping the summary for the long form needs no explaining.
         onOpen = onOpen,
@@ -94,6 +96,17 @@ fun MonthFlow(story: HomeStory, onOpen: () -> Unit, modifier: Modifier = Modifie
         if (month.incomeRial > 0 || month.spentRial > 0) {
             Spacer(Modifier.height(Space.l))
             FlowBar(month.incomeRial, month.spentRial, gain, spend)
+        }
+        // What the month leaves once its dues are paid, under the two figures it is worked from.
+        // Short is said in ink, as آینده says a warning; the words carry it either way.
+        if (left != null && leftWords != null) {
+            Text(
+                leftWords,
+                fontSize = 13.sp,
+                lineHeight = 21.sp,
+                color = if (left.leftRial < 0L) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = Space.m),
+            )
         }
         if (top.isNotEmpty()) {
             Spacer(Modifier.height(Space.l))
