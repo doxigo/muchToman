@@ -85,6 +85,10 @@ the start once, and applying is last-write-wins, so only the dropped records cha
 Version 1 exists because record sealing changed in v1.3.2: one member's phone, still on v1.3.1,
 dropped everything another member's phone wrote for five days. Its shared budgets read 150
 million Toman lower than the other phone's, and stayed that way after it updated.
+Version 2 is a shared goal or cap in another unit (`unitId`/`unitAmount` on the `goal` record). An
+older build does not drop it — it ignores the two keys and stores the Toman figure the record keeps
+for it — so `applyGoal` lands the same stamp from the same editor again, and the re-pull fills the
+unit in over the row it holds.
 
 
 The September 2026 family refresh failure was a deployment mismatch: production rejected
@@ -470,6 +474,15 @@ A budget is a `goal` row with `kind = 'cap'`, a `category_id`, and a `period` of
 start and only the savings one was ever reachable from a screen. `Goals.kt` keeps the savings half,
 `Budget.kt` reads the same rows the other way, and they are two files because the arithmetic runs in
 opposite directions — a goal is met by reaching its figure, a budget by not reaching past its own.
+
+Both can be stated in another unit, on the same `unit_id`/`unit_amount` columns a plan uses, and
+read through `targetRialToday` — the one door, which `installmentPaymentRial` is for a plan. A cap
+in dollars is that many dollars at today's rate, re-priced on every read, and the 80/95/over
+warnings read the re-priced roof; with no rate it is not judged at all. A savings goal in dollars
+counts each day's net at that day's rate (`rateSeries`: `rateHistory` for the dollar, `assetRates`
+for the rest, the nearest day within a week), so a rise in the dollar takes back nothing already
+put aside; a day with no rate near it is counted at today's and the card says so.
+`recordedRateIds` keeps the plan sheet's chip units recorded daily for that.
 
 Every figure is computed from the transactions on each read, and the window is always the current
 one. Spend is counted by the same rule `periodReport` counts `spendingByCategory` by, negatives

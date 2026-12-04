@@ -863,11 +863,18 @@ suspend fun ledgerView(
      */
     disabledBanks: Set<String> = emptySet(),
     /**
-     * Toman per unit — `effectiveRates` — for a plan stated in dollars or gold, priced here so every
-     * screen and the 3am reminder read one figure ([installmentPaymentRial]). Empty leaves such a
-     * plan unpriced, which it says rather than reading as zero.
+     * Toman per unit — `effectiveRates` — for a plan, a goal or a cap stated in dollars or gold,
+     * priced here so every screen and the 3am note read one figure ([targetRialToday]). Empty leaves
+     * such a row unpriced, which it says rather than reading as zero.
      */
     rates: Map<String, Double> = emptyMap(),
+    /**
+     * The dollar's rate by day and every other recorded asset's — `Store.rateHistory` and
+     * `Store.assetRates` — so a savings goal in a unit counts each day at its own rate ([goalProgress]).
+     * Empty counts every day at today's, which its card then says.
+     */
+    rateHistory: Map<Long, Double> = emptyMap(),
+    assetRates: Map<String, Map<Long, Double>> = emptyMap(),
 ): LedgerView {
     val ledger = ledgerEntries(derived, durable, limit)
     // Her rows only: a household member's row at the same bank is their account, not the one
@@ -913,9 +920,11 @@ suspend fun ledgerView(
                         .takeIf { owner -> owner.isNotBlank() && owner != mineId }
                         ?.let { owner -> memberNames[owner] }
                         .orEmpty(),
+                    rates = rates,
+                    dayRates = if (it.inUnit) rateSeries(it.unitId, assetRates, rateHistory, rates[it.unitId], today) else emptyMap(),
                 )
             },
-        budgets = budgetsOf(active, kept, today, names, mineId, memberNames, excluded),
+        budgets = budgetsOf(active, kept, today, names, mineId, memberNames, excluded, rates),
         installments = installmentsByDue(
             active.filter { it.kind == GoalKind.INSTALLMENT }
                 .map { installmentProgress(it, links, ledger.entries, today, mineId, rates) },

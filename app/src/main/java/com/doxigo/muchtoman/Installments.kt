@@ -101,37 +101,12 @@ const val NO_END = -1
 /** A plan with no last payment — rent, the internet, the phone. See the file comment. */
 val Goal.isBill: Boolean get() = kind == GoalKind.INSTALLMENT && endsOn == null
 
-/** A plan stated in dollars, Tether, gold… rather than Toman. See the file comment. */
-val Goal.inUnit: Boolean get() = unitId.isNotBlank()
-
 /**
- * What one payment of [plan] costs in Rial today: [Goal.targetRial] for a plan in Toman, and for one
- * in another unit its [Goal.unitAmount] at today's rate in [rates] (Toman per unit, as
- * `effectiveRates` gives them), truncated. Null when that unit has no rate — never zero, and never
+ * What one payment of [plan] costs in Rial today — [targetRialToday], the one door every goal row's
+ * Toman figure goes through, read for a plan. Null when its unit has no rate: never zero, and never
  * the price it had the day she saved it.
- *
- * **The one door to a plan's Toman figure.** The card, the payments sheet, the reminder, home and
- * every sum read a plan through this rather than through [Goal.targetRial], which on a plan in
- * another unit is only a souvenir of the day it was made. A new reader of plans calls this too.
  */
-fun installmentPaymentRial(plan: Goal, rates: Map<String, Double>): Long? {
-    if (!plan.inUnit) return plan.targetRial
-    return rialAt(plan.unitAmount, rates[plan.unitId])
-}
-
-/**
- * [units] at [toman] a unit, in whole Rial — the arithmetic under [installmentPaymentRial], shared
- * with the sheet's «حدود» line so the two cannot disagree. Null for no rate or no amount.
- *
- * ponytail: truncated after a millionth of a Rial is added back, so 2.3 × 100,000 lands on 230,000
- * rather than one Rial short of it to binary noise. Capped at the parser's plausibility bound so a
- * hundred and twenty of them still fit a Long.
- */
-internal fun rialAt(units: Double, toman: Double?): Long? {
-    if (toman == null || !(toman > 0.0) || !(units > 0.0) || !toman.isFinite() || !units.isFinite()) return null
-    val rial = floor(units * toman * 10.0 + 1e-6)
-    return if (rial < 1.0) null else minOf(rial, MAX_PLAUSIBLE_RIAL.toDouble()).toLong()
-}
+fun installmentPaymentRial(plan: Goal, rates: Map<String, Double>): Long? = targetRialToday(plan, rates)
 
 /**
  * Units worth stating a plan in: what the catalog prices right now, less what is valued in Toman

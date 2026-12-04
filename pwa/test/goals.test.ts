@@ -63,7 +63,7 @@ describe('savings goals', () => {
     expect(p.remainingRial).toBe(40_000_000);
     expect(Math.trunc(p.daysLeft! / 30)).toBe(3);
     expect(p.perMonthRial).toBe(13_333_334);
-    expect(p.perMonthRial! * 3).toBeGreaterThanOrEqual(p.remainingRial);
+    expect(p.perMonthRial! * 3).toBeGreaterThanOrEqual(p.remainingRial!);
   });
 
   it('under a month left, there is no monthly rate to quote', () => {

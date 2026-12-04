@@ -65,9 +65,21 @@ fun moveWanted(
  * Every id whose rate is recorded each day ([recordRates]): what she holds, what she wants, and the
  * units خانه's «به دلار» card can read the total in, so their 30-day comparison has a day to start
  * from whether or not she owns any.
+ *
+ * And the units a savings goal can be counted in, day by day ([goalProgress]): the chips' always
+ * ([INSTALLMENT_UNIT_CHIPS]), so a goal set in euros finds the days before it was set on file, and
+ * [goals]' own units — one found under «واحد دیگه» — on the days the app records with them to hand.
+ *
+ * ponytail: the 3am worker passes no goals, as it has none in hand; a searched unit's days it alone
+ * recorded are missed, and the goal reads today's rate for those — said on its card.
  */
-fun recordedRateIds(list: List<Holding>, wanted: List<Wanted>): Set<String> =
-    list.mapTo(HashSet()) { it.typeId } + wanted.map { it.typeId } + LensUnit.entries.map { it.id }
+fun recordedRateIds(list: List<Holding>, wanted: List<Wanted>, goals: Collection<String> = emptyList()): Set<String> =
+    list.mapTo(HashSet()) { it.typeId } + wanted.map { it.typeId } + LensUnit.entries.map { it.id } +
+        INSTALLMENT_UNIT_CHIPS + goals
+
+/** The units her savings goals are stated in — what [recordedRateIds] keeps a day's rate of. */
+fun goalUnitIds(ledger: LedgerView): Set<String> =
+    ledger.goals.mapNotNullTo(HashSet()) { it.goal.unitId.takeIf { id -> id.isNotBlank() } }
 
 // ─────────────────────────── the words ───────────────────────────
 

@@ -57,8 +57,12 @@ const MAX_RESPONSE_BYTES = 1 << 20;
  * Sync.kt `SYNC_READ_VERSION`, kept equal to it: what this build can read off the wire. A browser
  * whose stored `syncRead` differs pulls the household from the start once, so the records an
  * older build could not open and moved its cursor past are asked for again.
+ *
+ * 2: a shared savings goal or cap in another unit (`unitId`/`unitAmount` on the goal record). An
+ * older build stored such a goal as its Toman figure, without the unit, so the re-pull has to land
+ * it again over that row — which is why applyGoal re-applies the very stamp and editor it holds.
  */
-export const SYNC_READ_VERSION = 1;
+export const SYNC_READ_VERSION = 2;
 const MEMBER_FALLBACK = 'عضو خانواده';
 
 // ---- the session -------------------------------------------------------------------------
@@ -328,9 +332,20 @@ const parseAsset = (plain: string): SyncAssetPayload | null => decode(plain, (o)
   items: field(o, 'items', isItems, []).map((i) => ({ name: i.name, toman: i.toman })),
 }));
 
+/**
+ * A goal or cap in another unit adds `unitId`/`unitAmount` and keeps `targetRial` — its Toman the day
+ * it was saved — so a build from before units, which ignores keys it does not know, still shows a
+ * Toman figure. A Toman goal's payload carries neither, byte for byte what it always was. ponytail:
+ * an older build that edits a goal in dollars publishes it without the unit, and its later stamp
+ * wins — Toman from then on. Gone once the household has updated.
+ */
 export interface SyncGoalPayload {
   goalId: string; nameFa: string; targetRial: number; goalKind: string; categoryId: string; period: string;
   startsOn: number; endsOn: number | null; createdAt: number; ownerMemberId: string; editedByMemberId: string;
+  /** Blank for Toman. */
+  unitId: string;
+  /** Zero for Toman. */
+  unitAmount: number;
 }
 const parseGoal = (plain: string): SyncGoalPayload | null => decode(plain, (o) => ({
   goalId: field(o, 'goalId', isString),
@@ -344,6 +359,8 @@ const parseGoal = (plain: string): SyncGoalPayload | null => decode(plain, (o) =
   createdAt: field(o, 'createdAt', isLong),
   ownerMemberId: field(o, 'ownerMemberId', isString),
   editedByMemberId: field(o, 'editedByMemberId', isString),
+  unitId: field(o, 'unitId', isString, ''),
+  unitAmount: field(o, 'unitAmount', isDouble, 0),
 }));
 
 /** A category a split names beside the lead one — enough to draw it on a device that never saw it. */
@@ -518,6 +535,8 @@ export function goalPayload(goal: Goal): string {
     createdAt: goal.createdAt,
     ownerMemberId: goal.ownerMemberId,
     editedByMemberId: goal.editedByMemberId,
+    // Left out of a Toman goal's, as kotlinx leaves out a default: nothing republished for it.
+    ...(goal.unitId ? { unitId: goal.unitId, unitAmount: goal.unitAmount ?? 0 } : {}),
   });
 }
 export function reportExclusionsPayload(ids: Iterable<string>, editor: string): string {
@@ -1064,8 +1083,14 @@ export function syncedGoal(payload: SyncGoalPayload, kind: GoalKindId, updatedAt
     period: (payload.period.length <= 16 ? payload.period : 'jmonth') as GoalPeriodId,
     startsOn: payload.startsOn, endsOn: payload.endsOn, createdAt: payload.createdAt, updatedAt,
     deleted: false, shared: true, ownerMemberId: owner, editedByMemberId: editor,
+    ...(payload.unitId !== '' ? { unitId: payload.unitId, unitAmount: payload.unitAmount } : {}),
   };
 }
+
+/** Sync.kt `syncedGoalUnitSane`: none, or a catalog-shaped id with an amount of it. Anything else is dropped. */
+export const syncedGoalUnitSane = (unitId: string, unitAmount: number): boolean =>
+  unitId === '' || (unitId.length <= 40 && unitId.trim() !== '' && unitAmount > 0 && Number.isFinite(unitAmount) &&
+    unitAmount <= MAX_PLAUSIBLE_RIAL);
 
 function applyGoal(record: WireRecord, payload: SyncGoalPayload, now: number): boolean {
   const goalId = payload.goalId;
@@ -1073,13 +1098,15 @@ function applyGoal(record: WireRecord, payload: SyncGoalPayload, now: number): b
   const kind = payload.goalKind;
   if (kind !== 'save' && kind !== 'cap') return false;
   if (payload.targetRial < 0 || payload.targetRial > MAX_PLAUSIBLE_RIAL) return false;
+  if (!syncedGoalUnitSane(payload.unitId, payload.unitAmount)) return false;
   if (!syncedGoalDaysSane(payload.startsOn, payload.endsOn, now)) return false;
   const existing = row('goals', goalId);
   if (existing && existing.updatedAt > record.updatedAt) return false;
   // Two edits on one millisecond arrive in whichever order the pull returned them; only a rule
-  // both devices apply makes them agree.
+  // both devices apply makes them agree. The same stamp from the same editor is the same edit and
+  // lands again: an older build kept it without the fields it could not read (SYNC_READ_VERSION).
   const editor = blank(record.authorMemberId) ? payload.editedByMemberId : record.authorMemberId;
-  if (existing && existing.updatedAt === record.updatedAt && existing.editedByMemberId >= editor) return false;
+  if (existing && existing.updatedAt === record.updatedAt && existing.editedByMemberId > editor) return false;
   const owner = isValidSyncIdentity(payload.ownerMemberId) ? payload.ownerMemberId : record.ownerMemberId;
   const goal = syncedGoal(payload, kind, record.updatedAt, owner, editor);
   ensureMemberPlaceholder(owner, record.updatedAt);

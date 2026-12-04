@@ -62,10 +62,15 @@ const val META_SYNC_IDENTITY_OK = "sync_identity_ok"
  * every record the household wrote until it updated, and its shared budgets and reports read
  * lower than everyone else's from then on.
  *
+ * 2: a shared savings goal or cap in another unit ([SyncGoalPayload.unitId]). An older build does
+ * not drop such a record — it reads the Toman figure the record keeps for it and stores the goal
+ * without its unit — so the pull from the start has to land it again over the row it already
+ * holds, which is why [applyGoal] re-applies a record with the very stamp and editor it has.
+ *
  * ponytail: bumped by hand, like [PARSER_VERSION]. Remember the cursor of the first record a
  * pull could not read, and go back to it after an update, if a release ever forgets the bump.
  */
-const val SYNC_READ_VERSION = 1
+const val SYNC_READ_VERSION = 2
 
 fun parseExcludedBanks(raw: String?): Set<String> =
     raw?.split(',')?.map(String::trim)?.filter(String::isNotEmpty)?.toSet() ?: emptySet()
@@ -225,6 +230,15 @@ fun decodeAssetItems(json: String): List<AssetShareItem> =
  * is what makes the payload a fixed point: a phone that receives this and later republishes it
  * builds a byte-identical string, so its content hash matches and it stays quiet. Two phones
  * echoing one budget at each other for ever is the failure this shape is chosen to rule out.
+ *
+ * A goal or cap in another unit adds [unitId] and [unitAmount] and keeps [targetRial] — its Toman the
+ * day it was saved — beside them, so a build from before units, which ignores the two keys it does
+ * not know, still shows a figure in Toman rather than nothing. Both are left out of a Toman goal's
+ * payload (defaults are not encoded), which is therefore byte for byte what it always was: no
+ * shared goal is republished because this build learnt to read units.
+ *
+ * ponytail: an older build that edits a goal in dollars publishes it without the unit, and the later
+ * stamp wins on every phone — it reads as Toman from then on. Gone once the household has updated.
  */
 @Serializable
 internal data class SyncGoalPayload(
@@ -243,6 +257,10 @@ internal data class SyncGoalPayload(
     val createdAt: Long,
     val ownerMemberId: String,
     val editedByMemberId: String,
+    /** The catalog id the figure is in — see [Goal.unitId]. Blank, and not encoded, for Toman. */
+    val unitId: String = "",
+    /** The figure in that unit. Zero, and not encoded, for Toman. */
+    val unitAmount: Double = 0.0,
 )
 
 @Serializable
@@ -521,6 +539,8 @@ internal fun goalPayload(goal: Goal): String = SYNC_JSON.encodeToString(
         createdAt = goal.createdAt,
         ownerMemberId = goal.ownerMemberId,
         editedByMemberId = goal.editedByMemberId,
+        unitId = goal.unitId,
+        unitAmount = if (goal.inUnit) goal.unitAmount else 0.0,
     )
 )
 private fun noteRecordId(familyRef: String): String = "note:${sha256Hex(familyRef)}"
@@ -2015,17 +2035,22 @@ private suspend fun applyGoal(
     if (record.id != goalRecordId(goalId)) return false
     val kind = payload.goalKind.takeIf { it == GoalKind.SAVE || it == GoalKind.CAP } ?: return false
     if (payload.targetRial !in 0..MAX_PLAUSIBLE_RIAL) return false
+    if (!syncedGoalUnitSane(payload.unitId, payload.unitAmount)) return false
     if (!syncedGoalDaysSane(payload.startsOn, payload.endsOn, now)) return false
     val existing = durable.goals().anyById(goalId)
     if (existing != null && existing.updatedAt > record.updatedAt) return false
     // The same draw-breaker a filed category uses, and it has to be here as well as on the server:
     // two edits landing on the same millisecond arrive in whichever order the pull happened to
     // return them, and only a rule both phones apply makes them agree afterwards.
+    //
+    // The same stamp from the same editor is the same edit, and lands again: an older build kept it
+    // without the fields it could not read (see [SYNC_READ_VERSION]), and its re-pull must be able to
+    // fill them in. On a row that already holds it, it rewrites what is there.
     val editor = record.authorMemberId.ifBlank { payload.editedByMemberId }
     if (
         existing != null &&
         existing.updatedAt == record.updatedAt &&
-        existing.editedByMemberId >= editor
+        existing.editedByMemberId > editor
     ) return false
     val owner = payload.ownerMemberId.takeIf(::isValidSyncIdentity) ?: record.ownerMemberId
     val goal = syncedGoal(payload, kind, record.updatedAt, owner, editor)
@@ -2077,7 +2102,17 @@ internal fun syncedGoal(
     shared = true,
     ownerMemberId = owner,
     editedByMemberId = editor,
+    unitId = payload.unitId,
+    unitAmount = if (payload.unitId.isBlank()) 0.0 else payload.unitAmount,
 )
+
+/**
+ * A unit a shared goal can honestly carry: none, or a catalog-shaped id with an amount of it. Any other
+ * reaches every member's آینده tab as a figure nothing can price, so the record is dropped.
+ */
+internal fun syncedGoalUnitSane(unitId: String, unitAmount: Double): Boolean =
+    unitId.isEmpty() || (unitId.length <= 40 && unitId.isNotBlank() && unitAmount > 0.0 && unitAmount.isFinite() &&
+        unitAmount <= MAX_PLAUSIBLE_RIAL)
 
 /**
  * The household's excluded categories, arriving from another phone.

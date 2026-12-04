@@ -406,6 +406,51 @@ describe('publishing', () => {
     expect(out.map((r) => r.wire.kind)).toEqual(['member']);
   });
 
+  // GoalUnitsTest.kt's two payloads, byte for byte: what the phone sends for a goal of 5,000 dollars,
+  // and what this browser sends for the same goal. Each side reads the other's.
+  const A = 'a'.repeat(32);
+  const ANDROID_UNIT_GOAL = `{"goalId":"g1","nameFa":"سفر","targetRial":400000000,"goalKind":"save","period":"once","startsOn":20657,` +
+    `"createdAt":1,"ownerMemberId":"${A}","editedByMemberId":"${A}","unitId":"usd","unitAmount":5000.0}`;
+  const PWA_UNIT_GOAL = `{"kind":"goal","goalId":"g1","nameFa":"سفر","targetRial":400000000,"goalKind":"save","categoryId":"",` +
+    `"period":"once","startsOn":20657,"endsOn":null,"createdAt":1,"ownerMemberId":"${A}","editedByMemberId":"${A}",` +
+    `"unitId":"usd","unitAmount":5000}`;
+
+  it('lands a goal in dollars as the phone sends it, and sends it back the way GoalUnitsTest.kt reads it', async () => {
+    expect(await apply(await record('goal:g1', 'goal', ANDROID_UNIT_GOAL, { authorMemberId: A }))).toBe(true);
+    const goal = state.row('goals', 'g1')!;
+    expect(goal).toMatchObject({ unitId: 'usd', unitAmount: 5000, targetRial: 400_000_000, shared: true, ownerMemberId: A });
+    expect(sync.goalPayload({ ...goal, updatedAt: 1 })).toBe(PWA_UNIT_GOAL);
+    // Its own canonical form is its fixed point: nothing is echoed back.
+    const out = await sync.outgoingRecords(input([], { goals: [goal], publications: state.rows('publications') }));
+    expect(out.map((r) => r.wire.kind)).toEqual(['member']);
+  });
+
+  it('reads an old-shape goal as Toman, and sends a Toman goal byte for byte as before', async () => {
+    const old = PWA_UNIT_GOAL.replace(',"unitId":"usd","unitAmount":5000', '');
+    expect(await apply(await record('goal:g1', 'goal', old, { authorMemberId: A }))).toBe(true);
+    const goal = state.row('goals', 'g1')!;
+    expect('unitId' in goal).toBe(false);
+    expect(sync.goalPayload(goal)).toBe(old);
+  });
+
+  it('gives a goal it kept as Toman its unit when the re-read brings the same edit back', async () => {
+    // What a build before units stored: the same stamp and editor, without the unit.
+    const old = PWA_UNIT_GOAL.replace(',"unitId":"usd","unitAmount":5000', '');
+    expect(await apply(await record('goal:g1', 'goal', old, { authorMemberId: A }))).toBe(true);
+    expect(await apply(await record('goal:g1', 'goal', PWA_UNIT_GOAL, { authorMemberId: A }))).toBe(true);
+    expect(state.row('goals', 'g1')).toMatchObject({ unitId: 'usd', unitAmount: 5000 });
+    // A draw against a higher editor still loses, as it always did.
+    expect(await apply(await record('goal:g1', 'goal', old, { authorMemberId: '0'.repeat(32) }))).toBe(false);
+  });
+
+  it('refuses a goal in a unit no phone could price', async () => {
+    const bad = PWA_UNIT_GOAL.replace('"unitAmount":5000', '"unitAmount":0');
+    expect(await apply(await record('goal:g1', 'goal', bad, { authorMemberId: A }))).toBe(false);
+    expect(sync.syncedGoalUnitSane(' ', 1)).toBe(false);
+    expect(sync.syncedGoalUnitSane('x'.repeat(41), 1)).toBe(false);
+    expect(sync.syncedGoalUnitSane('', 0)).toBe(true);
+  });
+
   it('refuses a goal whose days the Jalali calendar cannot place, so آینده never blanks', async () => {
     const goal = (startsOn: number, endsOn: number | null) => record('goal:g', 'goal', JSON.stringify({
       goalId: 'g', nameFa: 'خرج ماه', targetRial: 1, goalKind: 'cap', period: 'jmonth', startsOn, endsOn, createdAt: 1, ownerMemberId: THEM, editedByMemberId: THEM,

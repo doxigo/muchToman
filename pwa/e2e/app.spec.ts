@@ -604,6 +604,48 @@ test('a bill in dollars is priced at today\'s rate and says both', async ({ page
   await expect(card).toContainText('سررسید این ماه امروزه.');
 });
 
+test('a goal in dollars is asked in dollars, counted day by day, and says today\'s Toman', async ({ page }) => {
+  await onboard(page);
+  await page.getByRole('tab', { name: 'آینده' }).click();
+  await page.getByRole('button', { name: 'اولین هدف' }).click();
+  const sheet = page.getByRole('dialog', { name: 'هدف تازه' });
+  await sheet.getByRole('textbox', { name: 'مثلاً سفر، یا پیش‌پرداخت خونه' }).fill('سفر');
+  await expect(sheet).toContainText('چقدر، به تومان');
+  await sheet.getByRole('radio', { name: 'دلار آمریکا' }).click();
+  await expect(sheet).toContainText('چقدر، به دلار');
+  await sheet.getByRole('textbox', { name: 'مبلغ هدف به دلار' }).pressSequentially('5000');
+  await expect(sheet).toContainText('الان حدود ۳۰۰ میلیون تومان؛ با نرخ هر روز دوباره حساب می‌شه.');
+  await expect(sheet).toContainText('پس‌انداز هر روز با نرخ همون روز به دلار آمریکا حساب می‌شه.');
+  await sheet.getByRole('button', { name: 'ذخیره هدف' }).click();
+  await expect(sheet).toHaveCount(0);
+  const card = page.getByRole('button', { name: /^سفر/ });
+  await expect(card).toContainText('از ۵٬۰۰۰ دلار آمریکا');
+  await expect(card).toContainText('دلار آمریکا، حدود');
+  // Opened again, it is still in dollars.
+  await card.click();
+  const editing = page.getByRole('dialog', { name: 'ویرایش هدف' });
+  await expect(editing.getByRole('radio', { name: 'دلار آمریکا' })).toHaveAttribute('aria-checked', 'true');
+  await expect(editing.getByRole('textbox', { name: 'مبلغ هدف به دلار' })).toHaveValue(/۵/);
+});
+
+test('a cap in dollars is priced today, and its card says both', async ({ page }) => {
+  await onboard(page);
+  await addManual(page, '250000', 'میوه‌فروشی', 'خواربار');
+  await page.getByRole('tab', { name: 'آینده' }).click();
+  await page.getByRole('button', { name: 'اولین بودجه' }).click();
+  const sheet = page.getByRole('dialog', { name: 'بودجهٔ تازه' });
+  await sheet.getByRole('button', { name: 'خواربار', exact: true }).click();
+  await sheet.getByRole('radio', { name: 'دلار آمریکا' }).click();
+  await sheet.getByRole('textbox', { name: 'سقف خرج به دلار' }).pressSequentially('50');
+  await expect(sheet).toContainText('الان حدود ۳ میلیون تومان؛ با نرخ هر روز دوباره حساب می‌شه.');
+  await sheet.getByRole('button', { name: 'ذخیره بودجه' }).click();
+  await expect(sheet).toHaveCount(0);
+  const card = page.getByRole('button', { name: /^خواربار،/ });
+  await expect(card).toContainText('۲۵۰ هزار از ۳ میلیون');
+  await expect(card).toContainText('۸٪');
+  await expect(card).toContainText('سقف: ۵۰ دلار آمریکا، حدود ۳ میلیون تومان');
+});
+
 test('a loan with a rate splits each payment and says roughly what settling early costs', async ({ page }) => {
   await onboard(page);
   await page.getByRole('tab', { name: 'آینده' }).click();

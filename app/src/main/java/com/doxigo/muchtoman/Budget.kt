@@ -23,6 +23,13 @@ import androidx.room.withTransaction
  *  - **It states facts, never verdicts.** «۸۳٪ بودجهٔ مرداد رفته» is a fact. Every phrasing below
  *    is a figure and a date; nothing here is allowed to say she did badly, and nothing celebrates
  *    spending fewer Toman — the rule the reports already run on.
+ *
+ * A cap may be stated in another unit — «۵۰۰ دلار» a month — and is then that many dollars at today's
+ * rate ([targetRialToday]), re-priced on every read like a bill in dollars, while the spending under
+ * it stays the Toman it was. The warnings read the re-priced roof, so a dollar that rises can quiet
+ * one and a dollar that falls can raise one: the roof she set is in dollars, and that is what it
+ * is measured against. With no rate there is no roof in Toman to measure against at all — the card
+ * says so, and nothing is judged or announced until a rate lands.
  */
 
 // ─────────────────────────── the period ───────────────────────────
@@ -240,10 +247,15 @@ fun budgetSpent(
 data class BudgetProgress(
     val goal: Goal,
     val window: BudgetWindow,
-    /** What she chose. Whole Rial, like every figure in the ledger. */
-    val capRial: Long,
+    /**
+     * What she chose, in whole Rial like every figure in the ledger — [targetRialToday], so a cap in
+     * dollars is today's price of it. Null when that unit has no rate today, and then nothing below
+     * judges it: the level is [BudgetLevel.OK], the shares are zero and nothing is left, over or
+     * outpaced, because there is no roof in Toman to measure against. Read it before any of them.
+     */
+    val capRial: Long?,
     val spentRial: Long,
-    /** What is left of the cap, floored at zero. Zero exactly when [overRial] is not. */
+    /** What is left of the cap, floored at zero. Zero exactly when [overRial] is not, or with no [capRial]. */
     val leftRial: Long,
     /** What was spent past the cap, or zero. */
     val overRial: Long,
@@ -347,13 +359,21 @@ fun budgetProgress(
     ownerName: String = "",
     /** What دخل و خرج leaves out — see [budgetRows]. */
     excluded: Set<String> = PASS_THROUGH_CATEGORIES.keys,
+    /** Toman per unit, as `effectiveRates` gives them, for a cap in another unit — see the file comment. */
+    rates: Map<String, Double> = emptyMap(),
 ): BudgetProgress {
     val window = budgetWindow(BudgetPeriod.of(goal.period), today)
-    val cap = goal.targetRial
     val spent = budgetSpent(entries, goal, window, mineId, excluded)
+    val daysLeft = window.daysLeft(today)
+    val categoryName = if (goal.total) BUDGET_TOTAL_FA else categoryFa.ifBlank { goal.nameFa }
+    val cap = targetRialToday(goal, rates) ?: return BudgetProgress(
+        goal = goal, window = window, capRial = null, spentRial = spent, leftRial = 0L, overRial = 0L,
+        share = 0f, percent = 0, level = BudgetLevel.OK, daysLeft = daysLeft, perDayRial = null,
+        outpacing = false, categoryFa = categoryName, partWindow = goal.startsOn > window.startDay,
+        ownerName = ownerName,
+    )
     val left = (cap - spent).coerceAtLeast(0L)
     val over = (spent - cap).coerceAtLeast(0L)
-    val daysLeft = window.daysLeft(today)
     return BudgetProgress(
         goal = goal,
         window = window,
@@ -370,7 +390,7 @@ fun budgetProgress(
         // and a cap at most a few trillion Rial, so neither product can overflow, and there is no
         // rounding to argue with at the moment the two ratios are equal.
         outpacing = cap > 0L && spent * window.days > cap * window.daysGone(today),
-        categoryFa = if (goal.total) BUDGET_TOTAL_FA else categoryFa.ifBlank { goal.nameFa },
+        categoryFa = categoryName,
         partWindow = goal.startsOn > window.startDay,
         ownerName = ownerName,
     )
@@ -401,6 +421,8 @@ fun budgetsOf(
     members: Map<String, String> = emptyMap(),
     /** What دخل و خرج leaves out — see [budgetRows]. */
     excluded: Set<String> = PASS_THROUGH_CATEGORIES.keys,
+    /** Toman per unit, for a cap in another unit — see [budgetProgress]. */
+    rates: Map<String, Double> = emptyMap(),
 ): List<BudgetProgress> =
     goals.filter { it.kind == GoalKind.CAP }
         .map {
@@ -415,6 +437,7 @@ fun budgetsOf(
                     ?.let { owner -> members[owner] }
                     .orEmpty(),
                 excluded = excluded,
+                rates = rates,
             )
         }
         .sortedWith(
@@ -499,12 +522,15 @@ fun budgetAlertTitle(budget: BudgetProgress): String = when {
  * with nothing to measure it against, and the days without the figure are a calendar.
  */
 fun budgetAlertBody(budget: BudgetProgress): String {
+    val cap = budget.capRial
     val head = when {
+        // Never announced — a cap with no rate is not judged — but said honestly if it ever were.
+        cap == null -> budgetUnitFa(budget)
         budget.over ->
-            "${faCompact(tomanOf(budget.overRial))} بیشتر از ${faCompact(tomanOf(budget.capRial))} $moneyUnit"
+            "${faCompact(tomanOf(budget.overRial))} بیشتر از ${faCompact(tomanOf(cap))} $moneyUnit"
         budget.leftRial <= 0L -> "چیزی از بودجه نمونده"
         else ->
-            "${faCompact(tomanOf(budget.leftRial))} از ${faCompact(tomanOf(budget.capRial))} $moneyUnit مونده"
+            "${faCompact(tomanOf(budget.leftRial))} از ${faCompact(tomanOf(cap))} $moneyUnit مونده"
     }
     return "$head • ${budgetDaysLeftFa(budget)}"
 }
@@ -638,6 +664,8 @@ fun budgetDaysLeftFa(budget: BudgetProgress): String =
  * nothing at all beyond its own bar.
  */
 fun budgetNoteFa(budget: BudgetProgress): String = when {
+    // No roof in Toman today: [budgetUnitFa] says why, and there is nothing to measure.
+    budget.capRial == null -> ""
     budget.over ->
         "${faCompact(tomanOf(budget.overRial))} بیشتر از بودجه‌ات خرج شده."
     budget.leftRial <= 0L -> "بودجهٔ ${budget.window.fa} تموم شد."
@@ -648,3 +676,25 @@ fun budgetNoteFa(budget: BudgetProgress): String = when {
         "${faCompact(tomanOf(budget.leftRial))} $moneyUnit مونده، روزی ${faCompact(tomanOf(budget.perDayRial))} $moneyUnit."
     else -> ""
 }
+
+/**
+ * The card's figure: «۳۲ میلیون از ۵۰ میلیون» — and on a cap in another unit with no rate today,
+ * only what went, since there is no roof in Toman to put it against.
+ */
+fun budgetFigureFa(budget: BudgetProgress): String {
+    val spent = faCompact(tomanOf(budget.spentRial))
+    val cap = budget.capRial ?: return "$spent $moneyUnit خرج شده"
+    return "$spent از ${faCompact(tomanOf(cap))}"
+}
+
+/**
+ * A cap in another unit, as its card says it under the bar: «سقف: ۵۰۰ دلار آمریکا، حدود ۵۰ میلیون
+ * تومان», re-priced every day — or «(نرخش رو نداریم)» with no rate. Blank on a cap in Toman, whose
+ * figure is already the one above it.
+ */
+fun budgetUnitFa(budget: BudgetProgress): String =
+    if (!budget.goal.inUnit) "" else "سقف: ${installmentAmountFa(budget.goal, 1, budget.capRial)}"
+
+/** What the sheet calls a cap she already keeps — «۵ میلیون تومان», «۵۰۰ دلار آمریکا». */
+fun budgetCapFa(goal: Goal): String =
+    if (goal.inUnit) installmentUnitsFa(goal, 1) else "${faCompact(tomanOf(goal.targetRial))} $moneyUnit"
