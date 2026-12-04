@@ -718,6 +718,51 @@ fun installmentNoteFa(progress: InstallmentProgress, today: Long): Pair<String, 
     }
 }
 
+// ─────────────────────────── paid by hand ───────────────────────────
+
+/** The payments sheet's way to a payment no message reported. */
+const val INSTALLMENT_PAY_BY_HAND_FA = "نقدی یا از جای دیگه دادم"
+
+/** Over it, when nothing in the ledger could be this payment. */
+const val INSTALLMENT_NO_CANDIDATES_FA = "تراکنشی پیدا نشد که بخوره. اگه نقدی یا از جای دیگه دادی، همین‌جا ثبتش کن."
+
+/**
+ * What [INSTALLMENT_PAY_BY_HAND_FA] opens the manual sheet with. The row it saves is an ordinary
+ * ledger row — spending in دخل و خرج once — and the same write links it to the plan, a payment of it
+ * once: the round trip through دفتر without the trip.
+ */
+data class ManualPrefill(
+    /** One payment at today's rate; null leaves the amount to her, and [hint] says why. */
+    val rial: Long?,
+    val categoryId: String?,
+    val note: String,
+    /** Under the title: what saving does besides adding a row. */
+    val lede: String,
+    /** Under the amount, on a plan in another unit: the rate the figure is at, or that there is none. */
+    val hint: String?,
+)
+
+/**
+ * [progress]'s next payment as a manual row: [InstallmentProgress.paymentRial] (the one door's
+ * price), قسط و وام, the plan's name as the note. A bill is not a loan, so it takes the category its
+ * newest linked payment was filed under, or none for her to pick.
+ */
+fun installmentPayPrefill(progress: InstallmentProgress): ManualPrefill {
+    val plan = progress.plan
+    val type = resolveType(plan.unitId, emptyMap<String, AssetType>())
+    return ManualPrefill(
+        rial = progress.paymentRial,
+        categoryId = if (plan.isBill) progress.payments.firstOrNull()?.categoryId else CAT_INSTALMENT,
+        note = plan.nameFa,
+        lede = "با ثبتش، پرداخت «${plan.nameFa}» حساب می‌شه.",
+        hint = when {
+            !plan.inUnit -> null
+            progress.paymentRial == null -> "نرخ ${type.fa} رو نداریم، برای همین مبلغ خالیه؛ هرچی دادی رو بنویس."
+            else -> "${installmentUnitsFa(plan, 1)} با نرخ امروز؛ اگه با نرخ دیگه‌ای دادی، عوضش کن."
+        },
+    )
+}
+
 // ─────────────────────────── on home ───────────────────────────
 
 /**

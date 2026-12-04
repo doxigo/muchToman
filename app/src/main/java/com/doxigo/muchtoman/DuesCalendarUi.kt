@@ -100,6 +100,7 @@ internal fun DuesCalendarScreen(
     /** The reminder's window from تنظیمات, which widens «near» as خانه's list does. */
     reminderDays: Int,
     onInstallmentPayment: (LedgerEntry, String?) -> Unit,
+    payByHand: PayByHand,
     onSaveCheque: (String?, String, Long, Long, String) -> Unit,
     onDelete: (String) -> Unit,
     onBack: () -> Unit,
@@ -176,6 +177,7 @@ internal fun DuesCalendarScreen(
                 onDelete(progress.plan.id)
             },
             onDismiss = { openPlan = null },
+            payByHand = payByHand,
         )
     }
     cheques.firstOrNull { it.id == openCheque }?.let { cheque ->

@@ -9,7 +9,8 @@ import { useLedger } from './derived';
 import { addManualTxn } from './ledger';
 import { MAX_NOTE_CHARS, categoryChoices } from './rules';
 import { NoteSuggestions } from './timeline';
-import { tomanFieldToRial } from './installments';
+import { rialToField, tomanFieldToRial } from './installments';
+import type { ManualPrefill } from './installments';
 import { tehranDay, tehranDayStart } from './jalali';
 import { faClock, faDay, faWeekdayDate, moneyUnit } from './format';
 import { closeSheet, openSheet, registerSheet } from './nav';
@@ -132,14 +133,22 @@ export function DayStepper({ day, today, onDay }: { day: number; today: number; 
  * on one moves its figure, and guessing one would move the wrong bank. A bank whose messages are
  * read is offered too, so the row says which account it was, but its figure stays the one its own
  * message reports; the answer is required only while a bank kept by hand is on offer.
+ *
+ * [prefill] is a plan's payment paid by hand (installmentPayPrefill): amount, category and note filled
+ * in, the خرج/دخل choice gone — a payment only ever leaves — and a line saying the row counts as the
+ * plan's. Its sheet then passes [onSave] and [onDismiss], both of which go back to the plan.
  */
-function ManualTxnSheet() {
+export function ManualTxnSheet({ prefill = null, onSave, onDismiss = closeSheet }: {
+  prefill?: ManualPrefill | null;
+  onSave?: (signedRial: number, categoryId: string, merchant: string, note: string, at: number, accountId: string | null) => void;
+  onDismiss?: () => void;
+}) {
   const view = useLedger();
   const [outgoing, setOutgoing] = useState(true);
-  const [amount, setAmount] = useState('');
+  const [amount, setAmount] = useState(() => (prefill?.rial != null ? rialToField(prefill.rial) : ''));
   const [merchant, setMerchant] = useState('');
-  const [note, setNote] = useState('');
-  const [categoryId, setCategoryId] = useState<string | null>(null);
+  const [note, setNote] = useState(prefill?.note ?? '');
+  const [categoryId, setCategoryId] = useState<string | null>(prefill?.categoryId ?? null);
   // Null until she answers; blank is «نقد».
   const [account, setAccount] = useState<string | null>(null);
   const [openedAt] = useState(Date.now);
@@ -159,7 +168,8 @@ function ManualTxnSheet() {
   const sinceMidnight = parseFaClock(clock);
   const choices = categoryChoices(view.categories, outgoing ? 'out' : 'in', view.categoryUse);
   // Flipping the direction swaps the grid, and a pick from the other side must not survive
-  // invisibly — a خرج filed under «حقوق» is money on the wrong side of every report.
+  // invisibly — a خرج filed under «حقوق» is money on the wrong side of every report. A prefilled
+  // category she has since archived goes the same way.
   useEffect(() => {
     if (categoryId != null && !choices.some((c) => c.id === categoryId)) setCategoryId(null);
   }, [outgoing]);
@@ -172,24 +182,31 @@ function ManualTxnSheet() {
     setMissingAmount(!amount.trim());
     setMissingAccount(mustPick && account == null);
     if (rial == null || sinceMidnight == null || categoryId == null || (mustPick && account == null)) return;
-    addManualTxn(outgoing ? -rial : rial, categoryId, merchant, note, stampedAt(day, sinceMidnight, openedAt), account || null);
-    closeSheet();
+    const at = stampedAt(day, sinceMidnight, openedAt);
+    if (onSave) onSave(outgoing ? -rial : rial, categoryId, merchant, note, at, account || null);
+    else {
+      addManualTxn(outgoing ? -rial : rial, categoryId, merchant, note, at, account || null);
+      closeSheet();
+    }
   };
 
   return (
-    <Sheet label="تراکنش دستی">
+    <Sheet label="تراکنش دستی" onClose={onDismiss}>
       <SheetTitle>تراکنش دستی</SheetTitle>
-      {/* The browser's own way in for a bank message, since nothing here reads the inbox. */}
-      <div class="paste-link"><PillButton label="متن پیامک رو داری؟ بچسبونش" onClick={() => openSheet('pasteSms')} /></div>
+      {prefill ? <p class="plan-lede">{prefill.lede}</p> : <>
+        {/* The browser's own way in for a bank message, since nothing here reads the inbox. */}
+        <div class="paste-link"><PillButton label="متن پیامک رو داری؟ بچسبونش" onClick={() => openSheet('pasteSms')} /></div>
 
-      <SheetLabel>خرج بود یا دخل؟</SheetLabel>
-      <SegmentedChoice options={[true, false]} selected={outgoing} label={(it) => (it ? 'خرج' : 'دخل')} onSelect={setOutgoing} />
+        <SheetLabel>خرج بود یا دخل؟</SheetLabel>
+        <SegmentedChoice options={[true, false]} selected={outgoing} label={(it) => (it ? 'خرج' : 'دخل')} onSelect={setOutgoing} />
+      </>}
 
       <SheetLabel>چقدر، به {moneyUnit()}</SheetLabel>
       {/* Spelled out under it, like every amount field: digits are easy to misread by ten. */}
       <AmountField label="مثلاً ۴۵۰ هزار" ariaLabel={`مبلغ به ${moneyUnit()}`} raw={amount} onRaw={setAmount} decimals={1}
         error={!amount.trim() ? (missingAmount ? 'مبلغش رو بنویس.' : null)
           : rial == null ? 'این عدد قابل خوندن نیست. فقط عدد وارد کن.' : null} />
+      {prefill?.hint && <p class="field-support">{prefill.hint}</p>}
 
       {accounts.length > 0 && <>
         <SheetLabel>{outgoing ? 'از کدوم حساب؟' : 'به کدوم حساب؟'}</SheetLabel>
@@ -233,7 +250,7 @@ function ManualTxnSheet() {
 
       <div class="sheet-actions">
         <PillButton voice="primary" block label="ثبت تراکنش" onClick={save} />
-        <PillButton block label="انصراف" onClick={closeSheet} />
+        <PillButton block label="انصراف" onClick={() => onDismiss()} />
       </div>
     </Sheet>
   );

@@ -445,6 +445,22 @@ private fun AppScreens(
     // تقویم سررسیدها, a page behind آینده's door. Its sheets are its own: see [DuesCalendarScreen].
     var duesPage by rememberSaveable { mutableStateOf(false) }
     val loanType: (String) -> AssetType = { resolveType(it, state.coins, state.stocks) }
+    // «نقدی یا از جای دیگه دادم» on a plan's sheet, from آینده or the calendar: the manual sheet with
+    // this payment filled in, saving the row and its link in one write.
+    val payByHand: PayByHand = { progress, back ->
+        ManualTxnSheet(
+            categories = state.ledger.categories,
+            categoryUse = state.ledger.categoryUse,
+            notes = state.ledger.notes,
+            accounts = state.bankAccounts,
+            prefill = installmentPayPrefill(progress),
+            onSave = { rial, categoryId, merchant, note, at, accountId ->
+                vm.addManualTxn(rial, categoryId, merchant, note, at, accountId, planId = progress.plan.id)
+                back()
+            },
+            onDismiss = back,
+        )
+    }
 
     // One tab, not three booleans. Three could be true at once, and were: every screen was an
     // overlay with its own «بستن», so an overlay opened from an overlay left her somewhere the
@@ -847,6 +863,7 @@ private fun AppScreens(
             accounts = state.bankAccounts,
             reminderDays = state.installmentReminder,
             onInstallmentPayment = vm::setInstallmentPayment,
+            payByHand = payByHand,
             onSaveCheque = vm::saveCheque,
             onDelete = vm::deleteGoal,
             onBack = { duesPage = false },
@@ -1041,6 +1058,7 @@ private fun AppScreens(
               installmentUnits = remember(state.coins, state.effective) { installmentUnits(catalog(state.coins), state.effective) },
               rates = state.effective,
               onInstallmentPayment = vm::setInstallmentPayment,
+              payByHand = payByHand,
               cheques = state.ledger.cheques,
               bankAccounts = state.bankAccounts,
               reminderDays = state.installmentReminder,

@@ -110,8 +110,8 @@ export function setNote(entry: LedgerEntry, text: string): void {
  */
 export function addManualTxn(
   signedRial: number, categoryId: string | null, merchant: string, note: string, at: number, accountId: string | null = null,
-): void {
-  if (signedRial === 0) return;
+): string | null {
+  if (signedRial === 0) return null;
   const now = Date.now();
   const id = uuid7(now);
   const ref = manualRef(id);
@@ -126,6 +126,7 @@ export function addManualTxn(
     const cleanNote = note.trim().slice(0, MAX_NOTE_CHARS);
     if (cleanNote) put('decisions', decision(ref, DecisionKind.NOTE, cleanNote, now, familyRef));
   });
+  return ref;
 }
 
 /**
