@@ -18,8 +18,8 @@ import { Fragment } from 'preact';
 import type { ComponentChildren } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import {
-  BUDGET_PERIODS, BUDGET_TOTAL_FA, BudgetLevel, BudgetPeriod, budgetConflicts, budgetDaysLeftFa, budgetNoteFa,
-  budgetScopeFa, budgetScopeNoteFa, budgetShareFa, budgetTotalNoteFa,
+  BUDGET_PERIODS, BUDGET_TOTAL_FA, BudgetLevel, BudgetPeriod, budgetCapFa, budgetConflicts, budgetDaysLeftFa, budgetFigureFa,
+  budgetNoteFa, budgetScopeFa, budgetScopeNoteFa, budgetShareFa, budgetTotalNoteFa, budgetUnitFa,
 } from './budget';
 import type { BudgetProgress } from './budget';
 import { catalog, resolveType } from './catalog';
@@ -33,7 +33,10 @@ import { useLedger } from './derived';
 import type { LedgerView } from './derived';
 import { requestFamilySync, useFamily } from './family';
 import { bidi, faCompact, faDate, faDay, faDigits, faNumber, faOrdinal, faWeekdayDate, fieldNumber, parseAmount, spokenFa, today as tehranToday, tomanOf, moneyUnit } from './format';
-import { GOAL_COUNTING_FA, GOAL_HORIZONS, GoalHorizon, GoalKind, WORTH_IT_ANSWERS, goalNoteFa, goalWindowFa } from './goals';
+import {
+  GOAL_AT_TODAY_FA, GOAL_COUNTING_FA, GOAL_HORIZONS, GoalHorizon, GoalKind, WORTH_IT_ANSWERS, goalFigureFa, goalNoteFa, goalUnitCountingFa,
+  goalWindowFa,
+} from './goals';
 import type { GoalProgress } from './goals';
 import {
   INSTALLMENT_FIRST_LOCKED_FA, INSTALLMENT_NO_CANDIDATES_FA, INSTALLMENT_OWED_NOTE, INSTALLMENT_PAY_BY_HAND_FA, MAX_INSTALLMENTS, NO_END,
@@ -342,10 +345,12 @@ function BudgetCard({ budget, radius, custom, onOpen }: {
   const note = budgetNoteFa(budget);
   // «ماهانه • مرداد»: the shape and the window it is measuring; a third part only for whose it is.
   const subtitle = [budget.period.everyFa, budget.window.fa, budgetScopeFa(budget)].filter((s) => s !== '').join(' • ');
-  const spent = faCompact(tomanOf(budget.spentRial));
-  const cap = faCompact(tomanOf(budget.capRial));
-  const label = `${budget.categoryFa}، ${subtitle}: ${spent} از ${cap} ${moneyUnit()}، ${spokenFa(budgetShareFa(budget))}. ` +
-    `${budgetDaysLeftFa(budget)}. ${note}`;
+  const figure = budgetFigureFa(budget);
+  // A cap in another unit: what it is in that unit, and its Toman today — or that there is no rate.
+  const unitLine = budgetUnitFa(budget);
+  const label = `${budget.categoryFa}، ${subtitle}: ` +
+    (budget.capRial != null ? `${figure} ${moneyUnit()}، ${spokenFa(budgetShareFa(budget))}. ` : `${figure}. `) +
+    `${budgetDaysLeftFa(budget)}. ${unitLine !== '' ? `${unitLine}. ` : ''}${note}`;
   return (
     <BandCard radius={radius} onOpen={onOpen} label={label} tone={budgetTone(budget.level)}>
       <span class="plan-head">
@@ -357,11 +362,13 @@ function BudgetCard({ budget, radius, custom, onOpen }: {
         <EditHint />
       </span>
       <span class="plan-figure-row mt-m">
-        <FitFigure text={bidi(`${spent} از ${cap}`)} />
-        <span class="figure plan-percent">{budgetShareFa(budget)}</span>
+        <FitFigure text={bidi(figure)} />
+        {/* No percent of a roof that has no Toman figure today — the line under the bar says why. */}
+        {budget.capRial != null && <span class="figure plan-percent">{budgetShareFa(budget)}</span>}
       </span>
       <span class="mt-s"><Bar share={budget.share} /></span>
       <span class="plan-sub mt-s">{budgetDaysLeftFa(budget)}</span>
+      {unitLine !== '' && <span class="plan-sub mt-xs">{unitLine}</span>}
       {note !== '' && <span class={`plan-note mt-xs${budget.over ? ' loud' : ''}`}>{note}</span>}
       {budget.partWindow && (
         // The window is the whole month either way — anything else would disagree with دخل و خرج.
@@ -386,12 +393,14 @@ function GoalCard({ progress, radius, onOpen }: { progress: GoalProgress; radius
         <EditHint />
       </span>
       <span class="plan-figure-row mt-s">
-        <FitFigure text={bidi(`${faCompact(tomanOf(progress.currentRial))} از ${faCompact(tomanOf(progress.targetRial))}`)} />
+        <FitFigure text={bidi(goalFigureFa(progress))} />
       </span>
       <span class="mt-s"><Bar share={progress.share} /></span>
       {/* What progress is counted from, always — or a goal set on the 28th reads as a made-up number. */}
       <span class="plan-sub mt-s">{goalWindowFa(progress)}</span>
       {note && <span class={`plan-note quiet mt-xs${note[1] ? ' loud' : ''}`}>{note[0]}</span>}
+      {/* Whenever some of the figure is at today's rate, or it would pass for the day-by-day count. */}
+      {progress.units?.atToday && <span class="plan-sub mt-xs">{GOAL_AT_TODAY_FA}</span>}
     </BandCard>
   );
 }
@@ -553,6 +562,9 @@ function BudgetSheet({ id }: { id?: string }) {
   const close = useClose();
   const editing = id != null ? plans.budgets.find((b) => b.goal.id === id) ?? null : null;
   useGone(id != null && editing == null, close);
+  const row = editing?.goal ?? null;
+  const { units, rates } = unitChoices();
+  const offered = unitsOffered(units, row);
 
   const [picked, setPicked] = useState<Category | null>(null);
   // «کل خرج» is a choice about *what*, not a category; picking either clears the other.
@@ -561,13 +573,19 @@ function BudgetSheet({ id }: { id?: string }) {
   const [shared, setShared] = useState(editing?.shared ?? false);
   // A month: what her salary, her rent and every bill already run on.
   const [period, setPeriod] = useState<BudgetPeriod>(editing?.period ?? BudgetPeriod.MONTH);
-  const [amount, setAmount] = useState(editing ? rialToField(editing.capRial) : '');
-  const dirty = useChangedSinceOpen(picked?.id, wantsTotal, shared, period, amount);
+  // Blank for Toman, the default; otherwise a catalog id. In a unit the field holds the amount in it.
+  const [unit, setUnit] = useState(row?.unitId ?? '');
+  const [amount, setAmount] = useState(row ? amountFieldOf(row) : '');
+  const dirty = useChangedSinceOpen(picked?.id, wantsTotal, shared, period, unit, amount);
   // Raised by a save tap that could not save: from then on every blank answer says so.
   const [tried, setTried] = useState(false);
   if (id != null && editing == null) return null;
 
-  const capRial = tomanFieldToRial(amount);
+  const unitType = offered.find((t) => t.id === unit) ?? null;
+  const unitAmount = unitAmountOf(amount, unitType);
+  const todayRial = todayRialOf(amount, unitType, unitAmount, rates);
+  const capRial = todayRial ?? souvenirRial(row, unit, unitAmount);
+  const unitWord = unitType ? installmentUnitWordFa(unitType) : moneyUnit();
   const candidate: Goal = {
     id: editing?.goal.id ?? '', nameFa: '', targetRial: capRial ?? 0, kind: GoalKind.CAP,
     categoryId: editing ? editing.goal.categoryId : picked?.id ?? null, period: period.id, startsOn: 0, endsOn: null,
@@ -586,8 +604,10 @@ function BudgetSheet({ id }: { id?: string }) {
     (document.activeElement as HTMLElement | null)?.blur();
     setTried(true);
     if (capRial == null || !chosen || conflicts.length > 0) return;
-    if (editing) return close(synced(paired, () => editBudget(editing.goal.id, period, capRial, shared)));
-    close(synced(paired, () => addBudget(wantsTotal ? null : picked, period, capRial, shared)));
+    const unitId = unitType?.id ?? '';
+    const inIt = unitAmount ?? 0;
+    if (editing) return close(synced(paired, () => editBudget(editing.goal.id, period, capRial, shared, unitId, inIt)));
+    close(synced(paired, () => addBudget(wantsTotal ? null : picked, period, capRial, shared, unitId, inIt)));
   };
 
   return (
@@ -623,9 +643,15 @@ function BudgetSheet({ id }: { id?: string }) {
       <SheetLabel>هر چه مدت؟</SheetLabel>
       <SegmentedChoice options={[...BUDGET_PERIODS]} selected={period} label={(p) => p.everyFa} onSelect={setPeriod} />
 
-      <SheetLabel>سقف خرج، به {moneyUnit()}</SheetLabel>
-      <AmountField label="مثلاً ۵ میلیون" ariaLabel={`سقف خرج به ${moneyUnit()}`} raw={amount} onRaw={setAmount} decimals={1}
-        error={amount.trim() === '' ? (tried ? 'سقفش رو بنویس.' : null) : capRial == null ? UNREADABLE : null} />
+      <SheetLabel>سقف خرج، به {unitWord}</SheetLabel>
+      {offered.length > 0 && <UnitChoice units={offered} selected={unit} onSelect={setUnit} />}
+      <div class={offered.length > 0 ? 'mt-l' : undefined}>
+        <AmountField key={unit} label={unitType ? 'مثلاً ۵۰۰' : 'مثلاً ۵ میلیون'} ariaLabel={`سقف خرج به ${unitWord}`} raw={amount}
+          onRaw={setAmount} decimals={unitType ? unitType.dec : 1} words={!unitType}
+          error={amount.trim() === '' ? (tried ? 'سقفش رو بنویس.' : null) : capRial == null ? UNREADABLE : null} />
+      </div>
+      {/* In a unit, its Toman today and that the roof moves with the rate. */}
+      {unitType && todayRial != null && <SheetNote>{installmentUnitTodayFa(todayRial)}</SheetNote>}
 
       {paired && <WhoseChoice shared={shared} wasShared={editing?.shared === true} onChange={setShared} />}
 
@@ -633,13 +659,12 @@ function BudgetSheet({ id }: { id?: string }) {
         <>
           <p class="plan-conflict" role="status">
             {'برای همین دسته، دوره و افراد، بودجهٔ دیگه‌ای هست: ' +
-              conflicts.map((g) => faCompact(tomanOf(g.targetRial))).join('، ') +
-              ` ${moneyUnit()}. برای تغییر سقف، همون بودجه رو ویرایش کن.`}
+              conflicts.map(budgetCapFa).join('، ') + '. برای تغییر سقف، همون بودجه رو ویرایش کن.'}
           </p>
           {editing && period === editing.period && shared === editing.shared && (
             // The way out of the clash deletes the other budgets, so it is the two-tap. A block: the label is a sentence.
             <div class="mt-m">
-              <ArmedButton block label={`فقط سقف ${faCompact(tomanOf(editing.capRial))} بمونه؛ بودجه‌های تکراری حذف بشن`}
+              <ArmedButton block label={`فقط سقف ${budgetCapFa(editing.goal)} بمونه؛ بودجه‌های تکراری حذف بشن`}
                 armedLabel="بودجه‌های تکراری پاک می‌شن؛ برای حذف دوباره بزن"
                 onConfirmed={() => close(synced(paired, () => keepBudget(editing.goal.id)))} />
             </div>
@@ -667,17 +692,27 @@ function GoalSheet({ id }: { id?: string }) {
   const close = useClose();
   const editing = id != null ? plans.goals.find((g) => g.goal.id === id) ?? null : null;
   useGone(id != null && editing == null, close);
+  const row = editing?.goal ?? null;
+  const { units, rates } = unitChoices();
+  const offered = unitsOffered(units, row);
 
   const [shared, setShared] = useState(editing?.shared ?? false);
   const [name, setName] = useState(editing?.goal.nameFa ?? '');
-  const [amount, setAmount] = useState(editing ? rialToField(editing.targetRial) : '');
+  // Blank for Toman, the default; otherwise a catalog id. In a unit the field holds the amount in it.
+  const [unit, setUnit] = useState(row?.unitId ?? '');
+  const [amount, setAmount] = useState(row ? amountFieldOf(row) : '');
   const [horizon, setHorizon] = useState<GoalHorizon | null>(editing ? null : GoalHorizon.HALF);
-  const dirty = useChangedSinceOpen(shared, name, amount, horizon);
+  const dirty = useChangedSinceOpen(shared, name, unit, amount, horizon);
   // Raised by a save tap that could not save, as in BudgetSheet.
   const [tried, setTried] = useState(false);
   if (id != null && editing == null) return null;
 
-  const targetRial = tomanFieldToRial(amount);
+  const unitType = offered.find((t) => t.id === unit) ?? null;
+  const unitAmount = unitAmountOf(amount, unitType);
+  const todayRial = todayRialOf(amount, unitType, unitAmount, rates);
+  const targetRial = todayRial ?? souvenirRial(row, unit, unitAmount);
+  // «چقدر، به دلار» once she picks dollars: the label follows the unit.
+  const unitWord = unitType ? installmentUnitWordFa(unitType) : moneyUnit();
   // Written out, so «۶ ماه» is never a length to convert in her head — and while editing with the
   // pills untouched, the deadline she already has.
   const deadline = horizon != null ? horizon.endsOn(tehranDay(Date.now())) : editing?.goal.endsOn ?? null;
@@ -687,8 +722,10 @@ function GoalSheet({ id }: { id?: string }) {
     (document.activeElement as HTMLElement | null)?.blur();
     setTried(true);
     if (targetRial == null || name.trim() === '') return;
-    if (editing) close(synced(paired, () => editGoal(editing.goal.id, name.trim(), targetRial, horizon, shared)));
-    else close(synced(paired, () => addGoal(name.trim(), targetRial, horizon ?? GoalHorizon.HALF, shared)));
+    const unitId = unitType?.id ?? '';
+    const inIt = unitAmount ?? 0;
+    if (editing) close(synced(paired, () => editGoal(editing.goal.id, name.trim(), targetRial, horizon, shared, unitId, inIt)));
+    else close(synced(paired, () => addGoal(name.trim(), targetRial, horizon ?? GoalHorizon.HALF, shared, unitId, inIt)));
   };
 
   return (
@@ -697,14 +734,21 @@ function GoalSheet({ id }: { id?: string }) {
       <SheetLabel>هدفت چیه؟</SheetLabel>
       <TextField label="مثلاً سفر، یا پیش‌پرداخت خونه" value={name} onInput={(v) => setName(v.slice(0, 40))} maxLength={40}
         error={tried && name.trim() === '' ? 'اسمش رو بنویس.' : null} />
-      <SheetLabel>چقدر، به {moneyUnit()}</SheetLabel>
-      <AmountField label="مبلغ هدف" ariaLabel={`مبلغ هدف به ${moneyUnit()}`} raw={amount} onRaw={setAmount} decimals={1}
-        error={amount.trim() === '' ? (tried ? 'مبلغش رو بنویس.' : null) : targetRial == null ? UNREADABLE : null} />
+      <SheetLabel>چقدر، به {unitWord}</SheetLabel>
+      {offered.length > 0 && <UnitChoice units={offered} selected={unit} onSelect={setUnit} />}
+      <div class={offered.length > 0 ? 'mt-l' : undefined}>
+        <AmountField key={unit} label="مبلغ هدف" ariaLabel={`مبلغ هدف به ${unitWord}`} raw={amount} onRaw={setAmount}
+          decimals={unitType ? unitType.dec : 1} words={!unitType}
+          error={amount.trim() === '' ? (tried ? 'مبلغش رو بنویس.' : null) : targetRial == null ? UNREADABLE : null} />
+      </div>
+      {unitType && todayRial != null && <SheetNote>{installmentUnitTodayFa(todayRial)}</SheetNote>}
       <SheetLabel>تا کِی؟</SheetLabel>
       <SegmentedChoice<GoalHorizon | null> options={[...GOAL_HORIZONS]} selected={horizon} label={(h) => h?.fa ?? ''}
         onSelect={setHorizon} fontSize={14} />
       <SheetNote>{deadline == null ? 'بدون مهلت، هر وقت رسید.' : `مهلت: ${faDate(deadline)}`}</SheetNote>
       <SheetNote>{GOAL_COUNTING_FA}</SheetNote>
+      {/* In a unit, what «progress» means there: each day at its own rate (goals.ts). */}
+      {unitType && <SheetNote>{goalUnitCountingFa(unitType)}</SheetNote>}
 
       {paired && <WhoseChoice shared={shared} wasShared={editing?.shared === true} onChange={setShared} />}
 
@@ -830,15 +874,11 @@ function InstallmentSheet({ fromPayment, onSave, onDismiss, units = [], rates = 
   const [today] = useState(() => tehranDay(Date.now()));
   const plan = editing?.plan ?? null;
   const linked = editing?.links.size ?? 0;
-  // A plan's unit with no price today is still its unit: dropped from the chips, the amount would be
-  // read as Toman and twenty dollars saved as twenty Toman.
-  const offered = plan && inUnit(plan) && !units.some((t) => t.id === plan.unitId)
-    ? [...units, resolveType(plan.unitId ?? '', new Map())] : units;
+  const offered = unitsOffered(units, plan);
   const firstDue = fromPayment?.txn.day ?? null;
   const paid = fromPayment?.txn.amountRial;
   const [name, setName] = useState(plan?.nameFa ?? '');
-  const [amount, setAmount] = useState(plan ? (inUnit(plan) ? fieldNumber(plan.unitAmount ?? 0) : rialToField(plan.targetRial))
-    : paid != null ? rialToField(paid) : '');
+  const [amount, setAmount] = useState(plan ? amountFieldOf(plan) : paid != null ? rialToField(paid) : '');
   const [countText, setCountText] = useState(plan ? String(installmentCount(plan) ?? '') : '');
   const [rateText, setRateText] = useState(plan?.rateBp != null ? fieldNumber(plan.rateBp / 100) : '');
   const [bill, setBill] = useState(plan ? isBill(plan) : false);
@@ -848,13 +888,10 @@ function InstallmentSheet({ fromPayment, onSave, onDismiss, units = [], rates = 
   const [unit, setUnit] = useState(plan?.unitId ?? '');
   const dirty = useChangedSinceOpen(name, unit, amount, countText, rateText, bill, dayText);
   const unitType = offered.find((t) => t.id === unit) ?? null;
-  const typed = parseAmount(amount);
-  const unitAmount = unitType && typed != null && typed > 0 && Number.isFinite(typed) ? typed : null;
+  const unitAmount = unitAmountOf(amount, unitType);
   // In a unit, what one payment is in Toman today — the same arithmetic the plan is read with.
-  const todayRial = unitType ? (unitAmount == null ? null : rialAt(unitAmount, rates[unitType.id])) : tomanFieldToRial(amount);
-  // Edited in a unit with no price today: the price it was saved at, which on a plan in a unit is only
-  // ever a souvenir — no figure reads it — so the edit can still be saved.
-  const paymentRial = todayRial ?? (plan && unitAmount != null && inUnit(plan) && unit === plan.unitId ? plan.targetRial : null);
+  const todayRial = todayRialOf(amount, unitType, unitAmount, rates);
+  const paymentRial = todayRial ?? souvenirRial(plan, unit, unitAmount);
   const unitWord = unitType ? installmentUnitWordFa(unitType) : moneyUnit();
   const count = wholeIn(countText, 1, MAX_INSTALLMENTS);
   // Blank is no rate; anything else has to be one.
@@ -900,7 +937,7 @@ function InstallmentSheet({ fromPayment, onSave, onDismiss, units = [], rates = 
         error={tried && name.trim() === '' ? 'اسمش رو بنویس.' : null} />
       {bill && <SuggestionStrip offered={billNameSuggestions(name)} onPick={setName} />}
       <SheetLabel>{bill ? 'هر ماه چقدره' : 'هر قسط چقدره'}، به {unitWord}</SheetLabel>
-      {offered.length > 0 && <InstallmentUnitChoice units={offered} selected={unit} onSelect={setUnit} />}
+      {offered.length > 0 && <UnitChoice units={offered} selected={unit} onSelect={setUnit} />}
       <div class={offered.length > 0 ? 'mt-l' : undefined}>
         <AmountField key={unit} label={bill ? 'مبلغ هر ماه' : 'مبلغ هر قسط'} ariaLabel={`${bill ? 'مبلغ هر ماه' : 'مبلغ هر قسط'} به ${unitWord}`}
           raw={amount} onRaw={setAmount} decimals={unitType ? unitType.dec : 1} words={!unitType}
@@ -962,8 +999,9 @@ function InstallmentRoute({ fromRef, id }: { fromRef?: string; id?: string }) {
   useGone(gone, close);
   if (gone) return null;
   // From a payment the amount is that payment's, in Toman: no unit to choose (BudgetUi.kt InstallmentLinkSheet).
-  const rates = currentEffective();
-  const units = entry ? [] : installmentUnits(catalog(pref('rates')?.coins ?? []), rates);
+  const choices = unitChoices();
+  const rates = choices.rates;
+  const units = entry ? [] : choices.units;
   if (editing) {
     const back = () => openSheet('installmentPayments', { id: editing.plan.id });
     return (
@@ -1003,12 +1041,43 @@ function InstallmentRateField({ text, onText, bad, paymentRial, count, rateBp }:
   );
 }
 
+/** The units the goal and cap sheets offer, and today's rates — what the plan sheet's route reads too. */
+function unitChoices(): { units: AssetType[]; rates: Record<string, number> } {
+  const rates = currentEffective();
+  return { units: installmentUnits(catalog(pref('rates')?.coins ?? []), rates), rates };
+}
+
+/** BudgetUi.kt unitsOffered: [units], and the row's own unit when it has no price today — dropped, twenty dollars would save as twenty Toman. */
+function unitsOffered(units: AssetType[], row: Goal | null): AssetType[] {
+  return row && inUnit(row) && !units.some((t) => t.id === row.unitId) ? [...units, resolveType(row.unitId ?? '', new Map())] : units;
+}
+
+/** What a sheet's amount field opens with on [row]: its amount in its unit, or its Toman. */
+const amountFieldOf = (row: Goal): string => (inUnit(row) ? fieldNumber(row.unitAmount ?? 0) : rialToField(row.targetRial));
+
+/** The field's amount in [unitType], when a unit is picked and the field holds an amount. */
+function unitAmountOf(amount: string, unitType: AssetType | null): number | null {
+  const typed = parseAmount(amount);
+  return unitType && typed != null && typed > 0 && Number.isFinite(typed) ? typed : null;
+}
+
+/** The field in Rial today: Toman as typed, or the amount at today's rate — rialAt, the one arithmetic. */
+function todayRialOf(amount: string, unitType: AssetType | null, unitAmount: number | null, rates: Readonly<Record<string, number>>): number | null {
+  return unitType ? (unitAmount == null ? null : rialAt(unitAmount, rates[unitType.id])) : tomanFieldToRial(amount);
+}
+
+/** Edited in [row]'s own unit with no price today: the Rial it was saved at — a souvenir no figure reads — so the edit still saves. */
+function souvenirRial(row: Goal | null, unit: string, unitAmount: number | null): number | null {
+  return row && unitAmount != null && inUnit(row) && unit === row.unitId ? row.targetRial : null;
+}
+
 /**
- * What a plan's amount is in (BudgetUi.kt InstallmentUnitChoice): Toman first, the units bills are
- * paid in as chips, and «واحد دیگه» for the rest of what the catalog prices — a search, since the
- * coins alone run to hundreds. A unit picked from the search joins the chips, chosen.
+ * What an amount is in — a plan's payment, a goal's target, a cap (BudgetUi.kt UnitChoice): Toman
+ * first, the units bills are paid in as chips, and «واحد دیگه» for the rest of what the catalog
+ * prices — a search, since the coins alone run to hundreds. A unit picked from the search joins the
+ * chips, chosen.
  */
-function InstallmentUnitChoice({ units, selected, onSelect }: { units: AssetType[]; selected: string; onSelect: (id: string) => void }) {
+function UnitChoice({ units, selected, onSelect }: { units: AssetType[]; selected: string; onSelect: (id: string) => void }) {
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState('');
   const chip = (t: AssetType, after?: () => void) => (

@@ -17,7 +17,8 @@ import { holdingKey } from './model';
 import type { CarLink, Coin, Holding, Rates, WalletLink, WalletOption } from './model';
 import { sanitizeQuips } from './quips';
 import { BANKS, MAX_PLAUSIBLE_RIAL, bankFa } from './sms';
-import { batch, pref, setPref } from './state';
+import { INSTALLMENT_UNIT_CHIPS } from './installments';
+import { batch, pref, rows, setPref } from './state';
 
 // ---- pure ------------------------------------------------------------------------------------
 
@@ -784,7 +785,9 @@ export function recordSnapshot(countedBefore?: Totals, now = Date.now()): void {
   const day = snapshotDay(base, pref('rateHistory'), list, currentEffective(), rates?.updatedAt ?? 0, now,
     // What she wants to buy is charted too, never counted — see wishlist.ts — and the units خانه's
     // «به دلار» card reads the total in, so their comparison has a day to start from (Wishlist.kt recordedRateIds).
-    pref('assetRates'), rates?.toman ?? {}, [...[...list, ...pref('wanted')].map((h) => h.typeId), ...LENS_UNITS.map((u) => u.id)]);
+    // And the units a savings goal can be counted in day by day: the chips' always, and her goals' own.
+    pref('assetRates'), rates?.toman ?? {}, [...[...list, ...pref('wanted')].map((h) => h.typeId), ...LENS_UNITS.map((u) => u.id),
+      ...INSTALLMENT_UNIT_CHIPS, ...rows('goals').filter((g) => !g.deleted && g.kind === 'save' && !!g.unitId).map((g) => g.unitId!)]);
   const next = day?.history ?? base;
   if (!sameRecord(next, history)) setPref('history', next);
   if (day && !sameRecord(day.rates, pref('rateHistory'))) setPref('rateHistory', day.rates);

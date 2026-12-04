@@ -85,7 +85,7 @@ class NotifyTest {
         for (line in listOf(title(public), text(public))) {
             assertTrue(!line.contains(progress.categoryFa))
             assertTrue(!line.contains(faNumber(progress.percent.toDouble())))
-            assertTrue(!line.contains(faCompact(tomanOf(progress.capRial))))
+            assertTrue(!line.contains(faCompact(tomanOf(progress.capRial!!))))
             assertTrue(!line.contains(faCompact(tomanOf(progress.leftRial))))
         }
         // Behind the lock, nothing changed.

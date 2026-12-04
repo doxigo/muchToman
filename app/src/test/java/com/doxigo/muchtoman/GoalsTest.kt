@@ -112,7 +112,7 @@ class GoalsTest {
         assertEquals(40_000_000L, p.remainingRial)
         assertEquals(3, p.daysLeft!! / 30)
         assertEquals(13_333_334L, p.perMonthRial)
-        assertTrue(p.perMonthRial!! * 3 >= p.remainingRial)
+        assertTrue(p.perMonthRial!! * 3 >= p.remainingRial!!)
     }
 
     @Test

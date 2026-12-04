@@ -6,9 +6,15 @@
  *  - A window is closed-open and always the current one. There is no history to browse.
  *  - Spending here is the same number the report shows ([budgetRows]).
  *  - It states facts, never verdicts, and never celebrates spending fewer Toman.
+ *
+ * A cap in another unit — «۵۰۰ دلار» a month — is that many dollars at today's rate (targetRialToday),
+ * re-priced on every read like a bill in dollars, while the spending under it stays Toman. The
+ * warnings read the re-priced roof. With no rate there is no roof in Toman: the card says so, and
+ * nothing is judged or announced until a rate lands.
  */
 import { MONTHS, faCompact, faNumber, faShare, tomanOf, moneyUnit } from './format';
-import { GoalKind, isTotal, scopedTo } from './goals';
+import { GoalKind, inUnit, isTotal, scopedTo, targetRialToday } from './goals';
+import { installmentAmountFa, installmentUnitsFa } from './installments';
 import {
   jalaliMonthEnd, jalaliMonthStart, jalaliOf, jalaliQuarter, jalaliQuarterEnd, jalaliQuarterStart, weekEnd, weekStart,
 } from './jalali';
@@ -136,9 +142,14 @@ export function budgetSpent(
 export interface BudgetProgress {
   goal: Goal;
   window: BudgetWindow;
-  capRial: number;
+  /**
+   * What she chose, in Rial — targetRialToday, so a cap in dollars is today's price of it. Null with
+   * no rate for its unit, and then nothing below judges it: level OK, zero shares, nothing left, over
+   * or outpaced. Read it before any of them.
+   */
+  capRial: number | null;
   spentRial: number;
-  /** Floored at zero; zero exactly when [overRial] is not. */
+  /** Floored at zero; zero exactly when [overRial] is not, or with no [capRial]. */
   leftRial: number;
   overRial: number;
   /** 0..1 for the bar; being over is [overRial]'s job. */
@@ -183,6 +194,8 @@ export interface BudgetOptions {
   ownerName?: string;
   /** What دخل و خرج leaves out — see [budgetRows]. */
   excluded?: ReadonlySet<string>;
+  /** Toman per unit (`currentEffective`), for a cap in another unit. */
+  rates?: Readonly<Record<string, number>>;
 }
 
 /** One budget, against the window it is in right now. [today] is passed, never read off a clock. */
@@ -190,16 +203,24 @@ export function budgetProgress(
   goal: Goal,
   entries: LedgerEntry[],
   today: number,
-  { categoryFa = goal.nameFa, mineId = '', ownerName = '', excluded = passThroughIds() }: BudgetOptions = {},
+  { categoryFa = goal.nameFa, mineId = '', ownerName = '', excluded = passThroughIds(), rates = {} }: BudgetOptions = {},
 ): BudgetProgress {
   const window = budgetWindow(budgetPeriodOf(goal.period), today);
-  const cap = goal.targetRial;
   const spent = budgetSpent(entries, goal, window, mineId, excluded);
+  const daysLeft = window.daysLeft(today);
+  const total = isTotal(goal);
+  const name = total ? BUDGET_TOTAL_FA : categoryFa.trim() ? categoryFa : goal.nameFa;
+  const cap = targetRialToday(goal, rates);
+  if (cap == null) {
+    return {
+      goal, window, capRial: null, spentRial: spent, leftRial: 0, overRial: 0, share: 0, percent: 0, level: BudgetLevel.OK,
+      daysLeft, perDayRial: null, outpacing: false, categoryFa: name, partWindow: goal.startsOn > window.startDay, ownerName,
+      period: window.period, over: false, loud: false, total, shared: goal.shared,
+    };
+  }
   const left = Math.max(cap - spent, 0);
   const over = Math.max(spent - cap, 0);
-  const daysLeft = window.daysLeft(today);
   const level = budgetLevel(spent, cap);
-  const total = isTotal(goal);
   return {
     goal,
     window,
@@ -214,7 +235,7 @@ export function budgetProgress(
     perDayRial: daysLeft > 0 && left > 0 ? Math.trunc(left / daysLeft) : null,
     // Exact on both sides, so there is nothing to argue with when the two ratios are equal.
     outpacing: cap > 0 && big(spent) * big(window.days) > big(cap) * big(window.daysGone(today)),
-    categoryFa: total ? BUDGET_TOTAL_FA : categoryFa.trim() ? categoryFa : goal.nameFa,
+    categoryFa: name,
     partWindow: goal.startsOn > window.startDay,
     ownerName,
     period: window.period,
@@ -238,6 +259,8 @@ export interface BudgetsOptions {
   /** Member names by id, for attributing a shared budget somebody else set. */
   members?: ReadonlyMap<string, string>;
   excluded?: ReadonlySet<string>;
+  /** Toman per unit, for a cap in another unit. */
+  rates?: Readonly<Record<string, number>>;
 }
 
 /**
@@ -248,7 +271,7 @@ export function budgetsOf(
   goals: Goal[],
   entries: LedgerEntry[],
   today: number,
-  { names = new Map(), mineId = '', members = new Map(), excluded = passThroughIds() }: BudgetsOptions = {},
+  { names = new Map(), mineId = '', members = new Map(), excluded = passThroughIds(), rates = {} }: BudgetsOptions = {},
 ): BudgetProgress[] {
   return goals.filter((g) => g.kind === GoalKind.CAP)
     .map((g) => budgetProgress(g, entries, today, {
@@ -256,6 +279,7 @@ export function budgetsOf(
       mineId,
       ownerName: ownerNameOf(g, mineId, members),
       excluded,
+      rates,
     }))
     .sort((a, b) => Number(b.total) - Number(a.total) || b.percent - a.percent ||
       (a.goal.id < b.goal.id ? -1 : a.goal.id > b.goal.id ? 1 : 0));
@@ -304,9 +328,12 @@ export function budgetAlertTitle(budget: BudgetProgress): string {
 /** The line under it: what is left (or how far past), and how long the window still runs. */
 export function budgetAlertBody(budget: BudgetProgress): string {
   let head: string;
-  if (budget.over) head = `${faCompact(tomanOf(budget.overRial))} بیشتر از ${faCompact(tomanOf(budget.capRial))} ${moneyUnit()}`;
+  const cap = budget.capRial;
+  // Never announced — a cap with no rate is not judged — but said honestly if it ever were.
+  if (cap == null) head = budgetUnitFa(budget);
+  else if (budget.over) head = `${faCompact(tomanOf(budget.overRial))} بیشتر از ${faCompact(tomanOf(cap))} ${moneyUnit()}`;
   else if (budget.leftRial <= 0) head = 'چیزی از بودجه نمونده';
-  else head = `${faCompact(tomanOf(budget.leftRial))} از ${faCompact(tomanOf(budget.capRial))} ${moneyUnit()} مونده`;
+  else head = `${faCompact(tomanOf(budget.leftRial))} از ${faCompact(tomanOf(cap))} ${moneyUnit()} مونده`;
   return `${head} • ${budgetDaysLeftFa(budget)}`;
 }
 
@@ -374,6 +401,8 @@ export function budgetDaysLeftFa(budget: BudgetProgress): string {
  * pace says nothing beyond its bar.
  */
 export function budgetNoteFa(budget: BudgetProgress): string {
+  // No roof in Toman today: budgetUnitFa says why, and there is nothing to measure.
+  if (budget.capRial == null) return '';
   if (budget.over) return `${faCompact(tomanOf(budget.overRial))} بیشتر از بودجه‌ات خرج شده.`;
   if (budget.leftRial <= 0) return `بودجهٔ ${budget.window.fa} تموم شد.`;
   if (budget.daysLeft <= 1) return budgetDaysLeftFa(budget) + '.';
@@ -384,4 +413,21 @@ export function budgetNoteFa(budget: BudgetProgress): string {
     return `${faCompact(tomanOf(budget.leftRial))} ${moneyUnit()} مونده، روزی ${faCompact(tomanOf(budget.perDayRial))} ${moneyUnit()}.`;
   }
   return '';
+}
+
+/** The card's figure: «۳۲ میلیون از ۵۰ میلیون», or with no rate for its unit only what went. */
+export function budgetFigureFa(budget: BudgetProgress): string {
+  const spent = faCompact(tomanOf(budget.spentRial));
+  if (budget.capRial == null) return `${spent} ${moneyUnit()} خرج شده`;
+  return `${spent} از ${faCompact(tomanOf(budget.capRial))}`;
+}
+
+/** A cap in another unit under its bar: «سقف: ۵۰۰ دلار آمریکا، حدود ۵۰ میلیون تومان», or «(نرخش رو نداریم)». Blank in Toman. */
+export function budgetUnitFa(budget: BudgetProgress): string {
+  return inUnit(budget.goal) ? `سقف: ${installmentAmountFa(budget.goal, 1, budget.capRial)}` : '';
+}
+
+/** What the sheet calls a cap she already keeps — «۵ میلیون تومان», «۵۰۰ دلار آمریکا». */
+export function budgetCapFa(goal: Goal): string {
+  return inUnit(goal) ? installmentUnitsFa(goal, 1) : `${faCompact(tomanOf(goal.targetRial))} ${moneyUnit()}`;
 }

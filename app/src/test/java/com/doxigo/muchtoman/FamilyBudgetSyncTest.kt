@@ -133,6 +133,40 @@ class FamilyBudgetSyncTest {
     }
 
     @Test
+    fun `a goal in dollars reaches the other phone, and one that kept it as Toman gets its unit on the re-read`() = runBlocking {
+        Household().use { home ->
+            val a = home.phone('a')
+            val b = home.phone('b')
+            a.durable.goals().put(
+                Goal(
+                    "trip", "سفر", 400_000_000, GoalKind.SAVE, null, GoalPeriod.ONCE, tehranDay(System.currentTimeMillis()),
+                    createdAt = 100, updatedAt = 100, shared = true, ownerMemberId = a.session.member,
+                    editedByMemberId = a.session.member, unitId = "usd", unitAmount = 5000.0,
+                )
+            )
+            a.sync(); b.sync()
+            val landed = b.durable.goals().byId("trip")!!
+            assertEquals("usd", landed.unitId)
+            assertEquals(5000.0, landed.unitAmount, 0.0)
+            assertEquals(400_000_000L, landed.targetRial)
+
+            // B as a build from before units left it: the same row, stamp and editor, without the
+            // unit — and a publication hashed from what that build would have sent.
+            val stripped = landed.copy(unitId = "", unitAmount = 0.0)
+            b.durable.goals().put(stripped)
+            b.durable.syncPublications().putAll(
+                listOf(SyncPublication(goalRecordId("trip"), "goal", sha256Hex(goalPayload(stripped)), landed.updatedAt, false))
+            )
+            b.durable.meta().put(DurableMeta(META_SYNC_READ, "1"))
+            b.sync()
+            assertEquals(landed, b.durable.goals().byId("trip"))
+            // Nothing it held as Toman went back out over A's goal.
+            a.sync()
+            assertEquals("usd", a.durable.goals().byId("trip")?.unitId)
+        }
+    }
+
+    @Test
     fun `shared category and total budgets reach both phones and conflicts are resolved everywhere`() = runBlocking {
         Household().use { home ->
             val a = home.phone('a')

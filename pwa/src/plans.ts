@@ -11,10 +11,10 @@ import {
 } from './budget';
 import type { BudgetMark, BudgetPeriod, BudgetProgress } from './budget';
 import { chequeNews, chequeReminderBody, chequeReminderTitle, newCheque, openCheques } from './cheques';
-import { currentEffective } from './data';
+import { currentEffective, rateSeries } from './data';
 import { ledger, mineId } from './derived';
 import { faNumber } from './format';
-import { GoalKind, GoalPeriod, goalProgress, worthItAnswers } from './goals';
+import { GoalKind, GoalPeriod, goalProgress, inUnit, keptTargetRial, worthItAnswers } from './goals';
 import type { GoalHorizon, GoalProgress } from './goals';
 import {
   editedInstallment, encodeInstallmentLink, installmentLinks, installmentNews, installmentProgress, installmentPublicTitle,
@@ -62,22 +62,31 @@ export interface PlansInput {
   members?: ReadonlyMap<string, string>;
   /** `reportExcluded` as a set. */
   excluded?: ReadonlySet<string>;
-  /** Toman per unit (`currentEffective`), pricing a plan stated in dollars or gold. Empty: unpriced. */
+  /** Toman per unit (`currentEffective`), pricing a plan, goal or cap stated in dollars or gold. Empty: unpriced. */
   rates?: Readonly<Record<string, number>>;
+  /**
+   * The dollar's rate by day and every other recorded asset's (`rateHistory`, `assetRates`), so a
+   * savings goal in a unit counts each day at its own rate. Empty: every day at today's, said so.
+   */
+  rateHistory?: Readonly<Record<string, number>>;
+  assetRates?: Readonly<Record<string, Record<string, number>>>;
 }
 
 /** One read of the goal table, split by shape — ledgerView's goals, budgets and installments. */
 export function plansOf({
   goals, decisions, entries, kept = entries, today, names = new Map(), mineId = '', members = new Map(),
-  excluded = new Set(PASS_THROUGH_CATEGORIES.keys()), rates = {},
+  excluded = new Set(PASS_THROUGH_CATEGORIES.keys()), rates = {}, rateHistory = {}, assetRates = {},
 }: PlansInput): Plans {
   const active = goals.filter((g) => !g.deleted).sort((a, b) => a.createdAt - b.createdAt);
   const links = installmentLinks(decisions, active);
   return {
     // SAVE by name, not «everything but a cap»: an installment is a row of this table too.
     goals: active.filter((g) => g.kind === GoalKind.SAVE)
-      .map((g) => goalProgress(g, entries, today, { mineId, ownerName: ownerNameOf(g, mineId, members) })),
-    budgets: budgetsOf(active, kept, today, { names, mineId, members, excluded }),
+      .map((g) => goalProgress(g, entries, today, {
+        mineId, ownerName: ownerNameOf(g, mineId, members), rates,
+        dayRates: inUnit(g) ? rateSeries(g.unitId!, { ...assetRates }, { ...rateHistory }, rates[g.unitId!], today) : {},
+      })),
+    budgets: budgetsOf(active, kept, today, { names, mineId, members, excluded, rates }),
     installments: installmentsByDue(active.filter((g) => g.kind === GoalKind.INSTALLMENT)
       .map((g) => installmentProgress(g, links, entries, today, mineId, rates))),
     cheques: openCheques(active),
@@ -95,8 +104,10 @@ function stored(now: number): Omit<PlansInput, 'goals' | 'entries' | 'kept'> {
     mineId: mineId(),
     members: new Map(rows('familyMembers').filter((m) => !m.deleted).map((m) => [m.id, m.name])),
     excluded: new Set(pref('reportExcluded')),
-    // Read with the rest, so a rate that lands re-prices a plan in dollars on the next render.
+    // Read with the rest, so a rate that lands re-prices a plan, goal or cap in dollars on the next render.
     rates: currentEffective(),
+    rateHistory: pref('rateHistory'),
+    assetRates: pref('assetRates'),
   };
 }
 
@@ -112,6 +123,11 @@ const liveGoal = (id: string): Goal | null => {
 };
 /** Only ever shared on a device with somebody to share with. */
 const sharedIf = (shared: boolean): boolean => shared && mineId().trim() !== '';
+/** A row's unit fields: none at all in Toman, which is how every row before units reads. */
+const unitOf = (unitId: string, unitAmount: number): Pick<Goal, 'unitId' | 'unitAmount'> =>
+  unitId.trim() !== '' ? { unitId: unitId.trim(), unitAmount } : {};
+/** [goal] with its unit taken off, so an edit back to Toman leaves no stale one behind. */
+const withoutUnit = ({ unitId: _u, unitAmount: _a, ...rest }: Goal): Goal => rest;
 
 // ─────────────────────────── budgets ───────────────────────────
 
@@ -120,12 +136,17 @@ const sharedIf = (shared: boolean): boolean => shared && mineId().trim() !== '';
  * month or فصل. `startsOn` is the day she set it (the window is still the whole period; the card
  * says so), and `nameFa` snapshots the category's name so the row stays readable once archived.
  */
-export function addBudget(category: Category | null, period: BudgetPeriod, capRial: number, shared: boolean): void {
+export function addBudget(
+  category: Category | null, period: BudgetPeriod, capRial: number, shared: boolean,
+  /** Blank for Toman; else the unit [unitAmount] is in, and [capRial] its price today. */
+  unitId = '', unitAmount = 0,
+): void {
   const now = Date.now();
   put('goals', {
     id: uuid7(now),
     nameFa: category ? category.nameFa.slice(0, 40) : BUDGET_TOTAL_FA,
     targetRial: capRial,
+    ...unitOf(unitId, unitAmount),
     kind: GoalKind.CAP,
     categoryId: category?.id ?? null,
     period: period.id,
@@ -144,13 +165,17 @@ export function addBudget(category: Category | null, period: BudgetPeriod, capRi
  * Changes the ceiling, rhythm or scope of a cap; the category stays. Saved untouched is a no-op.
  * What was said about the old cap is forgotten: 80% of a figure she chose five minutes ago is news.
  */
-export function editBudget(id: string, period: BudgetPeriod, capRial: number, shared: boolean): void {
+export function editBudget(id: string, period: BudgetPeriod, capRial: number, shared: boolean, unitId = '', unitAmount = 0): void {
   const goal = liveGoal(id);
   if (!goal) return;
   const next = sharedIf(shared);
-  if (goal.targetRial === capRial && goal.period === period.id && goal.shared === next) return;
+  const unit = unitOf(unitId, unitAmount);
+  // Kept as it was when the unit and its amount are: a dollar that moved since is not an edit.
+  const cap = keptTargetRial(goal, capRial, unit.unitId ?? '', unit.unitAmount ?? 0);
+  if (goal.targetRial === cap && goal.period === period.id && goal.shared === next &&
+    (goal.unitId ?? '') === (unit.unitId ?? '') && (goal.unitAmount ?? 0) === (unit.unitAmount ?? 0)) return;
   batch(() => {
-    put('goals', { ...goal, targetRial: capRial, period: period.id, updatedAt: Date.now(), shared: next, editedByMemberId: mineId() });
+    put('goals', { ...withoutUnit(goal), ...unit, targetRial: cap, period: period.id, updatedAt: Date.now(), shared: next, editedByMemberId: mineId() });
     setBudgetMarks(budgetMarks().filter((m) => m.goalId !== id));
   });
   void closeNote(budgetTag(id));
@@ -179,13 +204,18 @@ export function keepBudget(id: string, now = Date.now()): void {
  * A savings goal. `startsOn` is the first of this Jalali month, deliberately: what she already
  * kept this month counts, and the card states the date it counts from.
  */
-export function addGoal(name: string, targetRial: number, horizon: GoalHorizon, shared: boolean): void {
+export function addGoal(
+  name: string, targetRial: number, horizon: GoalHorizon, shared: boolean,
+  /** Blank for Toman; else the unit [unitAmount] is in, and [targetRial] its price today. */
+  unitId = '', unitAmount = 0,
+): void {
   const now = Date.now();
   const today = tehranDay(now);
   put('goals', {
     id: uuid7(now),
     nameFa: name.slice(0, 40),
     targetRial,
+    ...unitOf(unitId, unitAmount),
     kind: GoalKind.SAVE,
     categoryId: null,
     period: GoalPeriod.ONCE,
@@ -204,19 +234,24 @@ export function addGoal(name: string, targetRial: number, horizon: GoalHorizon, 
  * Renames, resizes or re-deadlines a goal without moving the day it counts from. [horizon] null
  * keeps the deadline; a picked one is measured from today, as on a new goal.
  */
-export function editGoal(id: string, name: string, targetRial: number, horizon: GoalHorizon | null, shared: boolean): void {
+export function editGoal(
+  id: string, name: string, targetRial: number, horizon: GoalHorizon | null, shared: boolean, unitId = '', unitAmount = 0,
+): void {
   const goal = liveGoal(id);
   if (!goal) return;
   const now = Date.now();
+  const unit = unitOf(unitId, unitAmount);
   const next = {
-    ...goal,
+    ...withoutUnit(goal),
+    ...unit,
     nameFa: name.slice(0, 40),
-    targetRial,
+    // keptTargetRial: a goal in dollars re-saved as it was is not an edit.
+    targetRial: keptTargetRial(goal, targetRial, unit.unitId ?? '', unit.unitAmount ?? 0),
     endsOn: horizon != null ? horizon.endsOn(tehranDay(now)) : goal.endsOn,
     shared: sharedIf(shared),
   };
   if (next.nameFa === goal.nameFa && next.targetRial === goal.targetRial && next.endsOn === goal.endsOn &&
-    next.shared === goal.shared) return;
+    next.shared === goal.shared && (next.unitId ?? '') === (goal.unitId ?? '') && (next.unitAmount ?? 0) === (goal.unitAmount ?? 0)) return;
   put('goals', { ...next, updatedAt: now, editedByMemberId: mineId() });
 }
 

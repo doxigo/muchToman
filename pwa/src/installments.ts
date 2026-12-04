@@ -29,7 +29,7 @@
 import { BANK_ID, matchesSearch, resolveType, valuedInToman } from './catalog';
 import type { AssetType } from './catalog';
 import { faCompact, faDate, faHeld, faNumber, faOrdinal, parseAmount, showRial, today as tehranToday, tomanOf, tomanOfShown, moneyUnit } from './format';
-import { GoalKind, GoalPeriod } from './goals';
+import { GoalKind, GoalPeriod, inUnit, rialAt, targetRialToday } from './goals';
 import {
   DAY_MS, TEHRAN_OFFSET_MS, jalaliDay, jalaliMonthLength, jalaliMonthsAfter, jalaliMonthsAheadEnd, jalaliOf, tehranDay,
 } from './jalali';
@@ -77,31 +77,15 @@ export const NO_END = -1;
  */
 export const isBill = (plan: Goal): boolean => plan.kind === GoalKind.INSTALLMENT && plan.endsOn == null;
 
-/** A plan stated in dollars, Tether, gold… rather than Toman. An old row has no unit: Toman. */
-export const inUnit = (plan: Goal): boolean => !!plan.unitId;
+// Read from goals.ts, where every goal row's unit lives now; kept importable from here.
+export { inUnit, rialAt };
 
 /**
- * What one payment of [plan] costs in Rial today: `targetRial` for a plan in Toman, and for one in
- * another unit its `unitAmount` at today's rate in [rates] (Toman per unit, `effectiveRates`),
- * truncated. Null when that unit has no rate — never zero, never the price it had when saved.
- *
- * **The one door to a plan's Toman figure** (Installments.kt): card, payments sheet, reminder,
- * home and every sum read a plan through this, never through `targetRial`. A new reader does too.
+ * What one payment of [plan] costs in Rial today — targetRialToday (goals.ts), the one door every
+ * goal row's Toman figure goes through, read for a plan. Null when its unit has no rate.
  */
 export function installmentPaymentRial(plan: Goal, rates: Readonly<Record<string, number>>): number | null {
-  if (!inUnit(plan)) return plan.targetRial;
-  return rialAt(plan.unitAmount ?? 0, rates[plan.unitId!]);
-}
-
-/**
- * [units] at [toman] a unit, in whole Rial — shared with the sheet's «حدود» line. Null for no rate
- * or no amount. ponytail: a millionth of a Rial added back before truncating, so 2.3 × 100,000 is
- * 230,000 and not one Rial short to binary noise; capped at the plausibility bound.
- */
-export function rialAt(units: number, toman: number | null | undefined): number | null {
-  if (toman == null || !(toman > 0) || !(units > 0) || !Number.isFinite(toman) || !Number.isFinite(units)) return null;
-  const rial = Math.floor(units * toman * 10 + 1e-6);
-  return rial < 1 ? null : Math.min(rial, MAX_PLAUSIBLE_RIAL);
+  return targetRialToday(plan, rates);
 }
 
 /**

@@ -203,6 +203,8 @@ class AppVm(app: Application) : AndroidViewModel(app) {
                 startsOn = store.ledgerStartsOn,
                 disabledBanks = store.disabledBanks,
                 rates = _state.value.effective,
+                rateHistory = store.rateHistory,
+                assetRates = store.assetRates,
             )
             // The mirror moves in the same update as the cards, so دخل و خرج and «کل خرج»
             // change together rather than a frame apart. Untouched when nothing landed: a
@@ -2099,7 +2101,15 @@ class AppVm(app: Application) : AndroidViewModel(app) {
      *
      * [category] is null for a cap on everything — «سقف کل خرج». See [Goal.total].
      */
-    fun addBudget(category: Category?, period: BudgetPeriod, capRial: Long, shared: Boolean) {
+    fun addBudget(
+        category: Category?,
+        period: BudgetPeriod,
+        capRial: Long,
+        shared: Boolean,
+        /** Blank for Toman; else the unit [unitAmount] is in, and [capRial] its price today. */
+        unitId: String = "",
+        unitAmount: Double = 0.0,
+    ) {
         val app = getApplication<Application>()
         viewModelScope.launch(Dispatchers.Default) {
             val durable = DurableDb.get(app)
@@ -2112,6 +2122,8 @@ class AppVm(app: Application) : AndroidViewModel(app) {
                         nameFa = category?.nameFa?.take(40) ?: BUDGET_TOTAL_FA,
                         targetRial = capRial,
                         kind = GoalKind.CAP,
+                        unitId = unitId,
+                        unitAmount = if (unitId.isBlank()) 0.0 else unitAmount,
                         categoryId = category?.id,
                         period = period.id,
                         startsOn = tehranDay(now),
@@ -2139,7 +2151,15 @@ class AppVm(app: Application) : AndroidViewModel(app) {
      * counts towards it. The card states the date it counts from, so the figure can be checked
      * rather than taken on faith.
      */
-    fun addGoal(name: String, targetRial: Long, horizon: GoalHorizon, shared: Boolean) {
+    fun addGoal(
+        name: String,
+        targetRial: Long,
+        horizon: GoalHorizon,
+        shared: Boolean,
+        /** Blank for Toman; else the unit [unitAmount] is in, and [targetRial] its price today. */
+        unitId: String = "",
+        unitAmount: Double = 0.0,
+    ) {
         val app = getApplication<Application>()
         viewModelScope.launch(Dispatchers.Default) {
             val durable = DurableDb.get(app)
@@ -2153,6 +2173,8 @@ class AppVm(app: Application) : AndroidViewModel(app) {
                         nameFa = name.take(40),
                         targetRial = targetRial,
                         kind = GoalKind.SAVE,
+                        unitId = unitId,
+                        unitAmount = if (unitId.isBlank()) 0.0 else unitAmount,
                         period = GoalPeriod.ONCE,
                         startsOn = jalaliMonthStart(today),
                         endsOn = horizon.endsOn(today),
@@ -2179,7 +2201,14 @@ class AppVm(app: Application) : AndroidViewModel(app) {
      * the edited budget exactly as it would one created at this spend: each threshold speaks
      * once, against the cap she actually keeps now.
      */
-    fun editBudget(id: String, period: BudgetPeriod, capRial: Long, shared: Boolean) {
+    fun editBudget(
+        id: String,
+        period: BudgetPeriod,
+        capRial: Long,
+        shared: Boolean,
+        unitId: String = "",
+        unitAmount: Double = 0.0,
+    ) {
         val app = getApplication<Application>()
         viewModelScope.launch(Dispatchers.Default) {
             val durable = DurableDb.get(app)
@@ -2188,14 +2217,22 @@ class AppVm(app: Application) : AndroidViewModel(app) {
                 val goal = durable.goals().byId(id) ?: return@runCatching
                 val mineId = durable.meta().get(META_SYNC_MEMBER).orEmpty()
                 val next = shared && mineId.isNotBlank()
+                val inIt = if (unitId.isBlank()) 0.0 else unitAmount
+                // Kept as it was when the unit and its amount are — a dollar that moved since is
+                // not an edit. See [keptTargetRial].
+                val cap = keptTargetRial(goal, capRial, unitId, inIt)
                 // Saved untouched is not an edit: a re-put would only churn updatedAt, and the
                 // dropped marks would say the same warning a second time about nothing new.
-                if (goal.targetRial == capRial && goal.period == period.id && goal.shared == next) {
+                if (goal.targetRial == cap && goal.period == period.id && goal.shared == next &&
+                    goal.unitId == unitId && goal.unitAmount == inIt
+                ) {
                     return@runCatching
                 }
                 durable.goals().put(
                     goal.copy(
-                        targetRial = capRial,
+                        targetRial = cap,
+                        unitId = unitId,
+                        unitAmount = inIt,
                         period = period.id,
                         updatedAt = now,
                         shared = next,
@@ -2226,7 +2263,15 @@ class AppVm(app: Application) : AndroidViewModel(app) {
      * When she picks one it is measured from today, exactly as on a new goal: the pill says
      * «۶ ماه», and six months from some day she cannot see would be the sheet lying.
      */
-    fun editGoal(id: String, name: String, targetRial: Long, horizon: GoalHorizon?, shared: Boolean) {
+    fun editGoal(
+        id: String,
+        name: String,
+        targetRial: Long,
+        horizon: GoalHorizon?,
+        shared: Boolean,
+        unitId: String = "",
+        unitAmount: Double = 0.0,
+    ) {
         val app = getApplication<Application>()
         viewModelScope.launch(Dispatchers.Default) {
             val durable = DurableDb.get(app)
@@ -2234,9 +2279,13 @@ class AppVm(app: Application) : AndroidViewModel(app) {
             runCatching {
                 val goal = durable.goals().byId(id) ?: return@runCatching
                 val mineId = durable.meta().get(META_SYNC_MEMBER).orEmpty()
+                val inIt = if (unitId.isBlank()) 0.0 else unitAmount
                 val next = goal.copy(
                     nameFa = name.take(40),
-                    targetRial = targetRial,
+                    // See [keptTargetRial]: a goal in dollars re-saved as it was is not an edit.
+                    targetRial = keptTargetRial(goal, targetRial, unitId, inIt),
+                    unitId = unitId,
+                    unitAmount = inIt,
                     endsOn = if (horizon != null) horizon.endsOn(tehranDay(now)) else goal.endsOn,
                     shared = shared && mineId.isNotBlank(),
                 )
@@ -2974,7 +3023,9 @@ class AppVm(app: Application) : AndroidViewModel(app) {
      * in a unit: a household of Toman plans has nothing to re-price.
      */
     private fun repriceUnitPlans() {
-        if (_state.value.ledger.installments.none { it.plan.inUnit }) return
+        val ledger = _state.value.ledger
+        if (ledger.installments.none { it.plan.inUnit } && ledger.budgets.none { it.goal.inUnit } &&
+            ledger.goals.none { it.goal.inUnit }) return
         val app = getApplication<Application>()
         viewModelScope.launch(Dispatchers.Default) {
             runCatching { publishLedger(DurableDb.get(app), DerivedDb.get(app)) }
@@ -3026,7 +3077,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
                     // The market's own, not [UiState.effective]: an override is not the asset's rate.
                     live = s.rates.toman + s.tse.toman,
                     // What she wants to buy is charted too, never counted — see `Wishlist.kt`.
-                    ids = recordedRateIds(s.listHoldings, s.wanted),
+                    ids = recordedRateIds(s.listHoldings, s.wanted, goalUnitIds(s.ledger)),
                 )
                 val next = day?.history ?: base
                 if (next != store.history) {

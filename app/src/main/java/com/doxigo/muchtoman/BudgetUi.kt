@@ -139,11 +139,14 @@ fun BudgetScreen(
      * she made. It is simply what a budget is there.
      */
     hasHousehold: Boolean,
-    /** [Category] is null for a cap on everything — «کل خرج». See [Goal.total]. */
-    onAddBudget: (Category?, BudgetPeriod, Long, Boolean) -> Unit,
-    onEditBudget: (String, BudgetPeriod, Long, Boolean) -> Unit,
-    onAddGoal: (String, Long, GoalHorizon, Boolean) -> Unit,
-    onEditGoal: (String, String, Long, GoalHorizon?, Boolean) -> Unit,
+    /**
+     * [Category] is null for a cap on everything — «کل خرج». See [Goal.total]. The cap in Rial today,
+     * then its unit and the amount in it — blank and 0 for Toman — as on every figure below.
+     */
+    onAddBudget: (Category?, BudgetPeriod, Long, Boolean, String, Double) -> Unit,
+    onEditBudget: (String, BudgetPeriod, Long, Boolean, String, Double) -> Unit,
+    onAddGoal: (String, Long, GoalHorizon, Boolean, String, Double) -> Unit,
+    onEditGoal: (String, String, Long, GoalHorizon?, Boolean, String, Double) -> Unit,
     installments: List<InstallmentProgress>,
     /**
      * Name, one payment in Rial, how many are left, the day of the month they fall due, the unit and
@@ -153,7 +156,7 @@ fun BudgetScreen(
     onAddInstallment: (String, Long, Int, Int, String, Double, Int?) -> Unit,
     /** Plan id, then [onAddInstallment]'s answers — the count the whole plan's. See [editedInstallment]. */
     onEditInstallment: (String, String, Long, Int, Int, String, Double, Int?) -> Unit,
-    /** What a plan can be stated in besides Toman — [installmentUnits] — and their rates. */
+    /** What a plan, a goal or a cap can be stated in besides Toman — [installmentUnits] — and their rates. */
     installmentUnits: List<AssetType>,
     rates: Map<String, Double>,
     /** This transaction paid that plan — or, with null, paid none. */
@@ -407,9 +410,11 @@ fun BudgetScreen(
             hasHousehold = hasHousehold,
             excludedFa = excludedFa,
             budgets = budgets.map { it.goal },
-            onSave = { category, period, cap, shared ->
+            units = installmentUnits,
+            rates = rates,
+            onSave = { category, period, cap, shared, unit, units ->
                 addingBudget = false
-                onAddBudget(category, period, cap, shared)
+                onAddBudget(category, period, cap, shared, unit, units)
             },
             onDismiss = { addingBudget = false },
         )
@@ -421,13 +426,15 @@ fun BudgetScreen(
             hasHousehold = hasHousehold,
             excludedFa = excludedFa,
             budgets = budgets.map { it.goal },
+            units = installmentUnits,
+            rates = rates,
             onKeep = { onKeepBudget(budget.goal.id); editingBudget = null },
-            onSave = { _, _, _, _ -> },
+            onSave = { _, _, _, _, _, _ -> },
             onDismiss = { editingBudget = null },
             editing = budget,
-            onUpdate = { period, cap, shared ->
+            onUpdate = { period, cap, shared, unit, units ->
                 editingBudget = null
-                onEditBudget(budget.goal.id, period, cap, shared)
+                onEditBudget(budget.goal.id, period, cap, shared, unit, units)
             },
             onDelete = {
                 editingBudget = null
@@ -439,9 +446,11 @@ fun BudgetScreen(
     if (addingGoal) {
         GoalSheet(
             hasHousehold = hasHousehold,
-            onSave = { name, target, horizon, shared ->
+            units = installmentUnits,
+            rates = rates,
+            onSave = { name, target, horizon, shared, unit, units ->
                 addingGoal = false
-                onAddGoal(name, target, horizon, shared)
+                onAddGoal(name, target, horizon, shared, unit, units)
             },
             onDismiss = { addingGoal = false },
         )
@@ -450,12 +459,14 @@ fun BudgetScreen(
     goals.firstOrNull { it.goal.id == editingGoal }?.let { progress ->
         GoalSheet(
             hasHousehold = hasHousehold,
-            onSave = { _, _, _, _ -> },
+            units = installmentUnits,
+            rates = rates,
+            onSave = { _, _, _, _, _, _ -> },
             onDismiss = { editingGoal = null },
             editing = progress,
-            onUpdate = { name, target, horizon, shared ->
+            onUpdate = { name, target, horizon, shared, unit, units ->
                 editingGoal = null
-                onEditGoal(progress.goal.id, name, target, horizon, shared)
+                onEditGoal(progress.goal.id, name, target, horizon, shared, unit, units)
             },
             onDelete = {
                 editingGoal = null
@@ -653,6 +664,9 @@ private fun BudgetCard(budget: BudgetProgress, shape: Shape, divided: Boolean, o
         label = "capTone",
     )
     val note = budgetNoteFa(budget)
+    val figure = budgetFigureFa(budget)
+    // A cap in another unit: what it is in that unit, and its Toman today — or that there is no rate.
+    val unitLine = budgetUnitFa(budget)
 
     // «ماهانه • مرداد» — the shape of the budget and the window it is measuring. Both, because
     // «ماهانه» alone does not say which month and «مرداد» alone does not say it comes back next
@@ -667,9 +681,8 @@ private fun BudgetCard(budget: BudgetProgress, shape: Shape, divided: Boolean, o
         onOpen = onOpen,
         modifier = Modifier.semantics(mergeDescendants = true) {
             contentDescription = "${budget.categoryFa}، $subtitle: " +
-                "${faCompact(tomanOf(budget.spentRial))} از ${faCompact(tomanOf(budget.capRial))} $moneyUnit، " +
-                "${spokenFa(budgetShareFa(budget))}. " +
-                budgetDaysLeftFa(budget) + ". " + note
+                (if (budget.capRial != null) "$figure $moneyUnit، ${spokenFa(budgetShareFa(budget))}. " else "$figure. ") +
+                budgetDaysLeftFa(budget) + ". " + (if (unitLine.isEmpty()) "" else "$unitLine. ") + note
         },
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -708,18 +721,21 @@ private fun BudgetCard(budget: BudgetProgress, shape: Shape, divided: Boolean, o
             // the percentage beside it, and the pair stops reading as one comparison — which is the
             // only thing this line is for.
             BasicText(
-                text = bidi("${faCompact(tomanOf(budget.spentRial))} از ${faCompact(tomanOf(budget.capRial))}"),
+                text = bidi(figure),
                 modifier = Modifier.weight(1f),
                 maxLines = 1,
                 autoSize = TextAutoSize.StepBased(minFontSize = 14.sp, maxFontSize = 20.sp),
                 style = figureStyle(MaterialTheme.colorScheme.onSurface, FontWeight.ExtraBold),
             )
-            Spacer(Modifier.width(Space.s))
-            Text(
-                budgetShareFa(budget),
-                style = figureStyle(tone, FontWeight.ExtraBold),
-                fontSize = 16.sp,
-            )
+            // No percent of a roof that has no Toman figure today — the line under the bar says why.
+            if (budget.capRial != null) {
+                Spacer(Modifier.width(Space.s))
+                Text(
+                    budgetShareFa(budget),
+                    style = figureStyle(tone, FontWeight.ExtraBold),
+                    fontSize = 16.sp,
+                )
+            }
         }
 
         Spacer(Modifier.height(Space.s))
@@ -745,6 +761,15 @@ private fun BudgetCard(budget: BudgetProgress, shape: Shape, divided: Boolean, o
             fontSize = 12.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        if (unitLine.isNotEmpty()) {
+            Spacer(Modifier.height(Space.xs))
+            Text(
+                unitLine,
+                fontSize = 12.sp,
+                lineHeight = 20.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         if (note.isNotEmpty()) {
             Spacer(Modifier.height(Space.xs))
             Text(
@@ -806,7 +831,7 @@ private fun GoalCard(progress: GoalProgress, shape: Shape, divided: Boolean, onO
         // Steps down rather than wrapping, as the budget figure does: «۱٫۲ میلیارد از ۳۲ میلیارد»
         // split across two lines reads as two amounts rather than as one out of the other.
         BasicText(
-            text = bidi("${faCompact(tomanOf(progress.currentRial))} از ${faCompact(tomanOf(progress.targetRial))}"),
+            text = bidi(goalFigureFa(progress)),
             maxLines = 1,
             autoSize = TextAutoSize.StepBased(minFontSize = 14.sp, maxFontSize = 20.sp),
             style = figureStyle(MaterialTheme.colorScheme.onSurface, FontWeight.ExtraBold),
@@ -846,6 +871,16 @@ private fun GoalCard(progress: GoalProgress, shape: Shape, divided: Boolean, onO
                 color = if (loud) tone else MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+        // Said whenever some of the figure is at today's rate, or it would pass for the day-by-day count.
+        if (progress.units?.atToday == true) {
+            Spacer(Modifier.height(Space.xs))
+            Text(
+                GOAL_AT_TODAY_FA,
+                fontSize = 12.sp,
+                lineHeight = 20.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 
@@ -854,37 +889,6 @@ private fun goalWindowFa(progress: GoalProgress): String {
     val from = "از ${faDate(progress.goal.startsOn)}"
     val until = progress.goal.endsOn?.let { " تا ${faDate(it)}" }.orEmpty()
     return from + until
-}
-
-/**
- * What a goal's bar measures, said in the sheet that makes one, because nobody guesses it: not
- * her balances against the target, but what she has kept since the goal began ([goalProgress]).
- */
-internal const val GOAL_COUNTING_FA =
-    "پیشرفتش از روز ساختن هدف حساب می‌شه: درآمد منهای خرج. پولی که از قبل داشتی حساب نمی‌شه."
-
-/**
- * The one line a goal card is allowed, and whether it is said out loud.
- *
- * Ordered by what is true rather than by what is encouraging. Reaching it is stated once, with the
- * figure that earned it, and nothing animates. Under water is a fact and not a verdict — «you
- * failed» appears nowhere in this app — and the monthly rate is the only line here that asks her
- * to do something, which is why it is the one that gets to be about the future.
- */
-private fun goalNoteFa(progress: GoalProgress): Pair<String, Boolean>? = when {
-    progress.done -> "به هدفت رسیدی." to true
-    progress.expired ->
-        // Not «نرسیدی». What happened is that the date passed with something still to save, and
-        // the useful half of that sentence is the figure, not the verdict.
-        "مهلتش تموم شد و ${faCompact(tomanOf(progress.remainingRial))} $moneyUnit مونده بود." to false
-    progress.underWater ->
-        "از وقتی این هدف رو گذاشتی، هنوز چیزی پس‌انداز نشده." to false
-    progress.perMonthRial != null ->
-        "برای رسیدن به هدف، ماهی ${faCompact(tomanOf(progress.perMonthRial))} $moneyUnit لازمه." to false
-    progress.daysLeft != null && progress.daysLeft > 0 ->
-        "${faNumber(progress.daysLeft.toDouble())} روز مونده و " +
-            "${faCompact(tomanOf(progress.remainingRial))} $moneyUnit باقیه." to false
-    else -> null
 }
 
 // ─────────────────────────── one installment ───────────────────────────
@@ -1231,11 +1235,15 @@ private fun BudgetSheet(
     /** What a total leaves out, named — see [budgetTotalNoteFa]. */
     excludedFa: List<String>,
     budgets: List<Goal>,
+    /** What the cap can be stated in besides Toman — [installmentUnits]. Empty asks in Toman only. */
+    units: List<AssetType> = emptyList(),
+    rates: Map<String, Double> = emptyMap(),
     onKeep: () -> Unit = {},
-    onSave: (Category?, BudgetPeriod, Long, Boolean) -> Unit,
+    /** The cap in Rial today, then its unit and the amount in it (blank and 0 for Toman). */
+    onSave: (Category?, BudgetPeriod, Long, Boolean, String, Double) -> Unit,
     onDismiss: () -> Unit,
     editing: BudgetProgress? = null,
-    onUpdate: (BudgetPeriod, Long, Boolean) -> Unit = { _, _, _ -> },
+    onUpdate: (BudgetPeriod, Long, Boolean, String, Double) -> Unit = { _, _, _, _, _ -> },
     onDelete: () -> Unit = {},
 ) {
     val guard = remember { SheetGuard() }
@@ -1255,12 +1263,19 @@ private fun BudgetSheet(
     var shared by rememberSaveable { mutableStateOf(editing?.shared ?: false) }
     // A month, because that is what her salary, her rent and every bill she pays already run on.
     var period by rememberSaveable { mutableStateOf(editing?.period ?: BudgetPeriod.MONTH) }
+    val row = editing?.goal
+    val offered = remember(units, row) { unitsOffered(units, row) }
+    // Blank for Toman, the default; otherwise a catalog id.
+    var unit by rememberSaveable { mutableStateOf(row?.unitId ?: "") }
+    val unitType = offered.firstOrNull { it.id == unit }
     // Toman, exactly what she typed to make it: a cap is stored in Rial but was never entered in
     // Rial, and a field pre-filled with ten times the number she knows is a typo she has to
     // notice before she can change anything else. A tenth only when there is one — cut off, a
-    // re-save dropped that Rial.
-    var amount by rememberSaveable { mutableStateOf(editing?.let { rialToField(it.capRial) } ?: "") }
-    val capRial = remember(amount) { tomanFieldToRial(amount) }
+    // re-save dropped that Rial. In a unit, the amount in it.
+    var amount by rememberSaveable { mutableStateOf(row?.let(::amountFieldOf) ?: "") }
+    val unitAmount = remember(amount, unitType) { unitAmountOf(amount, unitType) }
+    val todayRial = remember(amount, unitType, rates) { todayRialOf(amount, unitType, unitAmount, rates) }
+    val capRial = todayRial ?: souvenirRial(row, unit, unitAmount)
     val candidate = Goal(
         id = editing?.goal?.id.orEmpty(), nameFa = "", targetRial = capRial ?: 0,
         kind = GoalKind.CAP, categoryId = editing?.goal?.categoryId ?: picked?.id,
@@ -1277,7 +1292,7 @@ private fun BudgetSheet(
         shape = RoundedCornerShape(topStart = Radius.sheet, topEnd = Radius.sheet),
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         guard = guard,
-        dirty = changedSinceOpen(pickedId, wantsTotal, shared, period, amount),
+        dirty = changedSinceOpen(pickedId, wantsTotal, shared, period, unit, amount),
     ) {
         Column(
             Modifier
@@ -1375,20 +1390,26 @@ private fun BudgetSheet(
                 onSelect = { period = it },
             )
 
-            SheetLabel("سقف خرج، به $moneyUnit")
+            val unitWord = unitType?.let(::installmentUnitWordFa) ?: moneyUnit
+            SheetLabel("سقف خرج، به $unitWord")
+            if (offered.isNotEmpty()) UnitChoice(offered, unit) { unit = it }
             AmountField(
                 value = amount,
                 onValueChange = { amount = it },
-                label = "مثلاً ۵ میلیون",
-                description = "سقف خرج به $moneyUnit",
+                label = if (unitType == null) "مثلاً ۵ میلیون" else "مثلاً ۵۰۰",
+                description = "سقف خرج به $unitWord",
                 error = when {
                     amount.isBlank() && tried -> "سقفش رو بنویس."
                     amount.isNotBlank() && capRial == null -> "این عدد قابل خوندن نیست. فقط عدد وارد کن."
                     else -> null
                 },
                 // Spelled out, for the same reason every other amount field in the app spells
-                // it out: digits are quick to scan and easy to misread by a factor of ten.
-                support = capRial?.let { faWordsToman(tomanOf(it)).orEmpty() },
+                // it out: digits are quick to scan and easy to misread by a factor of ten. In a
+                // unit, its Toman today and that the roof moves with the rate.
+                support = todayRial?.let {
+                    if (unitType == null) faWordsToman(tomanOf(it)).orEmpty() else installmentUnitTodayFa(it)
+                },
+                modifier = Modifier.padding(top = if (offered.isNotEmpty()) Space.s else 0.dp),
             )
 
             if (hasHousehold) {
@@ -1398,7 +1419,7 @@ private fun BudgetSheet(
             if (chosen && conflicts.isNotEmpty()) {
                 Text(
                     "برای همین دسته، دوره و افراد، بودجهٔ دیگه‌ای هست: " +
-                        conflicts.joinToString("، ") { faCompact(tomanOf(it.targetRial)) } + " $moneyUnit. برای تغییر سقف، همون بودجه رو ویرایش کن.",
+                        conflicts.joinToString("، ") { budgetCapFa(it) } + ". برای تغییر سقف، همون بودجه رو ویرایش کن.",
                     color = MaterialTheme.colorScheme.error,
                     fontSize = 13.sp,
                     modifier = Modifier
@@ -1411,7 +1432,7 @@ private fun BudgetSheet(
                     // in the PWA: the label is a sentence and it answers the sheet as much as
                     // the save under it does.
                     ArmedButton(
-                        "فقط سقف ${faCompact(tomanOf(editing.capRial))} بمونه؛ بودجه‌های تکراری حذف بشن",
+                        "فقط سقف ${budgetCapFa(editing.goal)} بمونه؛ بودجه‌های تکراری حذف بشن",
                         "بودجه‌های تکراری پاک می‌شن؛ برای حذف دوباره بزن",
                         { close(onKeep) },
                         Modifier.fillMaxWidth().padding(top = Space.m),
@@ -1430,10 +1451,12 @@ private fun BudgetSheet(
                     tried = true
                     val cap = capRial ?: return@PillButton
                     if (!chosen || conflicts.isNotEmpty()) return@PillButton
+                    val unitId = unitType?.id.orEmpty()
+                    val inIt = unitAmount ?: 0.0
                     if (editing != null) {
-                        close { onUpdate(period, cap, shared) }
+                        close { onUpdate(period, cap, shared, unitId, inIt) }
                     } else {
-                        close { onSave(picked.takeUnless { wantsTotal }, period, cap, shared) }
+                        close { onSave(picked.takeUnless { wantsTotal }, period, cap, shared, unitId, inIt) }
                     }
                 },
                 Modifier.fillMaxWidth(),
@@ -1479,11 +1502,15 @@ internal fun SheetDelete(label: String, onConfirmed: () -> Unit) {
 private fun GoalSheet(
     /** Whether «مال کیه؟» is a real question here — see [BudgetScreen]. */
     hasHousehold: Boolean,
-    onSave: (String, Long, GoalHorizon, Boolean) -> Unit,
+    /** What the target can be stated in besides Toman — [installmentUnits]. Empty asks in Toman only. */
+    units: List<AssetType> = emptyList(),
+    rates: Map<String, Double> = emptyMap(),
+    /** The target in Rial today, then its unit and the amount in it (blank and 0 for Toman). */
+    onSave: (String, Long, GoalHorizon, Boolean, String, Double) -> Unit,
     onDismiss: () -> Unit,
     editing: GoalProgress? = null,
     /** The horizon is null when she left «تا کِی؟» alone and the deadline she has stands. */
-    onUpdate: (String, Long, GoalHorizon?, Boolean) -> Unit = { _, _, _, _ -> },
+    onUpdate: (String, Long, GoalHorizon?, Boolean, String, Double) -> Unit = { _, _, _, _, _, _ -> },
     onDelete: () -> Unit = {},
 ) {
     val guard = remember { SheetGuard() }
@@ -1494,10 +1521,17 @@ private fun GoalSheet(
 
     var shared by rememberSaveable { mutableStateOf(editing?.shared ?: false) }
     var name by rememberSaveable { mutableStateOf(editing?.goal?.nameFa ?: "") }
-    // Toman, as in [BudgetSheet]: stored in Rial, never typed in it.
-    var amount by rememberSaveable { mutableStateOf(editing?.let { rialToField(it.targetRial) } ?: "") }
+    val row = editing?.goal
+    val offered = remember(units, row) { unitsOffered(units, row) }
+    // Blank for Toman, the default; otherwise a catalog id.
+    var unit by rememberSaveable { mutableStateOf(row?.unitId ?: "") }
+    val unitType = offered.firstOrNull { it.id == unit }
+    // Toman, as in [BudgetSheet]: stored in Rial, never typed in it. In a unit, the amount in it.
+    var amount by rememberSaveable { mutableStateOf(row?.let(::amountFieldOf) ?: "") }
     var horizon by rememberSaveable { mutableStateOf(if (editing == null) GoalHorizon.HALF else null) }
-    val targetRial = remember(amount) { tomanFieldToRial(amount) }
+    val unitAmount = remember(amount, unitType) { unitAmountOf(amount, unitType) }
+    val todayRial = remember(amount, unitType, rates) { todayRialOf(amount, unitType, unitAmount, rates) }
+    val targetRial = todayRial ?: souvenirRial(row, unit, unitAmount)
     // Raised by a save tap that could not save, as in [BudgetSheet].
     var tried by remember { mutableStateOf(false) }
 
@@ -1507,7 +1541,7 @@ private fun GoalSheet(
         shape = RoundedCornerShape(topStart = Radius.sheet, topEnd = Radius.sheet),
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         guard = guard,
-        dirty = changedSinceOpen(shared, name, amount, horizon),
+        dirty = changedSinceOpen(shared, name, unit, amount, horizon),
     ) {
         Column(
             Modifier
@@ -1532,18 +1566,24 @@ private fun GoalSheet(
                 modifier = Modifier.fillMaxWidth(),
             )
 
-            SheetLabel("چقدر، به $moneyUnit")
+            // «چقدر، به دلار» once she picks dollars: the label follows the unit.
+            val unitWord = unitType?.let(::installmentUnitWordFa) ?: moneyUnit
+            SheetLabel("چقدر، به $unitWord")
+            if (offered.isNotEmpty()) UnitChoice(offered, unit) { unit = it }
             AmountField(
                 value = amount,
                 onValueChange = { amount = it },
                 label = "مبلغ هدف",
-                description = "مبلغ هدف به $moneyUnit",
+                description = "مبلغ هدف به $unitWord",
                 error = when {
                     amount.isBlank() && tried -> "مبلغش رو بنویس."
                     amount.isNotBlank() && targetRial == null -> "این عدد قابل خوندن نیست. فقط عدد وارد کن."
                     else -> null
                 },
-                support = targetRial?.let { faWordsToman(tomanOf(it)).orEmpty() },
+                support = todayRial?.let {
+                    if (unitType == null) faWordsToman(tomanOf(it)).orEmpty() else installmentUnitTodayFa(it)
+                },
+                modifier = Modifier.padding(top = if (offered.isNotEmpty()) Space.s else 0.dp),
             )
 
             SheetLabel("تا کِی؟")
@@ -1575,6 +1615,16 @@ private fun GoalSheet(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = Space.s, start = Space.xs),
             )
+            // In a unit, what «progress» means there: each day at its own rate. See `Goals.kt`.
+            unitType?.let {
+                Text(
+                    goalUnitCountingFa(it),
+                    fontSize = 12.sp,
+                    lineHeight = 20.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = Space.xs, start = Space.xs),
+                )
+            }
 
             if (hasHousehold) {
                 WhoseChoice(shared, wasShared = editing?.shared == true) { shared = it }
@@ -1589,10 +1639,12 @@ private fun GoalSheet(
                     tried = true
                     val target = targetRial ?: return@PillButton
                     if (name.isBlank()) return@PillButton
+                    val unitId = unitType?.id.orEmpty()
+                    val inIt = unitAmount ?: 0.0
                     if (editing != null) {
-                        close { onUpdate(name.trim(), target, horizon, shared) }
+                        close { onUpdate(name.trim(), target, horizon, shared, unitId, inIt) }
                     } else {
-                        close { onSave(name.trim(), target, horizon ?: GoalHorizon.HALF, shared) }
+                        close { onSave(name.trim(), target, horizon ?: GoalHorizon.HALF, shared, unitId, inIt) }
                     }
                 },
                 Modifier.fillMaxWidth(),
@@ -1617,7 +1669,7 @@ private fun GoalSheet(
  * implies are written out under it before she saves, so what she stores is on screen first.
  *
  * The amount can be in another unit — twenty dollars, a gram of gold — picked beside it from what
- * the catalog prices ([InstallmentUnitChoice]); the line under it then says what that is in Toman
+ * the catalog prices ([UnitChoice]); the line under it then says what that is in Toman
  * today, and that it moves with the rate.
  *
  * Editing ([editing]) is the same sheet filled in — [editedInstallment] keeps the plan's id, so its
@@ -1655,21 +1707,13 @@ internal fun InstallmentSheet(
     val today = remember { tehranDay(System.currentTimeMillis()) }
     val plan = editing?.plan
     val linked = editing?.links?.size ?: 0
-    // A plan's unit with no price today is still its unit: dropped from the chips, the amount would
-    // be read as Toman and twenty dollars saved as twenty Toman.
-    val offered = remember(units, plan) {
-        if (plan == null || !plan.inUnit || units.any { it.id == plan.unitId }) units
-        else units + resolveType(plan.unitId, emptyMap<String, AssetType>())
-    }
+    val offered = remember(units, plan) { unitsOffered(units, plan) }
     var name by rememberSaveable { mutableStateOf(plan?.nameFa ?: "") }
     // Blank for Toman, the default; otherwise a catalog id.
     var unit by rememberSaveable { mutableStateOf(plan?.unitId ?: "") }
     val unitType = offered.firstOrNull { it.id == unit }
     var amount by rememberSaveable {
-        mutableStateOf(
-            plan?.let { if (it.inUnit) fieldNumber(it.unitAmount) else rialToField(it.targetRial) }
-                ?: fromPayment?.txn?.amountRial?.let(::rialToField) ?: ""
-        )
+        mutableStateOf(plan?.let(::amountFieldOf) ?: fromPayment?.txn?.amountRial?.let(::rialToField) ?: "")
     }
     var countText by rememberSaveable { mutableStateOf(plan?.let(::installmentCount)?.toString() ?: "") }
     var rateText by rememberSaveable { mutableStateOf(plan?.rateBp?.let { fieldNumber(it / 100.0) } ?: "") }
@@ -1677,16 +1721,10 @@ internal fun InstallmentSheet(
     val firstDue = fromPayment?.txn?.day
     // Today's day, because the likeliest moment to add a plan is the day a payment has just gone.
     var dayText by rememberSaveable { mutableStateOf(jalaliOf(plan?.startsOn ?: firstDue ?: today).day.toString()) }
-    val unitAmount = remember(amount, unitType) {
-        parseAmount(amount)?.takeIf { unitType != null && it > 0.0 && it.isFinite() }
-    }
+    val unitAmount = remember(amount, unitType) { unitAmountOf(amount, unitType) }
     // In a unit, what one payment is in Toman today — the same arithmetic the plan is read with.
-    val todayRial = remember(amount, unitType, rates) {
-        if (unitType == null) tomanFieldToRial(amount) else unitAmount?.let { rialAt(it, rates[unitType.id]) }
-    }
-    // Edited in a unit with no price today: the price it was saved at, which on a plan in a unit is
-    // only ever a souvenir — no figure reads it — so the edit can still be saved.
-    val paymentRial = todayRial ?: plan?.targetRial?.takeIf { unitAmount != null && plan.inUnit && unit == plan.unitId }
+    val todayRial = remember(amount, unitType, rates) { todayRialOf(amount, unitType, unitAmount, rates) }
+    val paymentRial = todayRial ?: souvenirRial(plan, unit, unitAmount)
     val count = remember(countText) { wholeIn(countText, 1..MAX_INSTALLMENTS) }
     // Blank is no rate; anything else has to be one.
     val rateBp = remember(rateText) { rateBpOf(rateText) }
@@ -1757,7 +1795,7 @@ internal fun InstallmentSheet(
 
             val unitWord = unitType?.let(::installmentUnitWordFa) ?: moneyUnit
             SheetLabel(if (bill) "هر ماه چقدره، به $unitWord" else "هر قسط چقدره، به $unitWord")
-            if (offered.isNotEmpty()) InstallmentUnitChoice(offered, unit) { unit = it }
+            if (offered.isNotEmpty()) UnitChoice(offered, unit) { unit = it }
             AmountField(
                 value = amount,
                 onValueChange = { amount = it },
@@ -1912,13 +1950,39 @@ private fun InstallmentRateField(
 }
 
 /**
- * What a plan's amount is in: Toman first, then the units bills are paid in ([INSTALLMENT_UNIT_CHIPS])
- * as chips, and «واحد دیگه» for the rest of what the catalog prices — a search, the asset picker's
- * own match ([matchesSearch]), because the coins alone run to hundreds. A unit picked from the search
- * joins the chips, chosen.
+ * The units a sheet offers for [row]: [units], and the row's own unit when it has no price today —
+ * dropped from the chips, the amount would be read as Toman and twenty dollars saved as twenty Toman.
+ */
+internal fun unitsOffered(units: List<AssetType>, row: Goal?): List<AssetType> =
+    if (row == null || !row.inUnit || units.any { it.id == row.unitId }) units
+    else units + resolveType(row.unitId, emptyMap<String, AssetType>())
+
+/** What a sheet's amount field opens with on [row]: its amount in its unit, or its Toman. */
+internal fun amountFieldOf(row: Goal): String = if (row.inUnit) fieldNumber(row.unitAmount) else rialToField(row.targetRial)
+
+/** The field's amount in [unitType], when a unit is picked and the field holds an amount. */
+internal fun unitAmountOf(amount: String, unitType: AssetType?): Double? =
+    parseAmount(amount)?.takeIf { unitType != null && it > 0.0 && it.isFinite() }
+
+/** The field in Rial today: Toman as typed, or [unitAmount] at today's rate — [rialAt], the one arithmetic. */
+internal fun todayRialOf(amount: String, unitType: AssetType?, unitAmount: Double?, rates: Map<String, Double>): Long? =
+    if (unitType == null) tomanFieldToRial(amount) else unitAmount?.let { rialAt(it, rates[unitType.id]) }
+
+/**
+ * Edited in [row]'s own unit with no price today: the Rial it was saved at, which on a row in a unit
+ * is only ever a souvenir — no figure reads it — so the edit can still be saved.
+ */
+internal fun souvenirRial(row: Goal?, unit: String, unitAmount: Double?): Long? =
+    row?.targetRial?.takeIf { unitAmount != null && row.inUnit && unit == row.unitId }
+
+/**
+ * What an amount is in — a plan's payment, a goal's target, a cap: Toman first, then the units bills
+ * are paid in ([INSTALLMENT_UNIT_CHIPS]) as chips, and «واحد دیگه» for the rest of what the catalog
+ * prices — a search, the asset picker's own match ([matchesSearch]), because the coins alone run to
+ * hundreds. A unit picked from the search joins the chips, chosen.
  */
 @Composable
-private fun InstallmentUnitChoice(units: List<AssetType>, selected: String, onSelect: (String) -> Unit) {
+private fun UnitChoice(units: List<AssetType>, selected: String, onSelect: (String) -> Unit) {
     var searching by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
     val shown = remember(units, selected) { installmentUnitChips(units, selected) }
