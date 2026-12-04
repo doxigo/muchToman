@@ -2,7 +2,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { MAX_PASTE_CHARS, bodyToStore, parsePasted, readBundle, severalMessages, writeBundle } from '../src/paste';
-import { BANKS, bankOf } from '../src/sms';
+import { BANKS, bankOf, parseToRows } from '../src/sms';
 import { nextStamp, uuid7 } from '../src/sync';
 
 /**
@@ -55,6 +55,19 @@ describe('quick paste', () => {
   it('asserts every field the android side does, bar the bank it cannot see', () => {
     // A key added to EXPECT_KEYS and not handled below would be asserted on one side only.
     expect([...ASSERTED, 'bank'].sort()).toEqual(androidKeys().sort());
+  });
+
+  it('declines every message the phone declines for what it says rather than who sent it', () => {
+    let declined = 0;
+    for (const c of cases()) {
+      // A null for a sender the phone does not read is about the sender, which a paste never has.
+      const bank = bankOf(c.sender);
+      if (c.expect !== null || bank == null) continue;
+      const rows = parseToRows({ id: c.id, bank, body: c.body.join('\n'), at: 1, ingestedAt: 1 });
+      expect(rows, `${c.id} — ${c.why}`).toEqual([]);
+      declined++;
+    }
+    expect(declined).toBeGreaterThanOrEqual(5);
   });
 
   it('agrees with the android parser on every field it can see', () => {
@@ -167,7 +180,9 @@ describe('quick paste', () => {
 
 describe('one message at a time', () => {
   it('takes every corpus message as one, with its loan balance or its «قابل برداشت» beside it', () => {
-    for (const c of cases()) expect(severalMessages(c.body.join('\n')), c.id).toBe(false);
+    // Every message the parser reads. One it declines loses nothing to the refusal: Blu's campaign
+    // says «موجودی» three times in prose and is refused as several, which keeps it out all the same.
+    for (const c of cases()) if (c.expect !== null) expect(severalMessages(c.body.join('\n')), c.id).toBe(false);
     expect(severalMessages('برداشت مبلغ 3,000,000 ریال\nمانده 8,000,000 ریال\nمانده بدهی 2,400,000,000 ریال')).toBe(false);
     expect(severalMessages('مانده 8,000,000 ریال\nموجودی قابل برداشت 7,000,000 ریال')).toBe(false);
   });

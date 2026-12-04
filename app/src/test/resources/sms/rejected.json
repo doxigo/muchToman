@@ -55,6 +55,33 @@
       ],
       "why": "From the bank's own number, so the sender gate rightly lets it in — but the موجودی it quotes is the wallet inside its app, not the account. Read as a stated balance it would overwrite the real figure and anchor the mistake: the wallet and bundle words veto a balance in the parse now, exactly as they always did in the suggestion classifier.",
       "expect": null
+    },
+    {
+      "id": "rejected-blu-campaign-link",
+      "sender": "0999 998 7641",
+      "at": 1,
+      "body": [
+        "بلو",
+        "روی موجودیت ۲ بار حساب کن",
+        "هر دقیقه موجودی یک نفر در بلو، دو برابر می‌شود.",
+        "با افزایش موجودی، می‌توانید مبلغ جایزه خود را بالاتر ببرید.",
+        "https://campaign.blubank.com/2x"
+      ],
+      "why": "Real advert from Blu's own number. The balance search found «موجودی» inside «موجودیت» and took the «۲» after it as a stated balance of two Rial, and a stated balance alone is enough to keep a message: it arrived in the ledger as a Blu row with «مبلغ در پیامک مشخص نشده», asking her to file it. It names no amount, no account and no card, and it carries a link — that is an advert, whatever figure a balance word happens to stand beside.",
+      "expect": null
+    },
+    {
+      "id": "rejected-blu-campaign-without-its-link",
+      "sender": "0999 998 7641",
+      "at": 1,
+      "body": [
+        "بلو",
+        "روی موجودیت ۲ بار حساب کن",
+        "هر دقیقه موجودی یک نفر در بلو، دو برابر می‌شود.",
+        "با افزایش موجودی، می‌توانید مبلغ جایزه خود را بالاتر ببرید."
+      ],
+      "why": "rejected-blu-campaign-link with its link line taken off, so the link rule has nothing to refuse and only the balance reading is tested. «موجودیت» is a word of its own — «your balance» — not the label «موجودی»: a balance label is read as a whole word, and the «۲» two words on is no balance. With no balance and no amount, nothing is left to make a row of.",
+      "expect": null
     }
   ]
 }
