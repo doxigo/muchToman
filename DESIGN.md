@@ -142,7 +142,10 @@ Radius scale: field 14 · card 18 · group 22 · sheet 28 · hero 34 · pill ∞
   - **دارایی**: «به دلار» (the change pill's 30 days in Toman against the dollar's rate over the
     same days, and what that leaves in dollars) and «پولت کجاست» (the composition, largest first,
     led by the Toman share and what that Toman would have bought at the dollar of 30 days ago, in
-    the report's `barTint`). Both open the asset report.
+    the report's `barTint`). Both open the asset report. «به دلار» re-reads in coins or gold by a
+    `PillToggle` on its own line under the title (دلار / سکه امامی / گرم طلای ۱۸, remembered as
+    `lensUnit`, دلار by default): the total in that unit leads, then the same 30-day comparison
+    against that asset's recorded rate, or one quiet line saying the rate of that day is not on file.
   - **گزارش**: «این ماه» (income and spending, their bar, the three biggest spending categories as
     the report's own `CategoryShare` rows) and the one headline sentence under it.
 

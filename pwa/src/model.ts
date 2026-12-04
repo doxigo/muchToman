@@ -283,6 +283,8 @@ export interface Prefs {
   familyTotal: boolean;
   /** Whether گزارش‌ها states every figure in dollars (Data.kt reportUsd). */
   reportUsd: boolean;
+  /** What خانه's «به دلار» card reads the total in: a LENS_UNITS id (Data.kt Store.lensUnit). */
+  lensUnit: string;
   /** When /usd-history was last asked (data.ts fillRateGaps) — this browser's, kept out of backups. */
   usdHistoryAt: number;
   reportExcluded: string[];
@@ -345,6 +347,7 @@ export const PREF_DEFAULTS: Prefs = {
   lockEnabled: false,
   familyTotal: false,
   reportUsd: false,
+  lensUnit: 'usd',
   usdHistoryAt: 0,
   // The pass-through categories — قرض and همسر — sit outside the totals until she says
   // otherwise (Rules.kt PASS_THROUGH_CATEGORIES, Data.kt reportExcluded).

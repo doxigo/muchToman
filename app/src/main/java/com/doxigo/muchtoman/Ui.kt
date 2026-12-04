@@ -954,6 +954,18 @@ private fun AppScreens(
             state.totals.toman, effective["usd"],
         )
     }
+    // The same card read in coins or grams, when she has picked one — see [assetLens].
+    val lensUnit = state.lensUnit
+    val assetLens = remember(state.history, state.assetRates, state.totals.toman, effective[lensUnit.id], lensUnit) {
+        if (lensUnit == LensUnit.USD) {
+            null
+        } else {
+            assetLens(
+                state.history, state.assetRates[lensUnit.id].orEmpty(), System.currentTimeMillis() / DAY_MS,
+                state.totals.toman, effective[lensUnit.id],
+            )
+        }
+    }
     val composition = remember(state.listHoldings, state.coins, effective, state.stocks) {
         compositionByKind(state.listHoldings, state.coins, effective, state.stocks)
     }
@@ -1394,7 +1406,15 @@ private fun AppScreens(
                         Column(Modifier.padding(edge).padding(top = Space.xxl)) {
                             TabSectionHead(Tab.ASSETS, onOpen = { tab = Tab.ASSETS })
                             Spacer(Modifier.height(Space.s))
-                            lens?.let { DollarLensCard(it, onOpen = { openReport(ReportMode.ASSETS) }) }
+                            lens?.let {
+                                DollarLensCard(
+                                    it,
+                                    onOpen = { openReport(ReportMode.ASSETS) },
+                                    unit = lensUnit,
+                                    asset = assetLens,
+                                    onUnit = vm::setLensUnit,
+                                )
+                            }
                             if (composition.size > 1) {
                                 if (lens != null) Spacer(Modifier.height(Space.m))
                                 WhereMoneyIs(
