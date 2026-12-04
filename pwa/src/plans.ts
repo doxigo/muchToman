@@ -11,6 +11,7 @@ import {
 } from './budget';
 import type { BudgetMark, BudgetPeriod, BudgetProgress } from './budget';
 import { chequeNews, chequeReminderBody, chequeReminderTitle, newCheque, openCheques } from './cheques';
+import { currentEffective } from './data';
 import { ledger, mineId } from './derived';
 import { faNumber } from './format';
 import { GoalKind, GoalPeriod, goalProgress, worthItAnswers } from './goals';
@@ -58,12 +59,14 @@ export interface PlansInput {
   members?: ReadonlyMap<string, string>;
   /** `reportExcluded` as a set. */
   excluded?: ReadonlySet<string>;
+  /** Toman per unit (`currentEffective`), pricing a plan stated in dollars or gold. Empty: unpriced. */
+  rates?: Readonly<Record<string, number>>;
 }
 
 /** One read of the goal table, split by shape — ledgerView's goals, budgets and installments. */
 export function plansOf({
   goals, decisions, entries, kept = entries, today, names = new Map(), mineId = '', members = new Map(),
-  excluded = new Set(PASS_THROUGH_CATEGORIES.keys()),
+  excluded = new Set(PASS_THROUGH_CATEGORIES.keys()), rates = {},
 }: PlansInput): Plans {
   const active = goals.filter((g) => !g.deleted).sort((a, b) => a.createdAt - b.createdAt);
   const links = installmentLinks(decisions, active);
@@ -73,7 +76,7 @@ export function plansOf({
       .map((g) => goalProgress(g, entries, today, { mineId, ownerName: ownerNameOf(g, mineId, members) })),
     budgets: budgetsOf(active, kept, today, { names, mineId, members, excluded }),
     installments: installmentsByDue(active.filter((g) => g.kind === GoalKind.INSTALLMENT)
-      .map((g) => installmentProgress(g, links, entries, today, mineId))),
+      .map((g) => installmentProgress(g, links, entries, today, mineId, rates))),
     cheques: openCheques(active),
     worthIt: worthItAnswers(decisions),
   };
@@ -88,6 +91,8 @@ function stored(now: number): Omit<PlansInput, 'goals' | 'entries' | 'kept'> {
     mineId: mineId(),
     members: new Map(rows('familyMembers').filter((m) => !m.deleted).map((m) => [m.id, m.name])),
     excluded: new Set(pref('reportExcluded')),
+    // Read with the rest, so a rate that lands re-prices a plan in dollars on the next render.
+    rates: currentEffective(),
   };
 }
 
@@ -222,9 +227,13 @@ export function deleteGoal(id: string): void {
 // ─────────────────────────── installments ───────────────────────────
 
 /** A plan she pays monthly; [count] is what is left, from the next [dayOfMonth], or NO_END for a bill. Private. */
-export function addInstallment(name: string, paymentRial: number, count: number, dayOfMonth: number): void {
+export function addInstallment(
+  name: string, paymentRial: number, count: number, dayOfMonth: number,
+  /** Blank for Toman; else the unit [unitAmount] is in, [paymentRial] its price today. */
+  unitId = '', unitAmount = 0,
+): void {
   const now = Date.now();
-  const plan = newInstallment(uuid7(now), name, paymentRial, count, dayOfMonth, now, mineId());
+  const plan = newInstallment(uuid7(now), name, paymentRial, count, dayOfMonth, now, mineId(), null, unitId, unitAmount);
   if (plan) put('goals', plan);
 }
 
@@ -494,7 +503,7 @@ export async function announce(entries: LedgerEntry[], kept: LedgerEntry[], goal
         installmentReminderTitle(progress.plan, due, today),
         // No line on a bill (Notify.kt announceInstallments): the moment's jokes are about a debt ending.
         withQuip(isBill(progress.plan) ? null : takeQuip('installment', null, { plan: progress.plan.nameFa }),
-          installmentReminderBody(progress.plan, due)),
+          installmentReminderBody(progress, due)),
         installmentPublicTitle(progress.plan),
         installmentTag(progress.plan.id),
         { ...OPEN_BUDGET, due },

@@ -409,7 +409,9 @@ function DueRow({ item, today }: { item: DueItem; today: number }) {
         <span class={`due-line${item.warning ? ' warned' : late ? ' late' : ''}`}>{item.warning ?? when}</span>
       </span>
       <span class="due-end">
-        <span class="figure due-amount">{bidi(faCompact(tomanOf(item.rial)))}</span>
+        {/* A plan in dollars with no rate today has no Toman to show: its own amount stands in, and says why. */}
+        <span class="figure due-amount">{bidi(item.rial != null ? faCompact(tomanOf(item.rial)) : item.units ?? '')}</span>
+        {item.units && <span class="due-units">{item.rial == null ? 'نرخش رو نداریم' : item.units}</span>}
         {item.warning && <span class={`due-when${late ? ' late' : ''}`}>{when}</span>}
       </span>
     </button>

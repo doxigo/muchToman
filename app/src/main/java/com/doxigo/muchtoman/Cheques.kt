@@ -113,11 +113,14 @@ fun chequeWarningFa(
 data class DueItem(
     val title: String,
     val day: Long,
-    val rial: Long,
+    /** Null for a plan in another unit with no rate today: [units] is then the whole figure. */
+    val rial: Long?,
     /** The bank a cheque draws on, for its logo; null for a plan's payment. */
     val bank: String?,
     /** The sentence that needs her — a cheque its account cannot cover, a payment behind — or null. */
     val warning: String?,
+    /** A plan in another unit says its own amount too: «۲۰ دلار آمریکا». Null for Toman. */
+    val units: String? = null,
 )
 
 /**
@@ -142,8 +145,11 @@ fun dueSoon(
     }
     val payments = installments.mapNotNull { p ->
         val due = p.nextDue?.takeIf { !p.done && it <= today + days } ?: return@mapNotNull null
-        val behind = p.overdueRial > 0L
-        DueItem(p.plan.nameFa, due, if (behind) p.overdueRial else p.plan.targetRial, null, "عقب افتاده".takeIf { behind })
+        val behind = p.behind
+        DueItem(
+            p.plan.nameFa, due, if (behind) p.overdueRial else p.paymentRial, null, "عقب افتاده".takeIf { behind },
+            units = if (p.plan.inUnit) installmentUnitsFa(p.plan, if (behind) p.overdueCount else 1) else null,
+        )
     }
     return (owed + payments).sortedBy { it.day }
 }

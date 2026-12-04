@@ -860,6 +860,12 @@ suspend fun ledgerView(
      * worker did not would announce every one of its spends.
      */
     disabledBanks: Set<String> = emptySet(),
+    /**
+     * Toman per unit — `effectiveRates` — for a plan stated in dollars or gold, priced here so every
+     * screen and the 3am reminder read one figure ([installmentPaymentRial]). Empty leaves such a
+     * plan unpriced, which it says rather than reading as zero.
+     */
+    rates: Map<String, Double> = emptyMap(),
 ): LedgerView {
     val ledger = ledgerEntries(derived, durable, limit)
     // Her rows only: a household member's row at the same bank is their account, not the one
@@ -910,7 +916,7 @@ suspend fun ledgerView(
         budgets = budgetsOf(active, kept, today, names, mineId, memberNames, excluded),
         installments = installmentsByDue(
             active.filter { it.kind == GoalKind.INSTALLMENT }
-                .map { installmentProgress(it, links, ledger.entries, today, mineId) },
+                .map { installmentProgress(it, links, ledger.entries, today, mineId, rates) },
         ),
         cheques = openCheques(active),
         worthIt = answers,

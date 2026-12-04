@@ -393,6 +393,25 @@ test('a bill has no count to ask and says this month\'s on its card', async ({ p
   await expect(card).not.toContainText('قسط مونده');
 });
 
+test('a bill in dollars is priced at today\'s rate and says both', async ({ page }) => {
+  await onboard(page);
+  await page.getByRole('tab', { name: 'آینده' }).click();
+  await page.getByRole('button', { name: 'اولین قسط یا خرج ثابت' }).click();
+  await page.getByRole('dialog', { name: 'قسط تازه' }).getByRole('radio', { name: 'خرج ثابت' }).click();
+  const sheet = page.getByRole('dialog', { name: 'خرج ثابت تازه' });
+  await sheet.getByRole('textbox', { name: 'خرجِ چی؟' }).fill('چت‌جی‌پی‌تی');
+  // Toman is the default; the dollar is a chip beside the amount, priced by the stubbed 60,000.
+  await expect(sheet.getByRole('radio', { name: 'تومان' })).toHaveAttribute('aria-checked', 'true');
+  await sheet.getByRole('radio', { name: 'دلار آمریکا' }).click();
+  await sheet.getByRole('textbox', { name: 'مبلغ هر ماه به دلار' }).pressSequentially('20');
+  await expect(sheet).toContainText('الان حدود ۱٫۲ میلیون تومان؛ با نرخ هر روز دوباره حساب می‌شه.');
+  await sheet.getByRole('button', { name: 'ذخیره خرج ثابت' }).click();
+  await expect(sheet).toHaveCount(0);
+  const card = page.getByRole('button', { name: /^چت‌جی‌پی‌تی/ });
+  await expect(card).toContainText('ماهی ۲۰ دلار آمریکا، حدود ۱٫۲ میلیون تومان');
+  await expect(card).toContainText('سررسید این ماه امروزه.');
+});
+
 test('joins a household and reads Android payloads that omit their defaults', async ({ page, context }) => {
   const hid = hex(16); const scope = `family:${hid}`; const raw = randomBytes(32); const maryam = hex(16); const now = Date.now();
   // What kotlinx writes with encodeDefaults=false: no `kind`, no field left at its default.

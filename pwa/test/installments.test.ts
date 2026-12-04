@@ -7,7 +7,11 @@ import {
   installmentNoteFa, installmentPaidBy, installmentPayable, installmentProgress, installmentPublicTitle,
   installmentReminderBody, installmentReminderFa, installmentReminderTitle, installmentSummary, installmentUpcoming,
   installmentsByDue, isBill, newInstallment, pressingInstallment, rialToField, tomanFieldToRial,
+  inUnit, installmentLeftRial, installmentMonthlyFa, installmentPaidOfFa, installmentPaymentRial, installmentUnitChips,
+  installmentUnitSearch, installmentUnitWordFa, installmentUnits, installmentsUnpriced, installmentsUnpricedFa,
 } from '../src/installments';
+import { catalog, resolveType } from '../src/catalog';
+import { dueSoon } from '../src/cheques';
 import { buildStory } from '../src/reports';
 import type { InstallmentLink } from '../src/installments';
 import { faDate } from '../src/format';
@@ -193,7 +197,7 @@ describe('installments', () => {
     expect(installmentReminderTitle(p, first, first)).toBe('گوشی: سررسید قسط امروزه');
     expect(installmentReminderTitle(p, first, first - 2)).toBe('گوشی: سررسید قسط پس‌فرداست');
     expect(installmentReminderTitle(p, first, first - 3)).toBe('گوشی: سررسید قسط ۳ روز دیگه‌ست');
-    expect(installmentReminderBody(p, first)).toBe('۱ میلیون تومان • ۳۱ شهریور ۱۴۰۵');
+    expect(installmentReminderBody(installmentProgress(p, new Map(), [], first), first)).toBe('۱ میلیون تومان • ۳۱ شهریور ۱۴۰۵');
     expect([-1, 0, 1, 3].map(installmentReminderFa)).toEqual(['خاموش', 'همون روز', '۱ روز قبل', '۳ روز قبل']);
 
     const unpaid = installmentProgress(p, new Map(), [], first);
@@ -336,7 +340,7 @@ describe('installments', () => {
     const paidUp = installmentProgress(rent, links(rent, ['a', 80_000_000 * (MAX_INSTALLMENTS + 5)]), [], far - 1);
     expect(installmentNews([paidUp], 1, {}, tehranDayStart(far - 1) + 10 * 3_600_000).due).toEqual([[paidUp, far]]);
     expect(installmentReminderTitle(rent, far, far - 1)).toBe('اجاره: سررسیدش فرداست');
-    expect(installmentReminderBody(rent, far)).toBe(`۸ میلیون تومان • ${faDate(far)}`);
+    expect(installmentReminderBody(paidUp, far)).toBe(`۸ میلیون تومان • ${faDate(far)}`);
     expect(installmentPublicTitle(rent)).toBe('یادآوری خرج ثابت');
     expect(installmentPublicTitle(plan())).toBe('یادآوری قسط');
 
@@ -387,5 +391,150 @@ describe('installments', () => {
   it('a figure pre-filled into a Toman field saves back to the same Rial', () => {
     // Pre-filled as whole Toman, an installment made from a 4,567,891 Rial payment was stored at 4,567,890.
     for (const rial of [4_567_891, 4_567_890, 125_000, 7]) expect(tomanFieldToRial(rialToField(rial))).toBe(rial);
+  });
+});
+
+// ─────────────────────────── a plan in another unit ───────────────────────────
+
+const dollars = { usd: 92_000 };
+
+/** ChatGPT at twenty dollars, saved when a dollar was 90,000 Toman. [count] null is a bill. */
+const inDollars = (id = 'gpt', amount = 20, count: number | null = 3): Goal => goalRow({
+  id, nameFa: 'چت‌جی‌پی‌تی', targetRial: 18_000_000, kind: GoalKind.INSTALLMENT, period: GoalPeriod.MONTH,
+  startsOn: first, endsOn: count == null ? null : jalaliMonthsAfter(first, count - 1), unitId: 'usd', unitAmount: amount,
+});
+
+describe('a plan in another unit (InstallmentsTest.kt)', () => {
+  it("is priced at today's rate, truncated, and has no price without one", () => {
+    expect(installmentPaymentRial(plan(), {})).toBe(10_000_000);
+    // Today's rate, not the 18 million it cost the day she saved it.
+    expect(installmentPaymentRial(inDollars(), dollars)).toBe(18_400_000);
+    // Binary noise does not take a Rial off: 2.3 × 100,000 Toman is 2,300,000 Rial.
+    expect(installmentPaymentRial(inDollars('gpt', 2.3), { usd: 100_000 })).toBe(2_300_000);
+    // Truncated, never rounded up: a third of a dollar at 100 Toman is 33.3 Toman.
+    expect(installmentPaymentRial(inDollars('gpt', 1 / 3), { usd: 100 })).toBe(333);
+    expect(installmentPaymentRial(inDollars(), {})).toBeNull();
+    expect(installmentPaymentRial(inDollars(), { usd: 0 })).toBeNull();
+    expect(installmentPaymentRial(inDollars(), { usd: NaN })).toBeNull();
+
+    const priced = installmentProgress(inDollars(), new Map(), [], first, '', dollars);
+    expect(priced.paymentRial).toBe(18_400_000);
+    expect(installmentMonthlyFa(priced)).toBe('ماهی ۲۰ دلار آمریکا، حدود ۱٫۸ میلیون تومان');
+    expect(installmentReminderBody(priced, first)).toBe(`۲۰ دلار آمریکا، حدود ۱٫۸ میلیون تومان • ${faDate(first)}`);
+    const dark = installmentProgress(inDollars(), new Map(), [], first);
+    expect(dark.paymentRial).toBeNull();
+    expect(installmentMonthlyFa(dark)).toBe('ماهی ۲۰ دلار آمریکا (نرخش رو نداریم)');
+    expect(installmentMonthlyFa(installmentProgress(plan(), new Map(), [], first))).toBe('ماهی ۱ میلیون تومان');
+  });
+
+  it('counts payments, so a rate that rose does not make a paid month short', () => {
+    const gpt = inDollars();
+    const second = jalaliMonthsAfter(first, 1);
+    // Paid in the first month at the old rate; the dollar has gone up since.
+    const paid = installmentProgress(gpt, links(gpt, ['a', 18_000_000]), [], second, '', dollars);
+    expect(paid.paidCount).toBe(1);
+    expect(paid.behind).toBe(false);
+    expect(paid.nextDue).toBe(second);
+    expect(paid.paidRial).toBe(18_000_000);
+    expect(paid.totalRial).toBeNull();
+    expect(paid.share).toBeCloseTo(1 / 3, 6);
+    expect(installmentPaidOfFa(paid)).toBe('۲۰ از ۶۰ دلار آمریکا');
+    expect(installmentLeftRial(paid)).toBe(2 * 18_400_000);
+    // A day after the second due date: behind by one payment, priced today and said in dollars first.
+    const late = installmentProgress(gpt, links(gpt, ['a', 18_000_000]), [], second + 1, '', dollars);
+    expect(late.behind).toBe(true);
+    expect(late.overdueRial).toBe(18_400_000);
+    expect(installmentNoteFa(late, second + 1))
+      .toEqual(['۲۰ دلار آمریکا، حدود ۱٫۸ میلیون تومان از قسط‌هایی که سررسیدشون گذشته، هنوز پرداخت نشده.', true]);
+    // With no rate it is still behind — by two payments, with no Toman to put on them.
+    const dark = installmentProgress(gpt, new Map(), [], second + 1);
+    expect(dark.behind).toBe(true);
+    expect(dark.overdueCount).toBe(2);
+    expect(dark.overdueRial).toBeNull();
+    expect(installmentNoteFa(dark, second + 1))
+      .toEqual(['۴۰ دلار آمریکا (نرخش رو نداریم) از قسط‌هایی که سررسیدشون گذشته، هنوز پرداخت نشده.', true]);
+    expect(pressingInstallment([dark], second + 1, 1)).toEqual([dark, 0]);
+    // Three links pay it off, whatever each one cost.
+    const done = installmentProgress(gpt, links(gpt, ['a', 1], ['b', 1], ['c', 1]), [], second);
+    expect(done.done).toBe(true);
+    expect(done.nextDue).toBeNull();
+  });
+
+  it('with no rate is named and left out of every sum, never counted as zero', () => {
+    const phone = installmentProgress(plan(), new Map(), [], first);
+    const gpt = installmentProgress(inDollars(), new Map(), [], first);
+    const summary = installmentSummary([phone, gpt], first)!;
+    expect(summary.monthlyRial).toBe(10_000_000);
+    expect(summary.leftRial).toBe(30_000_000);
+    expect(installmentsUnpriced([phone, gpt])).toEqual(['چت‌جی‌پی‌تی']);
+    expect(installmentsUnpricedFa(['چت‌جی‌پی‌تی'])).toBe('نرخ «چت‌جی‌پی‌تی» رو نداریم، برای همین توی جمع‌ها نیست.');
+    // Priced, it is in: one payment at today's rate, and what is left of it at today's rate too.
+    const priced = installmentProgress(inDollars(), new Map(), [], first, '', dollars);
+    const both = installmentSummary([phone, priced], first)!;
+    expect(both.monthlyRial).toBe(10_000_000 + 18_400_000);
+    expect(both.leftRial).toBe(30_000_000 + 3 * 18_400_000);
+    expect(installmentsUnpriced([phone, priced])).toEqual([]);
+    // Nothing priced at all: no figure, rather than «ماهی ۰ تومان».
+    const vpn = installmentProgress(inDollars('vpn'), new Map(), [], first);
+    expect(installmentSummary([gpt, vpn], first)!.monthlyRial).toBeNull();
+    expect(installmentSummary([gpt, vpn], first)!.leftRial).toBeNull();
+    // Bills the same: rent in Toman counts; a dollar bill counts at today's rate, and not at all with none.
+    const rent = installmentProgress(bill(), new Map(), [], first);
+    const vps = installmentProgress(inDollars('vps', 20, null), new Map(), [], first);
+    expect(billsLeftThisMonth([rent, vps], first)).toBe(80_000_000);
+    const vpsPriced = installmentProgress(inDollars('vps', 20, null), new Map(), [], first, '', dollars);
+    expect(billsLeftThisMonth([rent, vpsPriced], first)).toBe(80_000_000 + 18_400_000);
+    // Home's آینده: no Toman to show, its own amount instead.
+    const [due] = dueSoon([], [gpt], [], first, 1);
+    expect(due.rial).toBeNull();
+    expect(due.units).toBe('۲۰ دلار آمریکا');
+    const [pricedDue] = dueSoon([], [priced], [], first, 1);
+    expect(pricedDue.rial).toBe(18_400_000);
+    expect(pricedDue.units).toBe('۲۰ دلار آمریکا');
+    expect(dueSoon([], [phone], [], first, 1)[0].units).toBeUndefined();
+  });
+
+  it("offers the payments nearest its price today first, then the newest", () => {
+    const gpt = inDollars();
+    const near = entry(first - 20, 18_450_000); // 50,000 Rial off today's 18,400,000
+    const farther = entry(first - 10, 18_200_000); // 200,000 off
+    const newest = entry(first, 5_000_000);
+    const rows = [near, farther, newest];
+    expect(installmentProgress(gpt, new Map(), rows, first, '', dollars).candidates).toEqual(rows);
+    // With no price there is nothing to be near: newest first.
+    expect(installmentProgress(gpt, new Map(), rows, first).candidates).toEqual([newest, farther, near]);
+    // A Toman plan's exact amount still leads.
+    const exact = entry(first - 25, 10_000_000);
+    expect(installmentProgress(plan(), new Map(), [...rows, exact], first).candidates[0]).toBe(exact);
+  });
+
+  it('a new plan keeps its unit, and a unit with no amount is not a plan', () => {
+    const now = tehranDayStart(first) + 10 * 3_600_000;
+    const gpt = newInstallment('gpt', 'چت‌جی‌پی‌تی', 18_400_000, 12, 31, now, '', null, 'usd', 20)!;
+    expect(gpt.unitId).toBe('usd');
+    expect(gpt.unitAmount).toBe(20);
+    expect(inUnit(gpt)).toBe(true);
+    expect(newInstallment('x', 'x', 18_400_000, 12, 31, now, '', null, 'usd', 0)).toBeNull();
+    // A Toman plan's row is what it always was: no unit fields at all.
+    const phone = newInstallment('phone', 'گوشی', 10_000_000, 12, 31, now)!;
+    expect(inUnit(phone)).toBe(false);
+    expect('unitId' in phone).toBe(false);
+  });
+
+  it('offers what has a price, less what is valued in Toman and shares', () => {
+    const rates = { usd: 92_000, gold18: 7_000_000, car: 1, toman: 1, fund_mofid_atieh: 30_000 };
+    const units = installmentUnits(catalog([]), rates);
+    expect(units.map((t) => t.id)).toEqual(['usd', 'gold18']);
+    expect(installmentUnitChips(units, '').map((t) => t.id)).toEqual(['usd', 'gold18']);
+    expect(installmentUnitSearch(units, 'dollar').map((t) => t.id)).toEqual(['usd']);
+    expect(installmentUnitWordFa(resolveType('coin_emami', []))).toBe('سکه امامی');
+    expect(installmentUnitWordFa(resolveType('gold18', []))).toBe('گرم');
+  });
+
+  it('reads a row from before units as a plan in Toman', () => {
+    const old = plan();
+    expect('unitId' in old).toBe(false);
+    expect(inUnit(old)).toBe(false);
+    expect(installmentPaymentRial(old, {})).toBe(old.targetRial);
   });
 });

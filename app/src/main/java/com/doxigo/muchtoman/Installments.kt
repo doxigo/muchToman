@@ -1,5 +1,8 @@
 package com.doxigo.muchtoman
 
+import kotlin.math.abs
+import kotlin.math.floor
+
 /**
  * Installments — «قسط», the monthly payment on a phone, a fridge or a loan.
  *
@@ -34,6 +37,22 @@ package com.doxigo.muchtoman
  * a kind — the links, the reminder, home, the backup — takes it as it is. A new kind would be all of
  * those taught again. An older build reads a bill as `endsOn ?: startsOn`, a plan of one payment:
  * wrong until it updates, but it neither crashes nor rewrites the row, so nothing is lost.
+ *
+ * ## In another unit — «۲۰ دلار»
+ *
+ * ChatGPT at twenty dollars, rent in dollars, a payment in gold: a plan may be stated in any asset
+ * the catalog prices ([Goal.unitId], [Goal.unitAmount]). What it costs in Toman moves every day, so
+ * nothing stores that figure — [installmentPaymentRial] prices one payment at today's rate on every
+ * read, and every Toman figure of a plan, on every screen and in every sum, goes through it. No rate
+ * means no figure: the plan is said in its own unit, «نرخش رو نداریم», and left out of every sum,
+ * never counted as zero.
+ *
+ * Its progress is counted in payments, not Toman: each linked transaction pays one. Dividing what
+ * she paid last month by today's price would read a month she paid in full as short the day the
+ * rate moved.
+ *
+ * ponytail: one link, one payment. A transfer that paid two months at once counts one; carry the
+ * units on the link when somebody pays ahead in one go.
  */
 
 /** Ten years of monthly payments. Past that it is a mortgage, and a typo is likelier. */
@@ -53,6 +72,111 @@ const val NO_END = -1
 
 /** A plan with no last payment — rent, the internet, the phone. See the file comment. */
 val Goal.isBill: Boolean get() = kind == GoalKind.INSTALLMENT && endsOn == null
+
+/** A plan stated in dollars, Tether, gold… rather than Toman. See the file comment. */
+val Goal.inUnit: Boolean get() = unitId.isNotBlank()
+
+/**
+ * What one payment of [plan] costs in Rial today: [Goal.targetRial] for a plan in Toman, and for one
+ * in another unit its [Goal.unitAmount] at today's rate in [rates] (Toman per unit, as
+ * `effectiveRates` gives them), truncated. Null when that unit has no rate — never zero, and never
+ * the price it had the day she saved it.
+ *
+ * **The one door to a plan's Toman figure.** The card, the payments sheet, the reminder, home and
+ * every sum read a plan through this rather than through [Goal.targetRial], which on a plan in
+ * another unit is only a souvenir of the day it was made. A new reader of plans calls this too.
+ */
+fun installmentPaymentRial(plan: Goal, rates: Map<String, Double>): Long? {
+    if (!plan.inUnit) return plan.targetRial
+    return rialAt(plan.unitAmount, rates[plan.unitId])
+}
+
+/**
+ * [units] at [toman] a unit, in whole Rial — the arithmetic under [installmentPaymentRial], shared
+ * with the sheet's «حدود» line so the two cannot disagree. Null for no rate or no amount.
+ *
+ * ponytail: truncated after a millionth of a Rial is added back, so 2.3 × 100,000 lands on 230,000
+ * rather than one Rial short of it to binary noise. Capped at the parser's plausibility bound so a
+ * hundred and twenty of them still fit a Long.
+ */
+internal fun rialAt(units: Double, toman: Double?): Long? {
+    if (toman == null || !(toman > 0.0) || !(units > 0.0) || !toman.isFinite() || !units.isFinite()) return null
+    val rial = floor(units * toman * 10.0 + 1e-6)
+    return if (rial < 1.0) null else minOf(rial, MAX_PLAUSIBLE_RIAL.toDouble()).toLong()
+}
+
+/**
+ * Units worth stating a plan in: what the catalog prices right now, less what is valued in Toman
+ * already and the shares and funds nobody pays a bill in. In catalog order — the fixed assets first.
+ */
+fun installmentUnits(catalog: List<AssetType>, rates: Map<String, Double>): List<AssetType> =
+    catalog.filter {
+        it.id != BANK_ID && !it.valuedInToman && it.kind != Kind.STOCK && it.kind != Kind.FUND &&
+            rates[it.id]?.let { rate -> rate > 0.0 && rate.isFinite() } == true
+    }
+
+/** The units the sheet offers as chips before any search, in this order: the ones bills are paid in. */
+val INSTALLMENT_UNIT_CHIPS = listOf("usd", "usdt", "eur", "try", "aed", "gold18", "coin_emami")
+
+/** How many units a search under «واحد دیگه» shows at once. */
+private const val INSTALLMENT_UNIT_RESULTS = 12
+
+/** The chips the sheet shows: [INSTALLMENT_UNIT_CHIPS] that are priced, in that order, and the chosen unit if it is none of them. */
+fun installmentUnitChips(units: List<AssetType>, selected: String): List<AssetType> {
+    val byId = units.associateBy { it.id }
+    val chips = INSTALLMENT_UNIT_CHIPS.mapNotNull { byId[it] }
+    return chips + listOfNotNull(byId[selected]?.takeIf { it !in chips })
+}
+
+/**
+ * «واحد دیگه»: what [query] finds — by name, latin name or ticker, the asset picker's own match — or,
+ * with nothing typed, the fixed units the chips leave out. A coin is found by searching for it.
+ */
+fun installmentUnitSearch(units: List<AssetType>, query: String): List<AssetType> =
+    if (query.isBlank()) units.filter { it.id !in INSTALLMENT_UNIT_CHIPS && it.kind != Kind.CRYPTO }.take(INSTALLMENT_UNIT_RESULTS)
+    else units.filter { matchesSearch(it, query) }.take(INSTALLMENT_UNIT_RESULTS)
+
+/** What the amount field is «به»: the unit, or for a thing counted whole its own name — «به سکه امامی», not «به عدد». */
+fun installmentUnitWordFa(type: AssetType): String = if (type.unitFa == "عدد") type.fa else type.unitFa
+
+/** The line under an amount in another unit: today's Toman, and that it moves. */
+fun installmentUnitTodayFa(rial: Long): String =
+    "الان حدود ${faCompact(tomanOf(rial))} $moneyUnit؛ با نرخ هر روز دوباره حساب می‌شه."
+
+/**
+ * [n] payments of a plan in another unit, in that unit's words — «۲۰ دلار آمریکا», «۱ سکه امامی».
+ *
+ * ponytail: named from the fixed catalog only, so a coin reads by its ticker («۲۰ USDT»), the way a
+ * held coin's amount does; threading the Worker's coin list through every sentence would buy «تتر».
+ */
+fun installmentUnitsFa(plan: Goal, n: Int): String =
+    loanAmountFa(resolveType(plan.unitId, emptyMap<String, AssetType>()), plan.unitAmount * n)
+
+/**
+ * [rial] said for [plan]: Toman as ever, and on a plan in another unit its own amount first —
+ * [n] payments of it — then today's Toman: «۲۰ دلار آمریکا، حدود ۱٫۸ میلیون تومان». With no rate,
+ * «۲۰ دلار آمریکا (نرخش رو نداریم)». Truncated, as every figure is.
+ */
+fun installmentAmountFa(plan: Goal, n: Int, rial: Long?): String {
+    val toman = rial?.let { "${faCompact(tomanOf(it))} $moneyUnit" }
+    if (!plan.inUnit) return toman ?: "—"
+    return installmentUnitsFa(plan, n) + (toman?.let { "، حدود $it" } ?: " (نرخش رو نداریم)")
+}
+
+/** «ماهی ۲۰ دلار آمریکا، حدود ۱٫۸ میلیون تومان» — one payment, as the card and the lists say it. */
+fun installmentMonthlyFa(progress: InstallmentProgress): String =
+    "ماهی ${installmentAmountFa(progress.plan, 1, progress.paymentRial)}"
+
+/**
+ * The plans that have no Toman figure today, by name — what a sum says it left out. Paid-off ones
+ * are not in any sum, so they are not named either.
+ */
+fun installmentsUnpriced(installments: List<InstallmentProgress>): List<String> =
+    installments.filter { it.paymentRial == null && !it.done }.map { it.plan.nameFa }
+
+/** «نرخ «چت‌جی‌پی‌تی» رو نداریم، برای همین توی جمع‌ها نیست.» — [installmentsUnpriced], said. */
+fun installmentsUnpricedFa(names: List<String>): String =
+    "نرخ ${names.joinToString("، ") { "«$it»" }} رو نداریم، برای همین توی جمع‌ها نیست."
 
 /**
  * What most fixed costs are called, one tap each under the sheet's name field, less any that what
@@ -123,9 +247,13 @@ fun newInstallment(
     now: Long,
     mineId: String = "",
     firstDue: Long? = null,
+    /** Blank for Toman; otherwise the unit [unitAmount] is in, and [paymentRial] its price today. */
+    unitId: String = "",
+    unitAmount: Double = 0.0,
 ): Goal? {
     val name = nameFa.trim().take(40)
     if (name.isEmpty() || paymentRial <= 0L || paymentRial > MAX_PLAUSIBLE_RIAL) return null
+    if (unitId.isNotBlank() && !(unitAmount > 0.0 && unitAmount.isFinite())) return null
     if ((count != NO_END && count !in 1..MAX_INSTALLMENTS) || dayOfMonth !in 1..31) return null
     val first = firstDue ?: firstInstallmentDue(dayOfMonth, tehranDay(now))
     return Goal(
@@ -140,6 +268,8 @@ fun newInstallment(
         updatedAt = now,
         ownerMemberId = mineId,
         editedByMemberId = mineId,
+        unitId = unitId.trim(),
+        unitAmount = if (unitId.isBlank()) 0.0 else unitAmount,
     )
 }
 
@@ -195,16 +325,25 @@ data class InstallmentProgress(
     val plan: Goal,
     /** Null for a bill, which has no last payment — and so no [totalRial] either. */
     val count: Int?,
+    /**
+     * Every payment's Toman together. Null for a bill, and for a plan in another unit: its whole has
+     * no one price, the payments ahead costing whatever the rate is on their day.
+     */
     val totalRial: Long?,
     /** What her links add up to, never past [totalRial]: overpaying one plan pays no other. */
     val paidRial: Long,
-    /** Payments covered in full — the «۳» of «۳ از ۱۲». */
+    /** Payments covered in full — the «۳» of «۳ از ۱۲». In another unit, one per link. */
     val paidCount: Int,
     /**
      * What fell due **before** today and has not been paid. Zero when she is ahead or on time — and
-     * on a due day itself, which is still a day she can pay it on.
+     * on a due day itself, which is still a day she can pay it on. Null on a plan in another unit
+     * with no rate: it is behind by [overdueCount] payments, and that has no Toman today.
      */
-    val overdueRial: Long,
+    val overdueRial: Long?,
+    /** How many payments that fell due before today are not covered in full. Behind is this above 0. */
+    val overdueCount: Int,
+    /** One payment at today's rate — [installmentPaymentRial], read once. Null when there is no rate. */
+    val paymentRial: Long?,
     /** When the first payment not yet covered falls due. Null once the plan is paid off. */
     val nextDue: Long?,
     /** Never, for a bill. */
@@ -219,11 +358,15 @@ data class InstallmentProgress(
      */
     val olderRial: Long,
     /**
-     * Her own outgoing rows that could be a payment of this plan, the ones of exactly its amount
-     * first and then the newest. Empty once the plan is paid off.
+     * Her own outgoing rows that could be a payment of this plan, the nearest to [paymentRial] first
+     * — its exact amount, then the closest — and then the newest; newest alone with no price.
+     * Empty once the plan is paid off.
      */
     val candidates: List<LedgerEntry>,
-)
+) {
+    /** A due day went by without its payment. Said as a fact, in words; colour only confirms it. */
+    val behind: Boolean get() = overdueCount > 0
+}
 
 fun installmentProgress(
     plan: Goal,
@@ -232,24 +375,34 @@ fun installmentProgress(
     today: Long,
     /** This phone's member id — a payment she can link is one of her own rows. See [scopedTo]. */
     mineId: String = "",
+    /**
+     * Toman per unit, as `effectiveRates` gives them, for a plan in another unit. Empty reads every
+     * such plan as unpriced — said so, never zero — and changes nothing for a plan in Toman.
+     */
+    rates: Map<String, Double> = emptyMap(),
 ): InstallmentProgress {
     val count = installmentCount(plan)
+    val payment = installmentPaymentRial(plan, rates)
     // Cannot overflow: a payment is at most MAX_PLAUSIBLE_RIAL and there are at most 120 of them.
-    val total = count?.let { plan.targetRial * it }
+    val total = count?.takeIf { !plan.inUnit }?.let { plan.targetRial * it }
     val mine = links.filterValues { it.planId == plan.id }
     // Clamped as it goes, so a link too large for the plan reads as «paid off» and never wraps. A
     // bill has no total to clamp to, and would need 92,000 links at the plausibility cap to wrap.
     var paid = 0L
     for (link in mine.values) paid = minOf(total ?: Long.MAX_VALUE, paid + link.rial)
-    val done = total != null && paid >= total
     // Every due day before today: up to the last for a plan, every month so far for a bill.
     var lateCount = 0
     while ((count == null || lateCount < count) && installmentDueOn(plan, lateCount) < today) lateCount++
     // A bill is never counted paid more than ten years ahead of the calendar: past that a link is a
-    // typo, and the months would no longer fit an Int.
-    val paidCount = if (plan.targetRial > 0L) {
-        (paid / plan.targetRial).coerceAtMost((lateCount + MAX_INSTALLMENTS).toLong()).toInt()
-    } else 0
+    // typo, and the months would no longer fit an Int. In another unit a link is one payment.
+    val ceiling = (lateCount + MAX_INSTALLMENTS).toLong()
+    val paidCount = when {
+        plan.inUnit -> minOf(mine.size.toLong(), count?.toLong() ?: ceiling).toInt()
+        plan.targetRial > 0L -> (paid / plan.targetRial).coerceAtMost(ceiling).toInt()
+        else -> 0
+    }
+    val done = if (plan.inUnit) count != null && paidCount >= count else total != null && paid >= total
+    val overdueCount = (lateCount - paidCount).coerceAtLeast(0)
     val payments = entries.filter { it.txn.ref in mine }.sortedByDescending { it.txn.day }
     val held = payments.mapTo(HashSet()) { it.txn.ref }
     // A payment for the first installment is one made after the one before it would have fallen
@@ -261,20 +414,49 @@ fun installmentProgress(
         totalRial = total,
         paidRial = paid,
         paidCount = paidCount,
-        overdueRial = (plan.targetRial * lateCount - paid).coerceAtLeast(0L),
+        overdueRial = if (plan.inUnit) payment?.let { it * overdueCount }
+        else (plan.targetRial * lateCount - paid).coerceAtLeast(0L),
+        overdueCount = overdueCount,
+        paymentRial = payment,
         nextDue = if (done) null else installmentDueOn(plan, paidCount),
         done = done,
-        share = if (total != null && total > 0L) (paid.toDouble() / total).coerceIn(0.0, 1.0).toFloat() else 0f,
+        share = when {
+            plan.inUnit -> count?.let { (paidCount.toFloat() / it).coerceIn(0f, 1f) } ?: 0f
+            total != null && total > 0L -> (paid.toDouble() / total).coerceIn(0.0, 1.0).toFloat()
+            else -> 0f
+        },
         payments = payments,
         olderRial = minOf(total ?: Long.MAX_VALUE, mine.filterKeys { it !in held }.values.sumOf { it.rial }),
         candidates = if (done) emptyList() else entries
             .filter { installmentPayable(it, mineId) && it.txn.ref !in links && it.txn.day > after }
             .sortedWith(
-                compareBy<LedgerEntry> { it.txn.amountRial != plan.targetRial }
+                compareBy<LedgerEntry> { e -> payment?.let { abs((e.txn.amountRial ?: 0L) - it) } ?: 0L }
                     .thenByDescending { it.txn.day },
             )
             .take(INSTALLMENT_CANDIDATES),
     )
+}
+
+/**
+ * The card's figure: what her links add up to out of the whole — «۱۲ میلیون از ۴۸ میلیون» in Toman,
+ * or in the plan's own unit, «۶۰ از ۲۴۰ دلار آمریکا», since a whole in dollars has no one Toman
+ * price. Null for a bill, which has no whole.
+ */
+fun installmentPaidOfFa(progress: InstallmentProgress): String? {
+    val count = progress.count ?: return null
+    if (!progress.plan.inUnit) {
+        val total = progress.totalRial ?: return null
+        return "${faCompact(tomanOf(progress.paidRial))} از ${faCompact(tomanOf(total))}"
+    }
+    val type = resolveType(progress.plan.unitId, emptyMap<String, AssetType>())
+    return "${faHeld(progress.plan.unitAmount * progress.paidCount, type.dec)} از ${installmentUnitsFa(progress.plan, count)}"
+}
+
+/** What is left to pay of a running installment at today's rate; null for a bill and with no rate. */
+fun installmentLeftRial(progress: InstallmentProgress): Long? {
+    val count = progress.count ?: return null
+    if (!progress.plan.inUnit) return (progress.totalRial ?: progress.paidRial) - progress.paidRial
+    return progress.paymentRial?.let { it * (count - progress.paidCount).coerceAtLeast(0) }
 }
 
 /**
@@ -298,10 +480,13 @@ fun installmentLeftFa(progress: InstallmentProgress): String? {
  * Bills have a line of their own, [billsLeftThisMonth].
  */
 data class InstallmentSummary(
-    /** One payment of every plan still running. */
-    val monthlyRial: Long,
-    /** What the running plans have left between them. */
-    val leftRial: Long,
+    /**
+     * One payment of every plan still running, at today's rate. A plan with no rate is left out
+     * ([installmentsUnpriced] names it); null when none of them has one.
+     */
+    val monthlyRial: Long?,
+    /** What the running plans have left between them, on the same terms. */
+    val leftRial: Long?,
     /** The last payment of the last plan to finish. */
     val lastDue: Long,
     /** Plans with a payment that falls due this Jalali month, paid off or not. */
@@ -327,9 +512,10 @@ fun installmentSummary(installments: List<InstallmentProgress>, today: Long): In
         due++
         if (p.paidCount > index) paid++
     }
+    val priced = running.filter { it.paymentRial != null }
     return InstallmentSummary(
-        monthlyRial = running.sumOf { it.plan.targetRial },
-        leftRial = running.sumOf { (it.totalRial ?: it.paidRial) - it.paidRial },
+        monthlyRial = priced.takeIf { it.isNotEmpty() }?.sumOf { it.paymentRial ?: 0L },
+        leftRial = priced.takeIf { it.isNotEmpty() }?.sumOf { installmentLeftRial(it) ?: 0L },
         lastDue = running.maxOf { it.plan.endsOn ?: it.plan.startsOn },
         dueThisMonth = due,
         paidThisMonth = paid,
@@ -339,14 +525,19 @@ fun installmentSummary(installments: List<InstallmentProgress>, today: Long): In
 /**
  * What her bills still want this month, between them: each one's payment for this month less what
  * her links already cover of it. Null under two bills — one bill's card already says it — and when
- * nothing is left. Months gone by unpaid are not in it; the card of a bill behind says those.
+ * nothing is left. Months gone by unpaid are not in it; the card of a bill behind says those. A bill
+ * in another unit counts at today's rate, and one with no rate not at all ([installmentsUnpriced]).
  */
 fun billsLeftThisMonth(installments: List<InstallmentProgress>, today: Long): Long? {
     val bills = installments.filter { it.plan.isBill }
     if (bills.size < 2) return null
     val left = bills.sumOf { p ->
         val index = installmentIndexIn(p.plan, today)
-        if (index < 0) 0L else (p.plan.targetRial * (index + 1) - p.paidRial).coerceIn(0L, p.plan.targetRial)
+        when {
+            index < 0 -> 0L
+            p.plan.inUnit -> if (p.paidCount > index) 0L else p.paymentRial ?: 0L
+            else -> (p.plan.targetRial * (index + 1) - p.paidRial).coerceIn(0L, p.plan.targetRial)
+        }
     }
     return left.takeIf { it > 0L }
 }
@@ -367,8 +558,8 @@ fun installmentNoteFa(progress: InstallmentProgress, today: Long): Pair<String, 
         val index = installmentIndexIn(progress.plan, today)
         val next = progress.nextDue ?: progress.plan.startsOn
         return when {
-            progress.overdueRial > 0L ->
-                "${faCompact(tomanOf(progress.overdueRial))} $moneyUnit از ماه‌هایی که سررسیدشون گذشته، " +
+            progress.behind ->
+                "${installmentAmountFa(progress.plan, progress.overdueCount, progress.overdueRial)} از ماه‌هایی که سررسیدشون گذشته، " +
                     "هنوز پرداخت نشده." to true
             index < 0 -> "اولین سررسید: ${faDate(progress.plan.startsOn)}" to false
             progress.paidCount > index -> "این ماه پرداخت شده، بعدی ${faDate(next)}." to false
@@ -378,8 +569,8 @@ fun installmentNoteFa(progress: InstallmentProgress, today: Long): Pair<String, 
     }
     return when {
         progress.done -> "همه‌ی قسط‌ها پرداخت شد." to true
-        progress.overdueRial > 0L ->
-            "${faCompact(tomanOf(progress.overdueRial))} $moneyUnit از قسط‌هایی که سررسیدشون گذشته، " +
+        progress.behind ->
+            "${installmentAmountFa(progress.plan, progress.overdueCount, progress.overdueRial)} از قسط‌هایی که سررسیدشون گذشته، " +
                 "هنوز پرداخت نشده." to true
         progress.nextDue == today -> "سررسید قسط ${faOrdinal(progress.paidCount + 1)} امروزه." to false
         progress.nextDue != null -> "قسط ${faOrdinal(progress.paidCount + 1)}: ${faDate(progress.nextDue)}" to false
@@ -400,7 +591,7 @@ fun pressingInstallment(
     today: Long,
     daysBefore: Int,
 ): Pair<InstallmentProgress, Int>? {
-    installments.filter { it.overdueRial > 0L }.minByOrNull { it.nextDue ?: Long.MAX_VALUE }
+    installments.filter { it.behind }.minByOrNull { it.nextDue ?: Long.MAX_VALUE }
         ?.let { return it to it.paidCount }
     val window = daysBefore.coerceAtLeast(0)
     return installments
@@ -415,7 +606,7 @@ fun pressingInstallment(
 /** «سررسید قسط «گوشی» فرداست.» — the reminder's words, on home, with the linked payments as evidence. */
 fun installmentInsight(progress: InstallmentProgress, index: Int, today: Long): Insight {
     val due = installmentDueOn(progress.plan, index)
-    val monthly = "ماهی ${faCompact(tomanOf(progress.plan.targetRial))} $moneyUnit"
+    val monthly = installmentMonthlyFa(progress)
     val count = progress.count
     return Insight(
         // A bill is named on its own, «سررسید «اجاره» فرداست.», and never as a قسط.
@@ -514,9 +705,9 @@ internal fun installmentWhenFa(days: Long): String = when {
 fun installmentReminderTitle(plan: Goal, due: Long, today: Long): String =
     "${plan.nameFa}: ${if (plan.isBill) "سررسیدش" else "سررسید قسط"} ${installmentWhenFa(due - today)}"
 
-/** How much, and on which date — what she needs in the banking app. */
-fun installmentReminderBody(plan: Goal, due: Long): String =
-    "${faCompact(tomanOf(plan.targetRial))} $moneyUnit • ${faDate(due)}"
+/** How much, and on which date — what she needs in the banking app. A plan in dollars says both. */
+fun installmentReminderBody(progress: InstallmentProgress, due: Long): String =
+    "${installmentAmountFa(progress.plan, 1, progress.paymentRial)} • ${faDate(due)}"
 
 /** The setting's answer, on the تنظیمات row and in its sheet. */
 fun installmentReminderFa(days: Int): String = when {

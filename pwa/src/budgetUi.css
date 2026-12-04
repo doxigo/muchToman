@@ -64,6 +64,8 @@ button.plan-row:active { background: color-mix(in srgb, var(--on-surface) 6%, va
 .plan-editing { padding-top: var(--l); }
 .plan-conflict { color: var(--error); font-size: calc(13px * var(--text)); padding-top: var(--m); }
 .plan-lede { font-size: calc(13px * var(--text)); line-height: calc(22px * var(--text)); color: var(--on-surface-variant); }
+/* A sum's missing part, said in ink: the one line of the summary that is not a figure of hers. */
+.plan-lede.ink { color: var(--on-surface); }
 .plan-older { font-size: calc(12px * var(--text)); line-height: calc(20px * var(--text)); color: var(--on-surface-variant); padding-top: var(--xs); }
 .plan-first-plan { line-height: calc(26px * var(--text)); color: var(--on-surface); margin: var(--l) 0; }
 .field-invalid .field > input { border-color: var(--error); }

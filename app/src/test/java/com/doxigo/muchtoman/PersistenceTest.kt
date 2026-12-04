@@ -118,8 +118,38 @@ class PersistenceTest {
                     assertEquals(123456789L, goal.targetRial)
                     assertFalse(goal.shared)
                     assertEquals("", goal.ownerMemberId)
+                    // Schema 12's unit: every older row is in Toman, its figure what it always was.
+                    assertEquals("", goal.unitId)
+                    assertEquals(0.0, goal.unitAmount, 0.0)
+                    assertEquals(123456789L, installmentPaymentRial(goal, emptyMap()))
                 }
             }
+        }
+    }
+
+    @Test
+    fun `a plan saved before units opens through 11 to 12 as a plan in Toman`() = runBlocking {
+        val file = schemaDatabase(11, "migration-11-plan.db")
+        SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE).use { sql ->
+            sql.execSQL(
+                "INSERT INTO goal (id,name_fa,target_rial,kind,category_id,period,starts_on,ends_on,created_at,updated_at," +
+                    "deleted,shared,owner_member_id,edited_by_member_id) " +
+                    "VALUES ('phone','گوشی',45000000,'installment',NULL,'jmonth',100,111,1,1,0,0,'','')",
+            )
+        }
+        DurableDb.builder(context, file.path).build().use { db ->
+            assertEquals(12, db.openHelper.writableDatabase.version)
+            val plan = db.goals().byId("phone")!!
+            assertEquals(45_000_000L, plan.targetRial)
+            assertEquals("", plan.unitId)
+            assertEquals(0.0, plan.unitAmount, 0.0)
+            assertFalse(plan.inUnit)
+            assertEquals(45_000_000L, installmentPaymentRial(plan, emptyMap()))
+            // And a plan in dollars written after it reads back as one.
+            db.goals().put(plan.copy(id = "gpt", unitId = "usd", unitAmount = 20.0))
+            val gpt = db.goals().byId("gpt")!!
+            assertEquals("usd", gpt.unitId)
+            assertEquals(18_400_000L, installmentPaymentRial(gpt, mapOf("usd" to 92_000.0)))
         }
     }
 
