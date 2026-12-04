@@ -130,6 +130,11 @@ export interface Goal {
   unitId?: string;
   /** One payment in [unitId]'s unit — the «۲۰» of «۲۰ دلار». Absent or 0 on a Toman plan. */
   unitAmount?: number;
+  /**
+   * An installment's yearly interest in basis points — ۲۳٫۵٪ is 2350, 0 a قرض‌الحسنه (Goals.kt
+   * `rate_bp`). Absent when she gave none: every row written before it, every bill, every other kind.
+   */
+  rateBp?: number;
 }
 
 export interface BalanceAnchor {

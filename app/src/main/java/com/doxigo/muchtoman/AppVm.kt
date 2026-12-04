@@ -2246,6 +2246,8 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         /** Blank for Toman; else the unit [unitAmount] is in, [paymentRial] its price today. */
         unitId: String = "",
         unitAmount: Double = 0.0,
+        /** The yearly rate in basis points; null for none. */
+        rateBp: Int? = null,
     ) {
         val app = getApplication<Application>()
         viewModelScope.launch(Dispatchers.Default) {
@@ -2255,7 +2257,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
                 val mineId = durable.meta().get(META_SYNC_MEMBER).orEmpty()
                 val plan = newInstallment(
                     uuid7(now), name, paymentRial, count, dayOfMonth, now, mineId,
-                    unitId = unitId, unitAmount = unitAmount,
+                    unitId = unitId, unitAmount = unitAmount, rateBp = rateBp,
                 ) ?: return@runCatching
                 durable.goals().put(plan)
                 publishLedger(durable, DerivedDb.get(app))
@@ -2315,7 +2317,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
      * installment: the plan starts on the payment's own day and [count] includes it. One write, so
      * there is never a plan on the screen that the payment which prompted it is missing from.
      */
-    fun addInstallmentFrom(entry: LedgerEntry, name: String, paymentRial: Long, count: Int) {
+    fun addInstallmentFrom(entry: LedgerEntry, name: String, paymentRial: Long, count: Int, rateBp: Int? = null) {
         val app = getApplication<Application>()
         viewModelScope.launch(Dispatchers.Default) {
             val durable = DurableDb.get(app)
@@ -2324,7 +2326,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
                 val mineId = durable.meta().get(META_SYNC_MEMBER).orEmpty()
                 val plan = newInstallment(
                     uuid7(now), name, paymentRial, count, jalaliOf(entry.txn.day).day, now, mineId,
-                    firstDue = entry.txn.day,
+                    firstDue = entry.txn.day, rateBp = rateBp,
                 ) ?: return@runCatching
                 durable.goals().put(plan)
                 writeInstallmentLink(durable, entry, plan.id)

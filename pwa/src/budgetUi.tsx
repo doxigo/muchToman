@@ -36,10 +36,12 @@ import { bidi, faCompact, faDate, faDay, faDigits, faNumber, faOrdinal, faWeekda
 import { GOAL_COUNTING_FA, GOAL_HORIZONS, GoalHorizon, GoalKind, WORTH_IT_ANSWERS, goalNoteFa, goalWindowFa } from './goals';
 import type { GoalProgress } from './goals';
 import {
-  MAX_INSTALLMENTS, NO_END, billNameSuggestions, billsLeftFa, billsLeftThisMonth, firstInstallmentDue, installmentDueOn, installmentLeftFa,
-  installmentLineFa, installmentMonthlyFa, installmentNoteFa, installmentPaidBy, installmentPaidOfFa, installmentSummary,
+  INSTALLMENT_OWED_NOTE, MAX_INSTALLMENTS, NO_END, billNameSuggestions, billsLeftFa, billsLeftThisMonth, firstInstallmentDue,
+  installmentDueOn, installmentImpliedFa, installmentInterestFa, installmentLeftFa,
+  installmentLineFa, installmentMonthlyFa, installmentNoteFa, installmentOwedFa, installmentPaidBy, installmentPaidOfFa,
+  installmentSplitFa, installmentSummary,
   installmentUnitChips, installmentUnitSearch, installmentUnitTodayFa, installmentUnitWordFa, installmentUnits,
-  installmentUpcomingIndex, installmentsUnpriced, installmentsUnpricedFa, isBill, rialAt, rialToField, tomanFieldToRial,
+  installmentUpcomingIndex, installmentsUnpriced, installmentsUnpricedFa, isBill, rateBpOf, rialAt, rialToField, tomanFieldToRial,
 } from './installments';
 import type { InstallmentProgress, InstallmentSummary } from './installments';
 import { jalaliMonthsAfter, jalaliOf, tehranDay } from './jalali';
@@ -800,8 +802,11 @@ function ChequeSheet({ id }: { id?: string }) {
  */
 function InstallmentSheet({ fromPayment, onSave, onDismiss, units = [], rates = {} }: {
   fromPayment: LedgerEntry | null;
-  /** Name, one payment in Rial today, the count or NO_END, the day, the unit (blank for Toman), the amount in it. */
-  onSave: (name: string, paymentRial: number, count: number, dayOfMonth: number, unitId: string, unitAmount: number) => void;
+  /**
+   * Name, one payment in Rial today, the count or NO_END, the day, the unit (blank for Toman), the amount
+   * in it, and the yearly rate in basis points (null for none, always for a bill).
+   */
+  onSave: (name: string, paymentRial: number, count: number, dayOfMonth: number, unitId: string, unitAmount: number, rateBp: number | null) => void;
   onDismiss: () => void;
   /** What the amount can be stated in besides Toman (installmentUnits). Empty asks in Toman only. */
   units?: AssetType[];
@@ -813,6 +818,7 @@ function InstallmentSheet({ fromPayment, onSave, onDismiss, units = [], rates = 
   const [name, setName] = useState('');
   const [amount, setAmount] = useState(paid != null ? rialToField(paid) : '');
   const [countText, setCountText] = useState('');
+  const [rateText, setRateText] = useState('');
   const [bill, setBill] = useState(false);
   // Today's day: the likeliest moment to add a plan is the day a payment has just gone.
   const [dayText, setDayText] = useState(String(jalaliOf(firstDue ?? today).day));
@@ -825,6 +831,9 @@ function InstallmentSheet({ fromPayment, onSave, onDismiss, units = [], rates = 
   const paymentRial = unitType ? (unitAmount == null ? null : rialAt(unitAmount, rates[unitType.id])) : tomanFieldToRial(amount);
   const unitWord = unitType ? installmentUnitWordFa(unitType) : moneyUnit();
   const count = wholeIn(countText, 1, MAX_INSTALLMENTS);
+  // Blank is no rate; anything else has to be one.
+  const rateBp = rateBpOf(rateText);
+  const rateBad = !bill && rateText.trim() !== '' && rateBp == null;
   const dayOfMonth = wholeIn(dayText, 1, 31);
   // Raised by a save tap that could not save, as in BudgetSheet.
   const [tried, setTried] = useState(false);
@@ -835,8 +844,8 @@ function InstallmentSheet({ fromPayment, onSave, onDismiss, units = [], rates = 
     (document.activeElement as HTMLElement | null)?.blur();
     setTried(true);
     const n = bill ? NO_END : count;
-    if (name.trim() === '' || paymentRial == null || n == null || dayOfMonth == null) return;
-    onSave(name.trim(), paymentRial, n, dayOfMonth, unitType?.id ?? '', unitAmount ?? 0);
+    if (name.trim() === '' || paymentRial == null || n == null || dayOfMonth == null || rateBad) return;
+    onSave(name.trim(), paymentRial, n, dayOfMonth, unitType?.id ?? '', unitAmount ?? 0, !bill && rateText.trim() !== '' ? rateBp : null);
   };
 
   return (
@@ -863,10 +872,12 @@ function InstallmentSheet({ fromPayment, onSave, onDismiss, units = [], rates = 
         <>
           <SheetLabel>{firstDue != null ? 'چند قسط، با همین یکی؟' : 'چند قسط مونده؟'}</SheetLabel>
           {/* The range names the fix for a blank count as well as a wrong one. */}
-          <TextField value={faDigits(countText)} onInput={(v) => setCountText(v.slice(0, 4))} inputMode="numeric"
+          <TextField ariaLabel={firstDue != null ? 'چند قسط، با همین یکی؟' : 'چند قسط مونده؟'}
+            value={faDigits(countText)} onInput={(v) => setCountText(v.slice(0, 4))} inputMode="numeric"
             error={countBad ? `یه عدد بین ۱ و ${faNumber(MAX_INSTALLMENTS)} بنویس.` : null}
             support={firstDue != null ? 'همین پرداخت می‌شه قسط اول؛ قسط‌های قبلش رو نشمار.'
               : 'اگه چندتاش رو قبلاً دادی، فقط باقی‌مونده‌ها رو بشمار.'} />
+          <InstallmentRateField text={rateText} onText={setRateText} bad={rateBad} paymentRial={paymentRial} count={count} rateBp={rateBp} />
         </>
       )}
       {firstDue == null && (
@@ -905,10 +916,30 @@ function InstallmentRoute({ fromRef }: { fromRef?: string }) {
   const units = entry ? [] : installmentUnits(catalog(pref('rates')?.coins ?? []), rates);
   return (
     <InstallmentSheet fromPayment={entry} units={units} rates={rates} onDismiss={() => close()}
-      onSave={(name, payment, count, day, unit, unitAmount) => close(() => {
-        if (entry) addInstallmentFrom(entry, name, payment, count);
-        else addInstallment(name, payment, count, day, unit, unitAmount);
+      onSave={(name, payment, count, day, unit, unitAmount, rate) => close(() => {
+        if (entry) addInstallmentFrom(entry, name, payment, count, rate);
+        else addInstallment(name, payment, count, day, unit, unitAmount, rate);
       })} />
+  );
+}
+
+/**
+ * The optional yearly rate (BudgetUi.kt InstallmentRateField): what leaving it empty means while it is
+ * empty, and once it and the answers above it are in, the loan they imply — a mistyped rate shows here
+ * before it is saved.
+ */
+function InstallmentRateField({ text, onText, bad, paymentRial, count, rateBp }: {
+  text: string; onText: (text: string) => void; bad: boolean; paymentRial: number | null; count: number | null; rateBp: number | null;
+}) {
+  return (
+    <>
+      <SheetLabel>سود سالانه، چند درصد؟</SheetLabel>
+      <TextField label="مثلاً ۲۳ یا ۲۳٫۵" ariaLabel="سود سالانه به درصد" value={faDigits(text).replace('.', '٫')}
+        onInput={(v) => onText(v.slice(0, 6))} inputMode="decimal"
+        error={bad ? 'یه درصد بین ۰ و ۱۰۰ بنویس، تا دو رقم اعشار.' : null}
+        support={text.trim() === '' ? 'اختیاریه. خالی بمونه، سود و اصل قسط‌ها جدا حساب نمی‌شه؛ برای قرض‌الحسنه ۰ بنویس.'
+          : paymentRial != null && count != null && rateBp != null ? installmentImpliedFa(paymentRial, count, rateBp) : undefined} />
+    </>
   );
 }
 
@@ -973,6 +1004,7 @@ function InstallmentPaymentsSheet({ id }: { id: string }) {
         {installmentMonthlyFa(progress)}، از {faDate(plan.startsOn)} {plan.endsOn != null ? `تا ${faDate(plan.endsOn)}` : 'به بعد'}
       </p>
       <InstallmentSchedule progress={progress} />
+      <InstallmentLoanLines progress={progress} />
       {(progress.payments.length > 0 || progress.olderRial > 0) && (
         <>
           <SheetLabel>پرداخت‌هایی که وصل کردی</SheetLabel>
@@ -1025,16 +1057,20 @@ function InstallmentSchedule({ progress }: { progress: InstallmentProgress }) {
       {open.map((i) => {
         const due = installmentDueOn(progress.plan, i);
         const state = due < today ? 'late' : due === today ? 'today' : null;
+        const split = installmentSplitFa(progress, i);
         return (
-          <div key={i} class="due-row">
-            {count == null ? <span class="grow plan-title">{faDate(due)}</span> : (
-              <>
-                <span class="grow plan-title">قسط {faOrdinal(i + 1)}</span>
-                <span class="plan-lede">{faDate(due)}</span>
-              </>
-            )}
-            {state && <span class={`due-state ${state}`}>{state === 'late' ? 'گذشته' : 'امروز'}</span>}
-          </div>
+          <Fragment key={i}>
+            <div class="due-row">
+              {count == null ? <span class="grow plan-title">{faDate(due)}</span> : (
+                <>
+                  <span class="grow plan-title">قسط {faOrdinal(i + 1)}</span>
+                  <span class="plan-lede">{faDate(due)}</span>
+                </>
+              )}
+              {state && <span class={`due-state ${state}`}>{state === 'late' ? 'گذشته' : 'امروز'}</span>}
+            </div>
+            {split && <p class="due-split">{split}</p>}
+          </Fragment>
         );
       })}
       {rest > 0 && (
@@ -1044,6 +1080,27 @@ function InstallmentSchedule({ progress }: { progress: InstallmentProgress }) {
         </p>
       )}
     </>
+  );
+}
+
+/**
+ * Under the schedule of a plan with a rate (BudgetUi.kt InstallmentLoanLines): the principal still
+ * owed, said as the rough figure it is, and the interest over the whole loan. Nothing with no rate.
+ */
+function InstallmentLoanLines({ progress }: { progress: InstallmentProgress }) {
+  const owed = installmentOwedFa(progress);
+  const interest = installmentInterestFa(progress);
+  if (interest == null) return null;
+  return (
+    <div class="loan-lines">
+      {owed != null && (
+        <>
+          <p class="plan-title">{owed}</p>
+          <p class="plan-sheet-note">{INSTALLMENT_OWED_NOTE}</p>
+        </>
+      )}
+      <p class="plan-lede">{interest}</p>
+    </div>
   );
 }
 
@@ -1094,7 +1151,7 @@ function InstallmentLinkSheet({ txnRef }: { txnRef: string }) {
   if (creating) {
     return (
       <InstallmentSheet fromPayment={entry} onDismiss={() => setCreating(false)}
-        onSave={(name, payment, count) => close(() => addInstallmentFrom(entry, name, payment, count))} />
+        onSave={(name, payment, count, _day, _unit, _units, rate) => close(() => addInstallmentFrom(entry, name, payment, count, rate))} />
     );
   }
 

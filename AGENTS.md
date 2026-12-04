@@ -45,7 +45,7 @@ change needs both the Gradle and the pwa blocks run.
 
 - **Never bump `SMS_SCHEMA`; never add a destructive migration to `durable.db`.** Hand-written,
   tested migrations only — a destructive fallback deletes balances no rescan can rebuild.
-  (`DEVELOPMENT.md` § The ledger; `PersistenceTest` opens schemas 1–11 through the real migrations.)
+  (`DEVELOPMENT.md` § The ledger; `PersistenceTest` opens schemas 1–12 through the real migrations.)
 - **`derived.db` is the opposite by design**: bump `PARSER_VERSION` in `Derived.kt` to reparse;
   its version bump drops every table on purpose (~40 ms rebuild).
 - **Money is `Long` Rial end-to-end.** Toman is a display transform, never storage; displayed

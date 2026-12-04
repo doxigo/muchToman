@@ -231,9 +231,11 @@ export function addInstallment(
   name: string, paymentRial: number, count: number, dayOfMonth: number,
   /** Blank for Toman; else the unit [unitAmount] is in, [paymentRial] its price today. */
   unitId = '', unitAmount = 0,
+  /** The yearly rate in basis points; null for none. */
+  rateBp: number | null = null,
 ): void {
   const now = Date.now();
-  const plan = newInstallment(uuid7(now), name, paymentRial, count, dayOfMonth, now, mineId(), null, unitId, unitAmount);
+  const plan = newInstallment(uuid7(now), name, paymentRial, count, dayOfMonth, now, mineId(), null, unitId, unitAmount, rateBp);
   if (plan) put('goals', plan);
 }
 
@@ -266,9 +268,9 @@ export function setChequePassed(id: string, passed: boolean): void {
  * A plan made from the payment she just filed, that payment linked as its first installment —
  * one write, so the plan never shows without the payment that prompted it.
  */
-export function addInstallmentFrom(entry: LedgerEntry, name: string, paymentRial: number, count: number): void {
+export function addInstallmentFrom(entry: LedgerEntry, name: string, paymentRial: number, count: number, rateBp: number | null = null): void {
   const now = Date.now();
-  const plan = newInstallment(uuid7(now), name, paymentRial, count, jalaliOf(entry.txn.day).day, now, mineId(), entry.txn.day);
+  const plan = newInstallment(uuid7(now), name, paymentRial, count, jalaliOf(entry.txn.day).day, now, mineId(), entry.txn.day, '', 0, rateBp);
   if (!plan) return;
   batch(() => {
     put('goals', plan);

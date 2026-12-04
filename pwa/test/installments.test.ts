@@ -9,6 +9,8 @@ import {
   installmentsByDue, isBill, newInstallment, pressingInstallment, rialToField, tomanFieldToRial,
   inUnit, installmentLeftRial, installmentMonthlyFa, installmentPaidOfFa, installmentPaymentRial, installmentUnitChips,
   installmentUnitSearch, installmentUnitWordFa, installmentUnits, installmentsUnpriced, installmentsUnpricedFa,
+  INSTALLMENT_OWED_NOTE, MAX_RATE_BP, annuityFactor, installmentImpliedFa, installmentInterestFa, installmentLoan, installmentOwedFa,
+  installmentPrincipalShare, installmentSplitFa, rateBpOf, ratePercentFa, rialOfPayments,
 } from '../src/installments';
 import { catalog, resolveType } from '../src/catalog';
 import { dueSoon } from '../src/cheques';
@@ -536,5 +538,99 @@ describe('a plan in another unit (InstallmentsTest.kt)', () => {
     expect('unitId' in old).toBe(false);
     expect(inUnit(old)).toBe(false);
     expect(installmentPaymentRial(old, {})).toBe(old.targetRial);
+  });
+});
+
+describe('a plan with interest (InstallmentsTest.kt)', () => {
+  /*
+   * The worked example, computed apart from the code — by summing every payment discounted to a month
+   * before the first, and by amortizing month by month (Python, exact fractions):
+   *
+   *   ۱ میلیون تومان (10,000,000 Rial) a month, 12 payments, 24% a year
+   *   r          = 24% ÷ 12 = 0.02 a month;  1.02^12 = 1.268241794562545…
+   *   principal  = 10,000,000 × (1 − 1.02^−12) ÷ 0.02 = 10,000,000 × 10.5753412209… = 105,753,412.209… → 105,753,412
+   *   interest   = 12 × 10,000,000 − 105,753,412.209… = 14,246,587.790…                                → 14,246,587
+   *   month 1    : interest 105,753,412.209 × 0.02 = 2,115,068.244, principal 7,884,931.756, owed 97,868,480.453
+   *   month 2    : interest   1,957,369.609, principal 8,042,630.391, owed 89,825,850.062
+   *   month 3    : interest   1,796,517.001, principal 8,203,482.999, owed 81,622,367.064                → 81,622,367
+   *   month 4    : interest   1,632,447.341, principal 8,367,552.659
+   */
+  const loanPlan = (rateBp = 2400) => ({ ...plan('loan', 10_000_000, 12), rateBp });
+  const threePaid = (p: Goal) => installmentProgress(p, links(p, ['a', 10_000_000], ['b', 10_000_000], ['c', 10_000_000]), [], first, '');
+
+  it('derives the loan from the payment, the rate and the count, as the example has it', () => {
+    const p = loanPlan();
+    const loan = installmentLoan(p, 12, 3)!;
+    expect(rialOfPayments(10_000_000, loan.principal)).toBe(105_753_412);
+    expect(rialOfPayments(10_000_000, loan.interest)).toBe(14_246_587);
+    expect(rialOfPayments(10_000_000, loan.owed)).toBe(81_622_367);
+    expect(rialOfPayments(10_000_000, installmentPrincipalShare(p, 12, 0)!)).toBe(7_884_931);
+    expect(rialOfPayments(10_000_000, 1 - installmentPrincipalShare(p, 12, 0)!)).toBe(2_115_068);
+    expect(rialOfPayments(10_000_000, installmentPrincipalShare(p, 12, 3)!)).toBe(8_367_552);
+    expect(rialOfPayments(10_000_000, 1 - installmentPrincipalShare(p, 12, 3)!)).toBe(1_632_447);
+    // Paid off, nothing is owed; the shares of all twelve are the principal.
+    expect(installmentLoan(p, 12, 12)!.owed).toBe(0);
+    const shares = Array.from({ length: 12 }, (_, i) => installmentPrincipalShare(p, 12, i)!).reduce((a, b) => a + b);
+    expect(shares).toBeCloseTo(loan.principal, 9);
+  });
+
+  it('says what is owed, the interest and each payment\'s split', () => {
+    const progress = threePaid(loanPlan());
+    expect(installmentOwedFa(progress)).toBe('اصل بدهیِ مونده: ۸٫۱ میلیون تومان');
+    expect(INSTALLMENT_OWED_NOTE).toContain('تقریبی');
+    expect(installmentInterestFa(progress)).toBe('سود کل قسط‌ها با سالی ۲۴٪: ۱٫۴ میلیون تومان');
+    expect(installmentSplitFa(progress, 3)).toBe('اصل ۸۳۶٫۷ هزار، سود ۱۶۳٫۲ هزار تومان');
+    expect(installmentImpliedFa(10_000_000, 12, 2400)).toBe('یعنی وامی حدود ۱۰٫۵ میلیون تومان، با ۱٫۴ میلیون تومان سود.');
+  });
+
+  it('with no rate is exactly the plan it always was, and a bill never has one', () => {
+    const old = plan('loan', 10_000_000, 12);
+    expect('rateBp' in old).toBe(false);
+    const progress = threePaid(old);
+    // A rate changes nothing the plan already said: only the schedule's split reads it.
+    expect({ ...threePaid(loanPlan()), plan: old }).toEqual(progress);
+    expect(installmentLoan(old, 12, 3)).toBeNull();
+    expect(installmentOwedFa(progress)).toBeNull();
+    expect(installmentInterestFa(progress)).toBeNull();
+    expect(installmentSplitFa(progress, 3)).toBeNull();
+    const now = tehranDayStart(first) + 10 * 3_600_000;
+    expect(newInstallment('rent', 'اجاره', 80_000_000, NO_END, 31, now, '', null, '', 0, 2400)!.rateBp).toBeUndefined();
+    expect(installmentLoan({ ...bill(), rateBp: 2400 }, 1, 0)).toBeNull();
+    expect(newInstallment('loan', 'وام', 10_000_000, 12, 31, now, '', null, '', 0, 2350)!.rateBp).toBe(2350);
+    expect(newInstallment('loan', 'وام', 10_000_000, 12, 31, now, '', null, '', 0, MAX_RATE_BP + 1)).toBeNull();
+    expect('rateBp' in newInstallment('loan', 'وام', 10_000_000, 12, 31, now)!).toBe(false);
+  });
+
+  it('reads a قرض‌الحسنه as no interest, every payment all principal', () => {
+    const progress = threePaid(loanPlan(0));
+    expect(annuityFactor(9, 0)).toBe(9);
+    expect(installmentOwedFa(progress)).toBe('اصل بدهیِ مونده: ۹ میلیون تومان');
+    expect(installmentInterestFa(progress)).toBe('قرض‌الحسنه‌ست، سودی روش نیست.');
+    expect(installmentSplitFa(progress, 3)).toBeNull();
+    expect(installmentImpliedFa(10_000_000, 12, 0)).toBe('قرض‌الحسنه: جمع قسط‌ها همون وامه، بدون سود.');
+  });
+
+  it('does the arithmetic in dollars and prices it as the payment is', () => {
+    const gpt = { ...loanPlan(), unitId: 'usd', unitAmount: 20 };
+    const progress = installmentProgress(gpt, links(gpt, ['a', 1], ['b', 1], ['c', 1]), [], first, '', { usd: 92_000 });
+    // 20 × 8.1622367… = 163.24 dollars; 18,400,000 Rial × 8.1622367… = 150,185,155 Rial.
+    expect(installmentOwedFa(progress)).toBe('اصل بدهیِ مونده: ۱۶۳٫۲۴ دلار آمریکا، حدود ۱۵ میلیون تومان');
+    expect(installmentSplitFa(progress, 3)).toBe('اصل ۱۶٫۷۳، سود ۳٫۲۶ دلار آمریکا');
+    // No rate for the unit: still said in dollars, and that there is no Toman.
+    const unpriced = installmentProgress(gpt, links(gpt, ['a', 1], ['b', 1], ['c', 1]), [], first, '');
+    expect(installmentOwedFa(unpriced)).toBe('اصل بدهیِ مونده: ۱۶۳٫۲۴ دلار آمریکا (نرخش رو نداریم)');
+  });
+
+  it('takes a yearly percent to two decimals, and nothing else', () => {
+    expect(rateBpOf('۲۳')).toBe(2300);
+    expect(rateBpOf('۲۳٫۵')).toBe(2350);
+    expect(rateBpOf('23.75')).toBe(2375);
+    expect(rateBpOf('0')).toBe(0);
+    expect(rateBpOf('100')).toBe(10_000);
+    expect(rateBpOf('23.755')).toBeNull();
+    expect(rateBpOf('101')).toBeNull();
+    expect(rateBpOf('')).toBeNull();
+    expect(rateBpOf('abc')).toBeNull();
+    expect(ratePercentFa(2350)).toBe('۲۳٫۵٪');
   });
 });

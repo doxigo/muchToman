@@ -4,7 +4,7 @@ import {
 } from '../src/backup';
 import type { BrowserPayload } from '../src/backup';
 import { newCheque, openCheques } from '../src/cheques';
-import { installmentPaymentRial, newInstallment } from '../src/installments';
+import { installmentLoan, installmentPaymentRial, newInstallment } from '../src/installments';
 import { jalaliDay } from '../src/jalali';
 
 // The real 600k rounds would make each case a second or two; the header carries the count, so a
@@ -140,6 +140,16 @@ describe('what a restore keeps', () => {
     const [dollar, toman] = restored.tables.goals!;
     expect(installmentPaymentRial(dollar, { usd: 92_000 })).toBe(18_400_000);
     expect(installmentPaymentRial(toman, {})).toBe(45_000_000);
+  });
+
+  it('carries a plan\'s rate through the file, and a plan from before rates comes back with none', async () => {
+    const loan = newInstallment('loan', 'وام', 10_000_000, 12, 5, 1, '', null, '', 0, 2350)!;
+    const phone = newInstallment('phone', 'گوشی', 45_000_000, 12, 5, 1)!;
+    const sealed = await sealBackup({ ...payload, tables: { ...payload.tables, goals: [loan, phone] } }, 'secret-1', 1, 0, ROUNDS);
+    const [withRate, without] = restoredSnapshot((await openBackup(sealed, 'secret-1')).payload, { prefs: {}, tables: {} }).tables.goals!;
+    expect(withRate.rateBp).toBe(2350);
+    expect('rateBp' in without).toBe(false);
+    expect(installmentLoan(without, 12, 0)).toBeNull();
   });
 
   it('takes her data from the file and keeps this browser\'s lock, household and marks', () => {

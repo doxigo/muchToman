@@ -2,6 +2,8 @@ package com.doxigo.muchtoman
 
 import kotlin.math.abs
 import kotlin.math.floor
+import kotlin.math.pow
+import kotlin.math.roundToLong
 
 /**
  * Installments — «قسط», the monthly payment on a phone, a fridge or a loan.
@@ -53,6 +55,20 @@ import kotlin.math.floor
  *
  * ponytail: one link, one payment. A transfer that paid two months at once counts one; carry the
  * units on the link when somebody pays ahead in one go.
+ *
+ * ## Interest — «سود»
+ *
+ * An installment (never a bill) may carry a yearly rate, [Goal.rateBp]; 0 is a قرض‌الحسنه, and none
+ * at all leaves the plan exactly as it was. The payment stays what she types and what linking
+ * matches — it is what the bank's message prints — and the loan under it is derived: the payments
+ * discounted at a twelfth of the yearly rate a month, the standard annuity formula the banks quote
+ * ([annuityFactor]). The schedule splits each payment into principal and interest, and the sheet
+ * says the principal still owed — roughly what settling early costs, since banks differ — and the
+ * interest over the whole loan.
+ *
+ * Counted in payments of the plan's own size ([InstallmentLoan]), because all of it is linear in the
+ * payment: the arithmetic in dollars and in Rial is one, and a plan in another unit is priced as its
+ * payment is, through [installmentPaymentRial], at the last step. No rate for the unit, no Toman.
  */
 
 /** Ten years of monthly payments. Past that it is a mortgage, and a typo is likelier. */
@@ -157,10 +173,14 @@ fun installmentUnitsFa(plan: Goal, n: Int): String =
  * [n] payments of it — then today's Toman: «۲۰ دلار آمریکا، حدود ۱٫۸ میلیون تومان». With no rate,
  * «۲۰ دلار آمریکا (نرخش رو نداریم)». Truncated, as every figure is.
  */
-fun installmentAmountFa(plan: Goal, n: Int, rial: Long?): String {
+fun installmentAmountFa(plan: Goal, n: Int, rial: Long?): String = installmentAmountFa(plan, n.toDouble(), rial)
+
+/** The same for a share of payments — what is still owed, the interest — rather than a count of them. */
+fun installmentAmountFa(plan: Goal, n: Double, rial: Long?): String {
     val toman = rial?.let { "${faCompact(tomanOf(it))} $moneyUnit" }
     if (!plan.inUnit) return toman ?: "—"
-    return installmentUnitsFa(plan, n) + (toman?.let { "، حدود $it" } ?: " (نرخش رو نداریم)")
+    return loanAmountFa(resolveType(plan.unitId, emptyMap<String, AssetType>()), plan.unitAmount * n) +
+        (toman?.let { "، حدود $it" } ?: " (نرخش رو نداریم)")
 }
 
 /** «ماهی ۲۰ دلار آمریکا، حدود ۱٫۸ میلیون تومان» — one payment, as the card and the lists say it. */
@@ -250,10 +270,13 @@ fun newInstallment(
     /** Blank for Toman; otherwise the unit [unitAmount] is in, and [paymentRial] its price today. */
     unitId: String = "",
     unitAmount: Double = 0.0,
+    /** The yearly rate in basis points, or null for none. A bill has no loan under it and drops it. */
+    rateBp: Int? = null,
 ): Goal? {
     val name = nameFa.trim().take(40)
     if (name.isEmpty() || paymentRial <= 0L || paymentRial > MAX_PLAUSIBLE_RIAL) return null
     if (unitId.isNotBlank() && !(unitAmount > 0.0 && unitAmount.isFinite())) return null
+    if (rateBp != null && rateBp !in 0..MAX_RATE_BP) return null
     if ((count != NO_END && count !in 1..MAX_INSTALLMENTS) || dayOfMonth !in 1..31) return null
     val first = firstDue ?: firstInstallmentDue(dayOfMonth, tehranDay(now))
     return Goal(
@@ -270,6 +293,7 @@ fun newInstallment(
         editedByMemberId = mineId,
         unitId = unitId.trim(),
         unitAmount = if (unitId.isBlank()) 0.0 else unitAmount,
+        rateBp = rateBp.takeIf { count != NO_END },
     )
 }
 
@@ -457,6 +481,122 @@ fun installmentLeftRial(progress: InstallmentProgress): Long? {
     val count = progress.count ?: return null
     if (!progress.plan.inUnit) return (progress.totalRial ?: progress.paidRial) - progress.paidRial
     return progress.paymentRial?.let { it * (count - progress.paidCount).coerceAtLeast(0) }
+}
+
+// ─────────────────────────── interest ───────────────────────────
+
+/** The highest yearly rate a plan takes, in basis points: ۱۰۰٪. Past that it is a typo. */
+const val MAX_RATE_BP = 10_000
+
+/**
+ * What she typed as a yearly percent, in basis points — «۲۳٫۵» is 2350, «۰» a قرض‌الحسنه. Null when
+ * it is not a rate: not a number, more than two decimals, or past [MAX_RATE_BP]. A blank field is
+ * the sheet's to read as «no rate».
+ */
+fun rateBpOf(text: String): Int? {
+    val percent = parseAmount(text) ?: return null
+    val bp = (percent * 100).roundToLong()
+    return bp.takeIf { abs(percent * 100 - it) < 1e-6 && it in 0..MAX_RATE_BP }?.toInt()
+}
+
+/** «۲۳٫۵٪». */
+fun ratePercentFa(rateBp: Int): String = faHeld(rateBp / 100.0, 2) + "٪"
+
+/** A month's rate from a yearly one: a twelfth, as the banks' formula takes it. */
+private fun monthlyRateOf(rateBp: Int): Double = rateBp / 120_000.0
+
+/**
+ * What [k] payments of one are worth a month before the first of them at [rate] a month — the
+ * annuity factor, (1 − (1 + r)^−k) ÷ r — and plain [k] with no interest.
+ */
+internal fun annuityFactor(k: Int, rate: Double): Double =
+    if (rate == 0.0) k.toDouble() else (1.0 - (1.0 + rate).pow(-k)) / rate
+
+/**
+ * The loan under a plan with a rate, in payments of the plan's own size — see the file comment for
+ * why that one arithmetic serves Toman and every other unit.
+ */
+data class InstallmentLoan(
+    /** What she borrowed: every payment, discounted to a month before the first. */
+    val principal: Double,
+    /** Every payment together, less [principal]. */
+    val interest: Double,
+    /** Principal still owed once [paid] payments are in — roughly what settling now costs. */
+    val owed: Double,
+)
+
+/** [plan]'s loan with [paid] of its [count] payments made. Null with no rate, and for a bill. */
+fun installmentLoan(plan: Goal, count: Int, paid: Int): InstallmentLoan? {
+    val bp = plan.rateBp?.takeIf { !plan.isBill } ?: return null
+    val rate = monthlyRateOf(bp)
+    val principal = annuityFactor(count, rate)
+    return InstallmentLoan(principal, count - principal, annuityFactor((count - paid).coerceAtLeast(0), rate))
+}
+
+/**
+ * Payment [index]'s (from 0) part that pays the loan down, in payments: (1 + r)^−k, k the payments
+ * from it to the last. The rest of it is interest. Null with no rate, and for a bill.
+ */
+fun installmentPrincipalShare(plan: Goal, count: Int, index: Int): Double? {
+    val bp = plan.rateBp?.takeIf { !plan.isBill } ?: return null
+    return (1.0 + monthlyRateOf(bp)).pow(-(count - index))
+}
+
+/** [payments] at [paymentRial] each, in whole Rial, truncated. Null with no price. */
+internal fun rialOfPayments(paymentRial: Long?, payments: Double): Long? =
+    paymentRial?.let { floor(it * payments).toLong() }
+
+/** «اصل بدهیِ مونده: ۸٫۱ میلیون تومان». Null with no rate, for a bill, and once it is paid off. */
+fun installmentOwedFa(progress: InstallmentProgress): String? {
+    val count = progress.count ?: return null
+    if (progress.done) return null
+    val loan = installmentLoan(progress.plan, count, progress.paidCount) ?: return null
+    return "اصل بدهیِ مونده: ${installmentAmountFa(progress.plan, loan.owed, rialOfPayments(progress.paymentRial, loan.owed))}"
+}
+
+/** Under [installmentOwedFa]: that it is rough, and the decision it is for. */
+const val INSTALLMENT_OWED_NOTE = "تقریبی: برای تسویه‌ی زودتر حدود همین‌قدر لازمه، ولی حساب هر بانک یه کم فرق داره."
+
+/** «سود کل قسط‌ها با سالی ۲۴٪: ۱٫۴ میلیون تومان»; a قرض‌الحسنه says it has none. Null with no rate. */
+fun installmentInterestFa(progress: InstallmentProgress): String? {
+    val count = progress.count ?: return null
+    val loan = installmentLoan(progress.plan, count, progress.paidCount) ?: return null
+    val bp = progress.plan.rateBp ?: return null
+    if (bp == 0) return "قرض‌الحسنه‌ست، سودی روش نیست."
+    return "سود کل قسط‌ها با سالی ${ratePercentFa(bp)}: " +
+        installmentAmountFa(progress.plan, loan.interest, rialOfPayments(progress.paymentRial, loan.interest))
+}
+
+/**
+ * Payment [index]'s split, in the plan's own unit as its card says it: «اصل ۷۸۸٫۴ هزار، سود ۲۱۱٫۵ هزار
+ * تومان», or «اصل ۱۵٫۷۶، سود ۴٫۲۳ دلار آمریکا». Null with no rate, and at zero, where every payment
+ * is all principal and the row would only repeat it.
+ */
+fun installmentSplitFa(progress: InstallmentProgress, index: Int): String? {
+    val count = progress.count ?: return null
+    val plan = progress.plan
+    if (plan.rateBp == 0) return null
+    val share = installmentPrincipalShare(plan, count, index) ?: return null
+    if (plan.inUnit) {
+        val type = resolveType(plan.unitId, emptyMap<String, AssetType>())
+        return "اصل ${faHeld(plan.unitAmount * share, type.dec)}، سود ${loanAmountFa(type, plan.unitAmount * (1.0 - share))}"
+    }
+    val principal = rialOfPayments(progress.paymentRial, share) ?: return null
+    val interest = rialOfPayments(progress.paymentRial, 1.0 - share) ?: return null
+    return "اصل ${faCompact(tomanOf(principal))}، سود ${faCompact(tomanOf(interest))} $moneyUnit"
+}
+
+/**
+ * Under the sheet's rate field, once the payment and the count are in: the loan they imply, so a
+ * mistyped rate is caught before it is saved — «یعنی وامی حدود ۱۰٫۵ میلیون تومان، با ۱٫۴ میلیون
+ * تومان سود.» In another unit, at today's price.
+ */
+fun installmentImpliedFa(paymentRial: Long, count: Int, rateBp: Int): String {
+    if (rateBp == 0) return "قرض‌الحسنه: جمع قسط‌ها همون وامه، بدون سود."
+    val principal = annuityFactor(count, monthlyRateOf(rateBp))
+    val loan = floor(paymentRial * principal).toLong()
+    val interest = floor(paymentRial * (count - principal)).toLong()
+    return "یعنی وامی حدود ${faCompact(tomanOf(loan))} $moneyUnit، با ${faCompact(tomanOf(interest))} $moneyUnit سود."
 }
 
 /**

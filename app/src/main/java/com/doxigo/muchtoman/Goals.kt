@@ -130,6 +130,13 @@ data class Goal(
     @ColumnInfo(name = "unit_id", defaultValue = "''") val unitId: String = "",
     /** One payment in [unitId]'s unit — the «۲۰» of «۲۰ دلار». Zero on a Toman plan. */
     @ColumnInfo(name = "unit_amount", defaultValue = "0") val unitAmount: Double = 0.0,
+    /**
+     * An installment's yearly interest in basis points — ۲۳٫۵٪ is 2350, and 0 a قرض‌الحسنه — or null
+     * when she gave none, which is every row written before the column, every bill and every other
+     * kind. The payment stays the figure the plan is: this only splits it, in the schedule
+     * (`Installments.kt`'s [installmentLoan]).
+     */
+    @ColumnInfo(name = "rate_bp") val rateBp: Int? = null,
 ) {
     /**
      * True when this is a cap on everything rather than on one category — «سقف کل خرج».

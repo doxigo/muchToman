@@ -13,6 +13,11 @@
  * A plan may be stated in another unit — «۲۰ دلار» — (`unitId`, `unitAmount`): its Toman is
  * [installmentPaymentRial] at today's rate on every read, the one door every figure goes through;
  * no rate is said in words and left out of every sum. Its progress counts payments, one per link.
+ *
+ * An installment (never a bill) may carry a yearly rate, `rateBp`; 0 is a قرض‌الحسنه, none leaves it
+ * exactly as it was. The payment stays the figure; the loan under it is derived by the annuity
+ * formula at a twelfth of the yearly rate a month, counted in payments of the plan's own size so
+ * Toman and every other unit share one arithmetic, priced through installmentPaymentRial last.
  */
 import { BANK_ID, matchesSearch, resolveType, valuedInToman } from './catalog';
 import type { AssetType } from './catalog';
@@ -222,10 +227,13 @@ export function newInstallment(
   /** Blank for Toman; otherwise the unit [unitAmount] is in, and [paymentRial] its price today. */
   unitId = '',
   unitAmount = 0,
+  /** The yearly rate in basis points, or null for none. A bill has no loan under it and drops it. */
+  rateBp: number | null = null,
 ): Goal | null {
   const name = nameFa.trim().slice(0, 40);
   if (!name || !(paymentRial > 0) || paymentRial > MAX_PLAUSIBLE_RIAL) return null;
   if (unitId.trim() && !(unitAmount > 0 && Number.isFinite(unitAmount))) return null;
+  if (rateBp != null && (!Number.isInteger(rateBp) || rateBp < 0 || rateBp > MAX_RATE_BP)) return null;
   if (count !== NO_END && (!Number.isInteger(count) || count < 1 || count > MAX_INSTALLMENTS)) return null;
   if (!Number.isInteger(dayOfMonth) || dayOfMonth < 1 || dayOfMonth > 31) return null;
   const first = firstDue ?? firstInstallmentDue(dayOfMonth, tehranDay(now));
@@ -246,6 +254,8 @@ export function newInstallment(
     editedByMemberId: mineId,
     // Only a plan in a unit carries the fields, so a Toman plan's row is what it always was.
     ...(unitId.trim() ? { unitId: unitId.trim(), unitAmount } : {}),
+    // Likewise the rate: a plan with none has no field, and a bill never has one.
+    ...(rateBp != null && count !== NO_END ? { rateBp } : {}),
   };
 }
 
@@ -409,6 +419,125 @@ export function installmentLeftRial(progress: InstallmentProgress): number | nul
   if (count == null) return null;
   if (!inUnit(progress.plan)) return (progress.totalRial ?? progress.paidRial) - progress.paidRial;
   return progress.paymentRial == null ? null : progress.paymentRial * Math.max(count - progress.paidCount, 0);
+}
+
+// ─────────────────────────── interest ───────────────────────────
+
+/** The highest yearly rate a plan takes, in basis points: ۱۰۰٪. Past that it is a typo. */
+export const MAX_RATE_BP = 10_000;
+
+/**
+ * What she typed as a yearly percent, in basis points — «۲۳٫۵» is 2350, «۰» a قرض‌الحسنه. Null when
+ * it is not a rate: not a number, more than two decimals, or past MAX_RATE_BP. Blank is the sheet's
+ * to read as «no rate».
+ */
+export function rateBpOf(text: string): number | null {
+  const percent = parseAmount(text);
+  if (percent == null) return null;
+  const bp = Math.round(percent * 100);
+  return Math.abs(percent * 100 - bp) < 1e-6 && bp >= 0 && bp <= MAX_RATE_BP ? bp : null;
+}
+
+/** «۲۳٫۵٪». */
+export const ratePercentFa = (rateBp: number): string => `${faHeld(rateBp / 100, 2)}٪`;
+
+/** A month's rate from a yearly one: a twelfth, as the banks' formula takes it. */
+const monthlyRateOf = (rateBp: number): number => rateBp / 120_000;
+
+/**
+ * What [k] payments of one are worth a month before the first of them at [rate] a month — the
+ * annuity factor, (1 − (1 + r)^−k) ÷ r — and plain [k] with no interest.
+ */
+export function annuityFactor(k: number, rate: number): number {
+  return rate === 0 ? k : (1 - (1 + rate) ** -k) / rate;
+}
+
+/** The loan under a plan with a rate, in payments of the plan's own size (Installments.kt InstallmentLoan). */
+export interface InstallmentLoan {
+  /** What she borrowed: every payment, discounted to a month before the first. */
+  principal: number;
+  /** Every payment together, less principal. */
+  interest: number;
+  /** Principal still owed once the payments made so far are in — roughly what settling now costs. */
+  owed: number;
+}
+
+/** [plan]'s loan with [paid] of its [count] payments made. Null with no rate, and for a bill. */
+export function installmentLoan(plan: Goal, count: number, paid: number): InstallmentLoan | null {
+  if (plan.rateBp == null || isBill(plan)) return null;
+  const rate = monthlyRateOf(plan.rateBp);
+  const principal = annuityFactor(count, rate);
+  return { principal, interest: count - principal, owed: annuityFactor(Math.max(count - paid, 0), rate) };
+}
+
+/**
+ * Payment [index]'s (from 0) part that pays the loan down, in payments: (1 + r)^−k, k the payments
+ * from it to the last. The rest of it is interest. Null with no rate, and for a bill.
+ */
+export function installmentPrincipalShare(plan: Goal, count: number, index: number): number | null {
+  if (plan.rateBp == null || isBill(plan)) return null;
+  return (1 + monthlyRateOf(plan.rateBp)) ** -(count - index);
+}
+
+/** [payments] at [paymentRial] each, in whole Rial, truncated. Null with no price. */
+export const rialOfPayments = (paymentRial: number | null, payments: number): number | null =>
+  paymentRial == null ? null : Math.floor(paymentRial * payments);
+
+/** «اصل بدهیِ مونده: ۸٫۱ میلیون تومان». Null with no rate, for a bill, and once it is paid off. */
+export function installmentOwedFa(progress: InstallmentProgress): string | null {
+  const { count } = progress;
+  if (count == null || progress.done) return null;
+  const loan = installmentLoan(progress.plan, count, progress.paidCount);
+  if (!loan) return null;
+  return `اصل بدهیِ مونده: ${installmentAmountFa(progress.plan, loan.owed, rialOfPayments(progress.paymentRial, loan.owed))}`;
+}
+
+/** Under installmentOwedFa: that it is rough, and the decision it is for. */
+export const INSTALLMENT_OWED_NOTE = 'تقریبی: برای تسویه‌ی زودتر حدود همین‌قدر لازمه، ولی حساب هر بانک یه کم فرق داره.';
+
+/** «سود کل قسط‌ها با سالی ۲۴٪: ۱٫۴ میلیون تومان»; a قرض‌الحسنه says it has none. Null with no rate. */
+export function installmentInterestFa(progress: InstallmentProgress): string | null {
+  const { count } = progress;
+  if (count == null) return null;
+  const loan = installmentLoan(progress.plan, count, progress.paidCount);
+  const bp = progress.plan.rateBp;
+  if (!loan || bp == null) return null;
+  if (bp === 0) return 'قرض‌الحسنه‌ست، سودی روش نیست.';
+  return `سود کل قسط‌ها با سالی ${ratePercentFa(bp)}: ` +
+    installmentAmountFa(progress.plan, loan.interest, rialOfPayments(progress.paymentRial, loan.interest));
+}
+
+/**
+ * Payment [index]'s split, in the plan's own unit as its card says it: «اصل ۷۸۸٫۴ هزار، سود ۲۱۱٫۵ هزار
+ * تومان», or «اصل ۱۵٫۷۶، سود ۴٫۲۳ دلار آمریکا». Null with no rate, and at zero, where every payment
+ * is all principal and the row would only repeat it.
+ */
+export function installmentSplitFa(progress: InstallmentProgress, index: number): string | null {
+  const { count, plan } = progress;
+  if (count == null || plan.rateBp === 0) return null;
+  const share = installmentPrincipalShare(plan, count, index);
+  if (share == null) return null;
+  if (inUnit(plan)) {
+    const type = resolveType(plan.unitId ?? '', new Map());
+    const units = plan.unitAmount ?? 0;
+    return `اصل ${faHeld(units * share, type.dec)}، سود ${loanAmountFa(type, units * (1 - share))}`;
+  }
+  const principal = rialOfPayments(progress.paymentRial, share);
+  const interest = rialOfPayments(progress.paymentRial, 1 - share);
+  if (principal == null || interest == null) return null;
+  return `اصل ${faCompact(tomanOf(principal))}، سود ${faCompact(tomanOf(interest))} ${moneyUnit()}`;
+}
+
+/**
+ * Under the sheet's rate field, once the payment and the count are in: the loan they imply, so a
+ * mistyped rate is caught before it is saved. In another unit, at today's price.
+ */
+export function installmentImpliedFa(paymentRial: number, count: number, rateBp: number): string {
+  if (rateBp === 0) return 'قرض‌الحسنه: جمع قسط‌ها همون وامه، بدون سود.';
+  const principal = annuityFactor(count, monthlyRateOf(rateBp));
+  const loan = Math.floor(paymentRial * principal);
+  const interest = Math.floor(paymentRial * (count - principal));
+  return `یعنی وامی حدود ${faCompact(tomanOf(loan))} ${moneyUnit()}، با ${faCompact(tomanOf(interest))} ${moneyUnit()} سود.`;
 }
 
 /**

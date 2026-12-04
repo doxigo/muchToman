@@ -122,6 +122,8 @@ class PersistenceTest {
                     assertEquals("", goal.unitId)
                     assertEquals(0.0, goal.unitAmount, 0.0)
                     assertEquals(123456789L, installmentPaymentRial(goal, emptyMap()))
+                    // Schema 13's rate: every older row has none, and its schedule is what it was.
+                    assertNull(goal.rateBp)
                 }
             }
         }
@@ -138,7 +140,7 @@ class PersistenceTest {
             )
         }
         DurableDb.builder(context, file.path).build().use { db ->
-            assertEquals(12, db.openHelper.writableDatabase.version)
+            assertEquals(DURABLE_DB_VERSION, db.openHelper.writableDatabase.version)
             val plan = db.goals().byId("phone")!!
             assertEquals(45_000_000L, plan.targetRial)
             assertEquals("", plan.unitId)
@@ -150,6 +152,29 @@ class PersistenceTest {
             val gpt = db.goals().byId("gpt")!!
             assertEquals("usd", gpt.unitId)
             assertEquals(18_400_000L, installmentPaymentRial(gpt, mapOf("usd" to 92_000.0)))
+        }
+    }
+
+    @Test
+    fun `a plan saved before rates opens through 12 to 13 with no rate, and a rate written after reads back`() = runBlocking {
+        val file = schemaDatabase(12, "migration-12-plan.db")
+        SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE).use { sql ->
+            sql.execSQL(
+                "INSERT INTO goal (id,name_fa,target_rial,kind,category_id,period,starts_on,ends_on,created_at,updated_at," +
+                    "deleted,shared,owner_member_id,edited_by_member_id,unit_id,unit_amount) " +
+                    "VALUES ('loan','وام',10000000,'installment',NULL,'jmonth',100,111,1,1,0,0,'','','',0)",
+            )
+        }
+        DurableDb.builder(context, file.path).build().use { db ->
+            assertEquals(DURABLE_DB_VERSION, db.openHelper.writableDatabase.version)
+            val plan = db.goals().byId("loan")!!
+            assertEquals(10_000_000L, plan.targetRial)
+            assertNull(plan.rateBp)
+            assertNull(installmentLoan(plan, 12, 0))
+            db.goals().put(plan.copy(rateBp = 2350))
+            assertEquals(2350, db.goals().byId("loan")!!.rateBp)
+            db.goals().put(plan.copy(rateBp = 0))
+            assertEquals(0, db.goals().byId("loan")!!.rateBp)
         }
     }
 

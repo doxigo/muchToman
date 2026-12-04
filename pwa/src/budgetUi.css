@@ -85,6 +85,11 @@ button.plan-row:active { background: color-mix(in srgb, var(--on-surface) 6%, va
 .due-state { font-size: calc(13px * var(--text)); font-weight: 700; }
 .due-state.late { color: var(--error); }
 .due-state.today { color: var(--primary); }
+/* A plan with a rate: each row's principal and interest under it, and what is still owed under the schedule. */
+.due-split { font-size: calc(12px * var(--text)); line-height: calc(18px * var(--text)); color: var(--on-surface-variant); padding-bottom: var(--xs); }
+.loan-lines { padding-top: var(--m); }
+.loan-lines .plan-title { font-weight: 700; }
+.loan-lines .plan-sheet-note + .plan-lede { padding-top: var(--s); }
 
 .pay-row { display: flex; align-items: center; gap: var(--s); min-height: 56px; padding: var(--xs) 0; cursor: pointer; }
 .pay-row input { flex: none; width: 18px; height: 18px; margin: 11px; }

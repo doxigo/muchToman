@@ -619,6 +619,106 @@ class InstallmentsTest {
         assertEquals("سکه امامی", installmentUnitWordFa(resolveType("coin_emami", emptyList())))
         assertEquals("گرم", installmentUnitWordFa(resolveType("gold18", emptyList())))
     }
+
+    // ─────────────────────────── interest ───────────────────────────
+    //
+    // The worked example, computed apart from the code — by summing every payment discounted to a
+    // month before the first, and by amortizing month by month (Python, exact fractions):
+    //
+    //   ۱ میلیون تومان (10,000,000 Rial) a month, 12 payments, 24% a year
+    //   r         = 24% ÷ 12 = 0.02 a month;  1.02^12 = 1.268241794562545…
+    //   principal = 10,000,000 × (1 − 1.02^−12) ÷ 0.02 = 10,000,000 × 10.5753412209… = 105,753,412.209… → 105,753,412
+    //   interest  = 12 × 10,000,000 − 105,753,412.209… = 14,246,587.790…                                → 14,246,587
+    //   month 1   : interest 105,753,412.209 × 0.02 = 2,115,068.244, principal 7,884,931.756, owed 97,868,480.453
+    //   month 2   : interest   1,957,369.609, principal 8,042,630.391, owed 89,825,850.062
+    //   month 3   : interest   1,796,517.001, principal 8,203,482.999, owed 81,622,367.064                → 81,622,367
+    //   month 4   : interest   1,632,447.341, principal 8,367,552.659
+
+    private fun loanPlan(rateBp: Int? = 2400) = plan("loan", 10_000_000, 12).copy(rateBp = rateBp)
+
+    private fun threePaid(p: Goal, rates: Map<String, Double> = emptyMap()) = installmentProgress(
+        p, links(p, "a" to 10_000_000L, "b" to 10_000_000L, "c" to 10_000_000L), emptyList(), first, rates = rates,
+    )
+
+    @Test
+    fun `the loan is derived from the payment, the rate and the count, as the example has it`() {
+        val p = loanPlan()
+        val loan = installmentLoan(p, 12, 3)!!
+        assertEquals(105_753_412L, rialOfPayments(10_000_000, loan.principal))
+        assertEquals(14_246_587L, rialOfPayments(10_000_000, loan.interest))
+        assertEquals(81_622_367L, rialOfPayments(10_000_000, loan.owed))
+        assertEquals(7_884_931L, rialOfPayments(10_000_000, installmentPrincipalShare(p, 12, 0)!!))
+        assertEquals(2_115_068L, rialOfPayments(10_000_000, 1.0 - installmentPrincipalShare(p, 12, 0)!!))
+        assertEquals(8_367_552L, rialOfPayments(10_000_000, installmentPrincipalShare(p, 12, 3)!!))
+        assertEquals(1_632_447L, rialOfPayments(10_000_000, 1.0 - installmentPrincipalShare(p, 12, 3)!!))
+        // Paid off, nothing is owed; the principal shares of all twelve are the loan.
+        assertEquals(0.0, installmentLoan(p, 12, 12)!!.owed, 0.0)
+        assertEquals(loan.principal, (0 until 12).sumOf { installmentPrincipalShare(p, 12, it)!! }, 1e-9)
+    }
+
+    @Test
+    fun `the sheet says what is owed, the interest and each payment's split`() {
+        val progress = threePaid(loanPlan())
+        assertEquals("اصل بدهیِ مونده: ۸٫۱ میلیون تومان", installmentOwedFa(progress))
+        assertTrue("تقریبی" in INSTALLMENT_OWED_NOTE)
+        assertEquals("سود کل قسط‌ها با سالی ۲۴٪: ۱٫۴ میلیون تومان", installmentInterestFa(progress))
+        assertEquals("اصل ۸۳۶٫۷ هزار، سود ۱۶۳٫۲ هزار تومان", installmentSplitFa(progress, 3))
+        assertEquals("یعنی وامی حدود ۱۰٫۵ میلیون تومان، با ۱٫۴ میلیون تومان سود.", installmentImpliedFa(10_000_000, 12, 2400))
+    }
+
+    @Test
+    fun `with no rate a plan is exactly what it was, and a bill never has one`() {
+        val old = plan("loan", 10_000_000, 12)
+        assertNull(old.rateBp)
+        val progress = threePaid(old)
+        // A rate changes nothing the plan already said: only the schedule's split reads it.
+        assertEquals(progress, threePaid(loanPlan()).copy(plan = old))
+        assertNull(installmentLoan(old, 12, 3))
+        assertNull(installmentOwedFa(progress))
+        assertNull(installmentInterestFa(progress))
+        assertNull(installmentSplitFa(progress, 3))
+        val now = tehranDayStart(first) + 10 * 3_600_000L
+        assertNull(newInstallment("rent", "اجاره", 80_000_000, NO_END, 31, now, rateBp = 2400)!!.rateBp)
+        assertNull(installmentLoan(bill().copy(rateBp = 2400), 1, 0))
+        assertEquals(2350, newInstallment("loan", "وام", 10_000_000, 12, 31, now, rateBp = 2350)!!.rateBp)
+        assertNull(newInstallment("loan", "وام", 10_000_000, 12, 31, now, rateBp = MAX_RATE_BP + 1))
+        assertNull(newInstallment("loan", "وام", 10_000_000, 12, 31, now)!!.rateBp)
+    }
+
+    @Test
+    fun `a قرض‌الحسنه has no interest, every payment all principal`() {
+        val progress = threePaid(loanPlan(0))
+        assertEquals(9.0, annuityFactor(9, 0.0), 0.0)
+        assertEquals("اصل بدهیِ مونده: ۹ میلیون تومان", installmentOwedFa(progress))
+        assertEquals("قرض‌الحسنه‌ست، سودی روش نیست.", installmentInterestFa(progress))
+        assertNull(installmentSplitFa(progress, 3))
+        assertEquals("قرض‌الحسنه: جمع قسط‌ها همون وامه، بدون سود.", installmentImpliedFa(10_000_000, 12, 0))
+    }
+
+    @Test
+    fun `a loan in dollars is worked in dollars and priced as its payment is`() {
+        val gpt = loanPlan().copy(unitId = "usd", unitAmount = 20.0)
+        // 20 × 8.1622367… = 163.24 dollars; 18,400,000 Rial × 8.1622367… = 150,185,155 Rial.
+        val priced = threePaid(gpt, mapOf("usd" to 92_000.0))
+        assertEquals("اصل بدهیِ مونده: ۱۶۳٫۲۴ دلار آمریکا، حدود ۱۵ میلیون تومان", installmentOwedFa(priced))
+        assertEquals("اصل ۱۶٫۷۳، سود ۳٫۲۶ دلار آمریکا", installmentSplitFa(priced, 3))
+        // No rate for the unit: still said in dollars, and that there is no Toman.
+        assertEquals("اصل بدهیِ مونده: ۱۶۳٫۲۴ دلار آمریکا (نرخش رو نداریم)", installmentOwedFa(threePaid(gpt)))
+    }
+
+    @Test
+    fun `a rate is a yearly percent to two decimals, and nothing else`() {
+        assertEquals(2300, rateBpOf("۲۳"))
+        assertEquals(2350, rateBpOf("۲۳٫۵"))
+        assertEquals(2375, rateBpOf("23.75"))
+        assertEquals(0, rateBpOf("0"))
+        assertEquals(10_000, rateBpOf("100"))
+        assertNull(rateBpOf("23.755"))
+        assertNull(rateBpOf("101"))
+        assertNull(rateBpOf(""))
+        assertNull(rateBpOf("abc"))
+        assertEquals("۲۳٫۵٪", ratePercentFa(2350))
+    }
 }
 
 /** The one read the screen takes, against a real database: a plan is a plan and nothing else. */
