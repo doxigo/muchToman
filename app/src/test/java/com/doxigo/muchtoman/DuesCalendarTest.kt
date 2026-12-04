@@ -180,4 +180,50 @@ class DuesCalendarTest {
         assertEquals(listOf("نزدیک"), key(DueState.TODAY, DueState.SOON))
         assertEquals(emptyList<String>(), key())
     }
+
+    @Test
+    fun `a plan's card window is the last one paid, the one due and the one after`() {
+        val p = plan(count = 6)
+        fun window(today: Long, paid: Int, of: Goal = p) = installmentWindow(progress(of, today, paid), today, soonDays = 14)
+        fun said(rows: List<WindowPayment>) = rows.map { (if (it.current) "→ " else "") + "${it.index} ${it.word}" }
+
+        // At the start nothing is paid, so two rows: the first, three days off, and the second.
+        val start = window(first - 3, paid = 0)
+        assertEquals(listOf("→ 0 ۳ روز مونده", "1 بعدی"), said(start))
+        assertEquals(listOf(first, installmentDueOn(p, 1)), start.map { it.day })
+        assertEquals(listOf(DueState.SOON, DueState.LATER), start.map { it.state })
+
+        // In the middle: the second paid, the third due tomorrow (آبان's 30th), the fourth after it.
+        val middle = jalaliDay(1405, 8, 29)
+        assertEquals(listOf("1 پرداخت شد", "→ 2 فردا", "3 بعدی"), said(window(middle, paid = 2)))
+        assertEquals(DueState.PAID, window(middle, paid = 2).first().state)
+
+        // The last payment, on its day: nothing comes after it.
+        val last = installmentDueOn(p, 5)
+        assertEquals(listOf("4 پرداخت شد", "→ 5 امروز"), said(window(last, paid = 5)))
+        assertEquals(DueState.TODAY, window(last, paid = 5).last().state)
+
+        // Behind: the one due went by two days ago, and says so in the calendar's own state.
+        val behind = jalaliDay(1405, 8, 2)
+        assertEquals(listOf("0 پرداخت شد", "→ 1 ۲ روز گذشته", "2 بعدی"), said(window(behind, paid = 1)))
+        assertEquals(DueState.LATE, window(behind, paid = 1)[1].state)
+        // Two behind: the one after has gone by too, so it says that rather than «بعدی».
+        assertEquals(listOf("→ 0 ۳۲ روز گذشته", "1 ۲ روز گذشته"), said(window(behind, paid = 0)))
+
+        // Paid off, and a bill: no window; the card's own sentence says those.
+        assertTrue(window(last, paid = 6).isEmpty())
+        assertTrue(window(behind, paid = 0, of = plan("rent", count = null)).isEmpty())
+    }
+
+    @Test
+    fun `a plan in another unit counts its window in payments, with a rate or without`() {
+        val gpt = plan("gpt", count = 6, unit = "usd")
+        val middle = jalaliDay(1405, 8, 29)
+        // A link is one payment whatever it came to in Toman, so the window is the Toman plan's.
+        for (rates in listOf(emptyMap(), mapOf("usd" to 92_000.0))) {
+            val rows = installmentWindow(progress(gpt, middle, paid = 2, rates = rates), middle, soonDays = 14)
+            assertEquals(listOf(1, 2, 3), rows.map { it.index })
+            assertEquals(listOf("پرداخت شد", "فردا", "بعدی"), rows.map { it.word })
+        }
+    }
 }

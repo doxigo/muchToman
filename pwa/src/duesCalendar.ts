@@ -49,14 +49,17 @@ export interface DuesMonth {
   paid: number;
 }
 
+/** Where a due falling on [day] stands on [today]: the calendar's one rule, and an installment card's. */
+export const dueState = (day: number, paid: boolean, today: number, soonDays: number): DueState =>
+  paid ? 'PAID' : day < today ? 'LATE' : day === today ? 'TODAY' : day - today <= soonDays ? 'SOON' : 'LATER';
+
 /**
  * [month]'s dues. [installments] are every plan, paid off ones too; [cheques] every cheque she wrote,
  * passed ones too. [soonDays] is how far ahead a due is near — خانه's own window.
  */
 export function duesMonth(month: ReportMonth, installments: readonly InstallmentProgress[], cheques: readonly Goal[],
   today: number, soonDays: number): DuesMonth {
-  const state = (day: number, paid: boolean): DueState =>
-    paid ? 'PAID' : day < today ? 'LATE' : day === today ? 'TODAY' : day - today <= soonDays ? 'SOON' : 'LATER';
+  const state = (day: number, paid: boolean): DueState => dueState(day, paid, today, soonDays);
   const owed = cheques.filter((c) => c.startsOn >= month.startDay && c.startsOn < month.endDay).map((c): MonthDue => ({
     id: c.id, kind: 'CHEQUE', title: chequeTitleFa(c), day: c.startsOn, rial: c.targetRial,
     state: state(c.startsOn, c.endsOn != null), bank: c.categoryId ?? '',
@@ -171,3 +174,35 @@ export const duesDoorFa = (now: DuesMonth): string =>
  */
 export const duesHomeFa = (now: DuesMonth): string =>
   duesDoorFa(now) + (now.paid > 0 ? `، ${faNumber(now.paid)} تا پرداخت شده` : '');
+
+// ─────────────────────────── one plan's window ───────────────────────────
+
+/** One payment on an installment card's window (DuesCalendar.kt WindowPayment) — see [installmentWindow]. */
+export interface WindowPayment {
+  /** Which payment, from 0: «قسط پانزدهم» is 14. */
+  index: number;
+  day: number;
+  state: DueState;
+  /** The one the next link settles: the row that opens the way to record it. */
+  current: boolean;
+  /** Its state in words: «پرداخت شد», a countdown, «بعدی». */
+  word: string;
+}
+
+/**
+ * An installment card's three payments: the last one paid, the one due now — the first not covered,
+ * which the next link settles, as paidCount counts — and the one after; fewer at either end of the
+ * plan. None for a plan paid off, and none for a bill: a rent has no run to place her in, and its
+ * card's one sentence already says this month and the next. The countdown is the cheque card's corner
+ * (chequeWhenFa); the one after says «بعدی» unless its day has come too, said in the same words.
+ */
+export function installmentWindow(progress: InstallmentProgress, today: number, soonDays: number): WindowPayment[] {
+  const { count } = progress;
+  if (count == null || progress.done) return [];
+  const now = progress.paidCount;
+  return [now - 1, now, now + 1].filter((i) => i >= 0 && i < count).map((i) => {
+    const day = installmentDueOn(progress.plan, i);
+    const word = i < now ? 'پرداخت شد' : i === now || day <= today ? chequeWhenFa(day, today) : 'بعدی';
+    return { index: i, day, state: dueState(day, i < now, today, soonDays), current: i === now, word };
+  });
+}

@@ -2,11 +2,11 @@
 import { describe, expect, it } from 'vitest';
 import { newCheque } from '../src/cheques';
 import {
-  duesBounds, duesDayFa, duesDoorFa, duesEmptyFa, duesHomeFa, duesKeyFa, duesMonth, duesPaidFa, dueStateFa,
+  duesBounds, duesDayFa, duesDoorFa, duesEmptyFa, duesHomeFa, duesKeyFa, duesMonth, duesPaidFa, dueStateFa, installmentWindow,
 } from '../src/duesCalendar';
-import type { DueState } from '../src/duesCalendar';
+import type { DueState, WindowPayment } from '../src/duesCalendar';
 import { GoalKind, GoalPeriod } from '../src/goals';
-import { installmentProgress } from '../src/installments';
+import { installmentDueOn, installmentProgress } from '../src/installments';
 import { jalaliDay, jalaliMonthsAfter } from '../src/jalali';
 import type { Goal } from '../src/model';
 import { ReportMonth } from '../src/reports';
@@ -162,5 +162,49 @@ describe('dues calendar', () => {
     expect(key('PAID', 'LATER', 'TODAY', 'LATE')).toEqual(['عقب افتاده', 'نزدیک', 'زمان‌بندی‌شده', 'پرداخت‌شده']);
     expect(key('TODAY', 'SOON')).toEqual(['نزدیک']);
     expect(key()).toEqual([]);
+  });
+
+  it("a plan's card window is the last one paid, the one due and the one after", () => {
+    const p = plan('phone', 6);
+    const window = (today: number, paid: number, of: Goal = p) => installmentWindow(progress(of, today, paid), today, 14);
+    const said = (rows: WindowPayment[]) => rows.map((r) => `${r.current ? '→ ' : ''}${r.index} ${r.word}`);
+
+    // At the start nothing is paid, so two rows: the first, three days off, and the second.
+    const start = window(first - 3, 0);
+    expect(said(start)).toEqual(['→ 0 ۳ روز مونده', '1 بعدی']);
+    expect(start.map((r) => r.day)).toEqual([first, installmentDueOn(p, 1)]);
+    expect(start.map((r) => r.state)).toEqual(['SOON', 'LATER']);
+
+    // In the middle: the second paid, the third due tomorrow (آبان's 30th), the fourth after it.
+    const middle = jalaliDay(1405, 8, 29);
+    expect(said(window(middle, 2))).toEqual(['1 پرداخت شد', '→ 2 فردا', '3 بعدی']);
+    expect(window(middle, 2)[0].state).toBe('PAID');
+
+    // The last payment, on its day: nothing comes after it.
+    const last = installmentDueOn(p, 5);
+    expect(said(window(last, 5))).toEqual(['4 پرداخت شد', '→ 5 امروز']);
+    expect(window(last, 5)[1].state).toBe('TODAY');
+
+    // Behind: the one due went by two days ago, and says so in the calendar's own state.
+    const behind = jalaliDay(1405, 8, 2);
+    expect(said(window(behind, 1))).toEqual(['0 پرداخت شد', '→ 1 ۲ روز گذشته', '2 بعدی']);
+    expect(window(behind, 1)[1].state).toBe('LATE');
+    // Two behind: the one after has gone by too, so it says that rather than «بعدی».
+    expect(said(window(behind, 0))).toEqual(['→ 0 ۳۲ روز گذشته', '1 ۲ روز گذشته']);
+
+    // Paid off, and a bill: no window; the card's own sentence says those.
+    expect(window(last, 6)).toEqual([]);
+    expect(window(behind, 0, plan('rent', null))).toEqual([]);
+  });
+
+  it('a plan in another unit counts its window in payments, with a rate or without', () => {
+    const gpt = plan('gpt', 6, 'usd');
+    const middle = jalaliDay(1405, 8, 29);
+    // A link is one payment whatever it came to in Toman, so the window is the Toman plan's.
+    for (const rates of [{}, { usd: 92_000 }] as Record<string, number>[]) {
+      const rows = installmentWindow(progress(gpt, middle, 2, rates), middle, 14);
+      expect(rows.map((r) => r.index)).toEqual([1, 2, 3]);
+      expect(rows.map((r) => r.word)).toEqual(['پرداخت شد', 'فردا', 'بعدی']);
+    }
   });
 });

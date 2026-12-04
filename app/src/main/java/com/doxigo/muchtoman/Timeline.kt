@@ -2664,7 +2664,7 @@ internal fun setAsideCount(review: List<LedgerEntry>, skipped: Set<String>): Int
 
 /** The one check mark in the app, drawn with the same pen every other glyph is. */
 @Composable
-private fun CheckMark(tint: Color, size: androidx.compose.ui.unit.Dp = 40.dp) {
+internal fun CheckMark(tint: Color, size: androidx.compose.ui.unit.Dp = 40.dp, stroke: androidx.compose.ui.unit.Dp = 3.dp) {
     Canvas(Modifier.size(size)) {
         val w = this.size.width
         val h = this.size.height
@@ -2675,7 +2675,7 @@ private fun CheckMark(tint: Color, size: androidx.compose.ui.unit.Dp = 40.dp) {
                 lineTo(w * 0.78f, h * 0.30f)
             },
             tint,
-            style = pen(3.dp),
+            style = pen(stroke),
         )
     }
 }

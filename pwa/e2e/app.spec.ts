@@ -717,6 +717,33 @@ test('a plan is edited in place from its sheet, its payment still linked and its
   await expect(edited).toContainText('قسط پنجم');
 });
 
+test('a plan\'s card shows the payment due and the next, and the due one opens the question that records it', async ({ page }) => {
+  await onboard(page);
+  await addManual(page, '1000000', 'فروشگاه', 'خواربار');
+  await page.getByRole('tab', { name: 'آینده' }).click();
+  await page.getByRole('button', { name: 'اولین قسط یا خرج ثابت' }).click();
+  const add = page.getByRole('dialog', { name: 'قسط تازه' });
+  await add.getByRole('textbox', { name: 'مثلاً گوشی، یا وام خونه' }).fill('گوشی');
+  await add.getByRole('textbox', { name: 'مبلغ هر قسط به تومان' }).pressSequentially('1000000');
+  await add.getByRole('textbox', { name: 'چند قسط مونده؟' }).fill('3');
+  await add.getByRole('button', { name: 'ذخیره قسط' }).click();
+  await expect(add).toHaveCount(0);
+
+  // Nothing paid yet: the first is due, the second follows, and nothing on the card ticks it.
+  await expect(page.locator('.inst-pay:not(.current)')).toContainText('بعدی');
+  await page.getByRole('button', { name: /^قسط اول، / }).click();
+  const plan = page.getByRole('dialog', { name: 'گوشی' });
+  // The question that records it comes first, ahead of the schedule; a transaction answers it.
+  await expect(plan.getByRole('heading', { level: 3 }).first()).toHaveText('کدوم تراکنش پرداخت قسط اول بود؟');
+  await plan.getByRole('checkbox').first().check();
+  await expect(plan.getByRole('heading', { level: 3 }).first()).toHaveText('کدوم تراکنش پرداخت قسط دوم بود؟');
+  await page.keyboard.press('Escape');
+  await expect(plan).toHaveCount(0);
+  // Linked, the window moves on: the first paid, the second due.
+  await expect(page.locator('.inst-pay').first()).toContainText('پرداخت شد');
+  await expect(page.getByRole('button', { name: /^قسط دوم، / })).toBeVisible();
+});
+
 test('a payment paid by hand is filed from the plan\'s sheet and counted as paid; backing out writes nothing', async ({ page }) => {
   await onboard(page);
   await page.getByRole('tab', { name: 'آینده' }).click();

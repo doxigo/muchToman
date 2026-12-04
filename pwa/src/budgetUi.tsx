@@ -32,6 +32,7 @@ import type { CategoryGlyph } from './categoryIcon';
 import { useLedger } from './derived';
 import type { LedgerView } from './derived';
 import { requestFamilySync, useFamily } from './family';
+import { faDayMonth } from './loans';
 import { bidi, faCompact, faDate, faDay, faDigits, faNumber, faOrdinal, faWeekdayDate, fieldNumber, parseAmount, spokenFa, today as tehranToday, tomanOf, moneyUnit } from './format';
 import {
   GOAL_AT_TODAY_FA, GOAL_COUNTING_FA, GOAL_HORIZONS, GoalHorizon, GoalKind, WORTH_IT_ANSWERS, goalFigureFa, goalNoteFa, goalUnitCountingFa,
@@ -50,7 +51,10 @@ import {
 } from './installments';
 import type { InstallmentProgress, InstallmentSummary } from './installments';
 import { jalaliMonthsAfter, jalaliOf, tehranDay } from './jalali';
-import { DuesSection } from './duesCalendarUi';
+import { installmentWindow } from './duesCalendar';
+import type { WindowPayment } from './duesCalendar';
+import { DuesSection, soonDays, toneOf } from './duesCalendarUi';
+import { CheckMark, Chevron } from './icons';
 import { LoansSection } from './loansUi';
 import { BankLogo } from './logos';
 import { DigitsField, ManualTxnSheet } from './manualTxn';
@@ -225,8 +229,9 @@ function BudgetScreen() {
         billsLeft={billsLeftThisMonth(installments, tehranToday())}
         unpriced={installments.length > 1 ? installmentsUnpriced(installments) : []} />
       {installments.map((progress, i) => (
-        <InstallmentCard key={progress.plan.id} progress={progress} radius={bandShape(i, installments.length + 1)}
-          onOpen={() => openSheet('installmentPayments', { id: progress.plan.id })} />
+        <InstallmentCard key={progress.plan.id} progress={progress} today={today} radius={bandShape(i, installments.length + 1)}
+          onOpen={() => openSheet('installmentPayments', { id: progress.plan.id })}
+          onRecord={() => openSheet('installmentPayments', { id: progress.plan.id, atDue: true })} />
       ))}
       <AddRow label={installments.length === 0 ? 'اولین قسط یا خرج ثابت' : 'قسط یا خرج ثابت تازه'}
         radius={bandShape(installments.length, installments.length + 1)} onClick={() => openSheet('installment')} />
@@ -406,35 +411,84 @@ function GoalCard({ progress, radius, onOpen }: { progress: GoalProgress; radius
 }
 
 /**
- * A goal card read as a plan. It opens on «پرداخت‌ها»: saying which transaction paid it is why she
- * comes back. A bill has no whole, so no figure and no bar — its name, its month and its one line.
+ * A goal card read as a plan (BudgetUi.kt InstallmentCard): what her links add up to out of the whole
+ * and what is left, then three payments of it (InstallmentWindow) — the one just paid, the one due, the
+ * one after. A bill has no whole and no run: no figure, no bar, no window — its name, its month and its
+ * one line. On a plan the window says what that line said about the next payment, so the line stays
+ * only when it is loud: behind, or paid off. The card opens on «پرداخت‌ها»; the due row opens the same
+ * sheet at its question. A button cannot hold a button, so the card's open target is one of its own,
+ * as a cheque's is beside «پاس شد».
  */
-function InstallmentCard({ progress, radius, onOpen }: { progress: InstallmentProgress; radius: string; onOpen: () => void }) {
+function InstallmentCard({ progress, today, radius, onOpen, onRecord }: {
+  progress: InstallmentProgress; today: number; radius: string; onOpen: () => void; onRecord: () => void;
+}) {
   const tone = progress.done ? 'var(--tertiary)' : progress.behind ? 'var(--error)' : 'var(--primary)';
-  const note = installmentNoteFa(progress);
+  const rows = installmentWindow(progress, today, soonDays());
+  const note = installmentNoteFa(progress, today);
+  const shown = note && (rows.length === 0 || note[1]) ? note : null;
   const left = installmentLeftFa(progress);
   const figure = installmentPaidOfFa(progress);
   return (
-    <BandCard radius={radius} onOpen={onOpen} tone={tone}>
-      <span class="plan-head">
-        <span class="grow">
-          <span class="plan-name">{progress.plan.nameFa}</span>
-          <span class="plan-sub">{installmentMonthlyFa(progress)}</span>
-        </span>
-        <EditHint label="پرداخت‌ها" />
-      </span>
-      {figure != null && (
-        <>
-          <span class="plan-figure-row mt-s">
-            <FitFigure text={bidi(figure)} />
+    <div class="plan-row divided" style={{ borderRadius: radius, '--tone': tone }}>
+      <button type="button" class="cheque-open" onClick={onOpen}>
+        <span class="plan-head">
+          <span class="grow">
+            <span class="plan-name">{progress.plan.nameFa}</span>
+            <span class="plan-sub">{installmentMonthlyFa(progress)}</span>
           </span>
-          <span class="mt-s"><Bar share={progress.share} /></span>
-        </>
-      )}
-      {left && <span class="plan-sub mt-s">{left}</span>}
-      {note && <span class={`plan-note quiet mt-xs${note[1] ? ' loud' : ''}`}>{note[0]}</span>}
-    </BandCard>
+          <EditHint label="پرداخت‌ها" />
+        </span>
+        {figure != null && (
+          <>
+            <span class="plan-figure-row mt-s">
+              <FitFigure text={bidi(figure)} />
+            </span>
+            <span class="mt-s"><Bar share={progress.share} /></span>
+          </>
+        )}
+        {left && <span class="plan-sub mt-s">{left}</span>}
+        {shown && <span class={`plan-note quiet mt-xs${shown[1] ? ' loud' : ''}`}>{shown[0]}</span>}
+      </button>
+      {rows.length > 0 && <InstallmentWindow rows={rows} today={today} onRecord={onRecord} />}
+    </div>
   );
+}
+
+/**
+ * A plan's three payments on its card (BudgetUi.kt InstallmentWindow): the one just paid, quiet,
+ * «پرداخت شد»; the one due, on the paper, its countdown in the calendar's tone; the one after, «بعدی».
+ * Each leads with a mark — the tick on a muted disc, the ring still open, a hairline ring — and names
+ * itself as the schedule does. The due row is never a tick: it opens the payments sheet at «کدوم تراکنش
+ * پرداخت … بود؟», where a transaction or «نقدی یا از جای دیگه دادم» records it — a ledger row, linked.
+ */
+function InstallmentWindow({ rows, today, onRecord }: { rows: WindowPayment[]; today: number; onRecord: () => void }) {
+  return (
+    <div class="inst-window">
+      {rows.map((p) => {
+        const late = p.state === 'LATE';
+        // The due row says its day in the calendar's colour; the others stay quiet unless gone by.
+        const tone = p.current ? toneOf([p.state]) : late ? 'var(--error)' : 'var(--on-surface-variant)';
+        const body = (
+          <>
+            <WindowMark p={p} />
+            <span class="grow"><b>قسط {faOrdinal(p.index + 1)}</b><span class="inst-date">، {faDayMonth(p.day, today)}</span></span>
+            <span class={`inst-word${late ? ' late' : ''}`}>{p.word}</span>
+            {p.current && <Chevron size={20} />}
+          </>
+        );
+        return p.current
+          ? <button key={p.index} type="button" class="inst-pay current" style={{ '--tone': tone }} onClick={onRecord}
+            aria-description="ثبت پرداختش">{body}</button>
+          : <div key={p.index} class={`inst-pay${late ? ' late' : ''}`} style={{ '--tone': tone }}>{body}</div>;
+      })}
+    </div>
+  );
+}
+
+/** A window row's mark: paid, the tick on a muted disc; due, the ring still open, in its tone; after, a hairline. */
+function WindowMark({ p }: { p: WindowPayment }) {
+  if (p.state === 'PAID') return <span class="inst-mark paid" aria-hidden="true"><CheckMark size={14} stroke={1.8} /></span>;
+  return <span class={`inst-mark${p.current ? ' due' : ''}`} aria-hidden="true" />;
 }
 
 /**
@@ -1119,7 +1173,7 @@ function UnitChoice({ units, selected, onSelect }: { units: AssetType[]; selecte
  * this sheet's place: saved, the row is in دفتر like any other and already ticked here; backed out
  * of, nothing is written and she is back on the plan. No figure typed twice.
  */
-function InstallmentPaymentsSheet({ id }: { id: string }) {
+function InstallmentPaymentsSheet({ id, atDue = false }: { id: string; atDue?: boolean }) {
   const { plans } = usePlans();
   const paired = useFamily().paired;
   const close = useClose();
@@ -1138,12 +1192,24 @@ function InstallmentPaymentsSheet({ id }: { id: string }) {
     );
   }
   const change = (entry: LedgerEntry, paid: boolean) => setInstallmentPayment(entry, paid ? plan.id : null);
+  // What records the payment due: the rows that could be it, and cash. Under the title when she came from
+  // the card's due row, which asked exactly this; after the plan's story otherwise.
+  const record = !progress.done && (
+    <>
+      <SheetLabel>{isBill(plan) ? 'کدوم تراکنش پرداختش بود؟' : `کدوم تراکنش پرداخت قسط ${faOrdinal(progress.paidCount + 1)} بود؟`}</SheetLabel>
+      {progress.candidates.length === 0
+        ? <p class="plan-lede">{INSTALLMENT_NO_CANDIDATES_FA}</p>
+        : progress.candidates.map((entry) => <PaymentRow key={entry.txn.ref} entry={entry} paid={false} onChange={(v) => change(entry, v)} />)}
+      <div class="mt-m"><PillButton block label={INSTALLMENT_PAY_BY_HAND_FA} onClick={() => setPaying(true)} /></div>
+    </>
+  );
   return (
     <Sheet onClose={() => close()} label={plan.nameFa}>
       <SheetTitle>{plan.nameFa}</SheetTitle>
       <p class="plan-lede">
         {installmentMonthlyFa(progress)}، از {faDate(plan.startsOn)} {plan.endsOn != null ? `تا ${faDate(plan.endsOn)}` : 'به بعد'}
       </p>
+      {atDue && record}
       <InstallmentSchedule progress={progress} />
       <InstallmentLoanLines progress={progress} />
       {(progress.payments.length > 0 || progress.olderRial > 0) && (
@@ -1155,15 +1221,7 @@ function InstallmentPaymentsSheet({ id }: { id: string }) {
           )}
         </>
       )}
-      {!progress.done && (
-        <>
-          <SheetLabel>{isBill(plan) ? 'کدوم تراکنش پرداختش بود؟' : 'کدوم تراکنش پرداخت این قسط بود؟'}</SheetLabel>
-          {progress.candidates.length === 0
-            ? <p class="plan-lede">{INSTALLMENT_NO_CANDIDATES_FA}</p>
-            : progress.candidates.map((entry) => <PaymentRow key={entry.txn.ref} entry={entry} paid={false} onChange={(v) => change(entry, v)} />)}
-          <div class="mt-m"><PillButton block label={INSTALLMENT_PAY_BY_HAND_FA} onClick={() => setPaying(true)} /></div>
-        </>
-      )}
+      {!atDue && record}
       <div class="mt-l">
         <PillButton block label={isBill(plan) ? 'ویرایش خرج ثابت' : 'ویرایش قسط'} onClick={() => openSheet('installment', { id: plan.id })} />
         <SheetDelete label={isBill(plan) ? 'حذف این خرج ثابت' : 'حذف این قسط'} onConfirmed={() => close(synced(paired, () => deleteGoal(plan.id)))} />
