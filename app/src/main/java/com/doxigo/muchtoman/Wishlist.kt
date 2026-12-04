@@ -18,6 +18,8 @@ data class Wanted(
     /** Her own name for it; blank is the asset's own. */
     val label: String = "",
     val id: String,
+    /** A car picked from the market's list, as on [Holding.car]: [amount] is then its market price. */
+    val car: CarLink? = null,
 ) {
     fun nameOr(default: String): String = label.ifBlank { default }
 }
@@ -53,6 +55,8 @@ fun moveWanted(
         paidRial = paidRial,
         boughtOn = boughtOn,
         paidFor = paidForOnSave(paidRial, edited = true, item.amount, null, valuedInToman),
+        // The car she picked comes along, so the one she bought keeps its market price.
+        car = item.car,
     )
     return holdings + bought to wanted.filterNot { it.id == item.id }
 }

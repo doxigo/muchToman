@@ -65,6 +65,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
      */
     private var scanJob: Job? = null
     private var stockJob: Job? = null
+    private var carJob: Job? = null
     private val walletSemaphore = Semaphore(MAX_PARALLEL_WALLET_FETCHES)
 
     // Above init, not down with the rest of backup and restore: the ledger pipeline init launches
@@ -308,6 +309,30 @@ class AppVm(app: Application) : AndroidViewModel(app) {
             recordSnapshot()
             fillRateGaps()
         }
+        refreshCars()
+    }
+
+    /**
+     * Each picked car's market price, one `/cars` fetch per model, beside every rates fetch. Only cars
+     * she picked are asked about ([carPaths]), so a phone without one never touches `/cars`. A model
+     * that does not answer keeps its last price and its age — the source is one site, and it can be
+     * down for days. Quiet: the row's own line says how old the price is.
+     */
+    private fun refreshCars() {
+        val paths = carPaths(_state.value.holdings, _state.value.wanted)
+        if (paths.isEmpty() || carJob?.isActive == true) return
+        carJob = viewModelScope.launch {
+            val prices = paths.mapNotNull { path ->
+                val (brand, model) = path.split('/', limit = 2)
+                fetchCarYears(BuildConfig.RATES_URL, brand, model)
+                    .onFailure { logFailure("car prices failed", it) }
+                    .getOrNull()?.let { path to it }
+            }.toMap()
+            if (prices.isEmpty()) return@launch
+            val s = _state.value
+            priceCars(s.holdings, prices).takeIf { it != s.holdings }?.let { persist(it) }
+            priceWantedCars(s.wanted, prices).takeIf { it != s.wanted }?.let(::saveWanted)
+        }
     }
 
     /**
@@ -396,6 +421,10 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(walletErrors = it.walletErrors - key) }
     }
 
+    /** A car she picked from the market's list, at the price the picker showed her — see `Cars.kt`. */
+    fun setCar(key: String, typeId: String, car: CarLink, toman: Double) =
+        saveHolding(key, typeId, toman, wallet = null, car = car)
+
     /** Her own name for a holding, or blank to go back to the asset's own. */
     fun setLabel(key: String, label: String) = persist(
         _state.value.holdings.map {
@@ -416,14 +445,15 @@ class AppVm(app: Application) : AndroidViewModel(app) {
      * is how a second Tether beside the first one gets made: the picker hands out a fresh key
      * rather than the asset's own, so nothing here can find the holding she already had.
      */
-    private fun saveHolding(key: String, typeId: String, amount: Double, wallet: WalletLink?) {
+    // Typing an amount is taking it over by hand, so [car] goes unless this save is the car's own.
+    private fun saveHolding(key: String, typeId: String, amount: Double, wallet: WalletLink?, car: CarLink? = null) {
         val list = _state.value.holdings
         // Copied, not rebuilt: editing the amount must not quietly un-exclude a set-aside
         // asset, nor drop the name she gave it.
         val next = if (list.any { it.key == key }) {
-            list.map { if (it.key == key) it.copy(amount = amount, wallet = wallet) else it }
+            list.map { if (it.key == key) it.copy(amount = amount, wallet = wallet, car = car) else it }
         } else {
-            list + Holding(typeId = typeId, amount = amount, wallet = wallet, id = key)
+            list + Holding(typeId = typeId, amount = amount, wallet = wallet, id = key, car = car)
         }
         persist(catalogOrdered(next))
     }

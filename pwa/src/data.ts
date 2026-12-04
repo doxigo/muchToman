@@ -3,17 +3,18 @@
  * with the ledger; where Kotlin summed `bankTotal(bankAccounts, disabledBanks)` this takes the
  * figure as `bankToman` — null when there are no bank accounts to show at all.
  *
- * Network: `/rates` and `/wallet-balance` are fetched same-origin (the sync Worker proxies both;
+ * Network: `/rates`, `/cars` and `/wallet-balance` are fetched same-origin (the sync Worker proxies both;
  * the page's CSP is connect-src 'self'), and coin logos are rewritten to its `/coin-icon` proxy.
  * There is no APK update note in a browser, so the payload's `latest` is dropped unread.
  */
 import { useEffect, useState } from 'preact/hooks';
+import { refreshCars } from './cars';
 import { BANK_ID, TOMAN_BY_DEFINITION, TOMAN_ID, catalogOrdered, resolveType } from './catalog';
 import type { Stock } from './catalog';
 import { faCompact, faNumber, moneyUnit } from './format';
 import { DAY_MS } from './jalali';
 import { holdingKey } from './model';
-import type { Coin, Holding, Rates, WalletLink, WalletOption } from './model';
+import type { CarLink, Coin, Holding, Rates, WalletLink, WalletOption } from './model';
 import { sanitizeQuips } from './quips';
 import { BANKS, MAX_PLAUSIBLE_RIAL, bankFa } from './sms';
 import { batch, pref, setPref } from './state';
@@ -751,18 +752,30 @@ export function setHoldings(list: Holding[]): void {
  * is made: the picker hands out a fresh key. Copied, not rebuilt, so an edit never un-excludes
  * a set-aside asset nor drops her name for it.
  */
-function saveHolding(key: string, typeId: string, amount: number, wallet: WalletLink | null): void {
+function saveHolding(key: string, typeId: string, amount: number, wallet: WalletLink | null, car: CarLink | null = null): void {
   const list = pref('holdings');
   const next = list.some((h) => holdingKey(h) === key)
-    ? list.map((h) => (holdingKey(h) === key ? { ...h, amount, wallet } : h))
-    : [...list, { typeId, amount, excluded: false, wallet, label: '', id: key }];
+    ? list.map((h) => (holdingKey(h) === key ? withCar({ ...h, amount, wallet }, car) : h))
+    : [...list, withCar({ typeId, amount, excluded: false, wallet, label: '', id: key }, car)];
   persist(catalogOrdered(next));
 }
 
-/** Typing an amount is taking it over by hand: any wallet link goes. */
+/** `car` set, or the key gone — absent, as on every holding saved before it, rather than null. */
+function withCar(h: Holding, car: CarLink | null): Holding {
+  const next = { ...h };
+  delete next.car;
+  return car ? { ...next, car } : next;
+}
+
+/** Typing an amount is taking it over by hand: any wallet link goes, and any picked car. */
 export function setHolding(key: string, typeId: string, amount: number): void {
   saveHolding(key, typeId, amount, null);
   setStatus({ walletErrors: without(status.walletErrors, [key]) });
+}
+
+/** A car she picked from the market's list, at the price the picker showed her — see cars.ts. */
+export function setCar(key: string, typeId: string, car: CarLink, toman: number): void {
+  saveHolding(key, typeId, toman, null, car);
 }
 
 /** Her own name for a holding, or blank to go back to the asset's own. */
@@ -905,6 +918,7 @@ export async function refreshRates(): Promise<void> {
   setStatus({ loading: false, error: failure });
   recordSnapshot();
   void fillRateGaps();
+  void refreshCars();
 }
 
 /**

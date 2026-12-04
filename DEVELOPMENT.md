@@ -234,7 +234,11 @@ which link actually answered.
   a path is checked against the level above before anything is fetched. No second source: it is
   the one public source found that prices used cars by year (bama.ir and iranjib quote only new
   cars; Divar and khodro45 value one car at a time through a form). It sits behind ArvanCloud,
-  as bitpin does; not yet probed from the edge.
+  as bitpin does; not yet probed from the edge. The clients (`Cars.kt`, `pwa/src/cars.ts`) ask
+  only about cars she picked, one model path each beside every rates fetch, and write the price
+  into the holding's amount the way a wallet read does; a model that does not answer keeps its
+  last price and says how old it is. The PWA reaches it through `sync/`'s same-origin proxy,
+  which passes `/cars` and `/cars/*` as it passes `/rates` (see «Deploying» for the order).
 - **Wallet balances:** mempool.space for Bitcoin, JSON-RPC for supported EVM networks and
   Solana, and TronGrid for TRON. These calls use public addresses only and are read-only.
 
@@ -742,6 +746,10 @@ cd sync && pnpm run deploy        # builds ../pwa first; refuses uncommitted cha
 `sync.muchtoman.com`, custom domain only — `workers.dev` is DNS-sinkholed inside Iran, same as
 for the rates Worker.
 
+Car prices need all three in order: the rates Worker (it serves `/cars`), then `sync/` (its proxy
+passes `/cars` and `/cars/*` to the PWA), then the clients. A PWA ahead of either finds no prices
+and keeps every car at the figure she typed; nothing breaks, nothing is priced.
+
 ## September 2026 review fixes
 
 Durable schema 11 adds the family transaction transfer flag. Keep the historical schema files
@@ -804,6 +812,7 @@ It is a port, file for file, so the Kotlin is the spec and the two read side by 
 | `Edits.kt` · `EditsUi.kt` | `edits.ts` · `editsUi.tsx` |
 | `Catalog.kt` · `Data.kt` (holdings, rates, history, wallets) | `catalog.ts` · `data.ts` |
 | `Paid.kt` · `PaidUi.kt` («چند خریدی؟» on a holding's sheet) | `paid.ts` · `paidUi.tsx` |
+| `Cars.kt` · `CarsUi.kt` («کدوم ماشین؟» on a car's sheet, `/cars` prices) | `cars.ts` · `carsUi.tsx` |
 | `Wishlist.kt` · `WishlistUi.kt` («می‌خوام بخرم» on دارایی) | `wishlist.ts` · `wishlistUi.tsx` (+ the section in `home.tsx`) |
 | `Reports.kt` · `Budget.kt` · `Goals.kt` · `Installments.kt` · `Cheques.kt` · AppVm's plan actions + `Notify.kt` | `reports.ts` · `budget.ts` · `goals.ts` · `installments.ts` · `cheques.ts` · `plans.ts` |
 | `Csv.kt` | `csv.ts` |

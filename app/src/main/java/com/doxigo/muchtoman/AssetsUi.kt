@@ -918,6 +918,8 @@ internal fun EditSheet(
     onPaid: (paidRial: Long?, boughtOn: Long?, paidFor: Double?) -> Unit = { _, _, _ -> },
     /** Its rate day by day, for [RateTrend] — see [rateSeries]. */
     rateSeries: Map<Long, Double> = emptyMap(),
+    /** A car picked from the market's list, at the price the picker showed — see `Cars.kt`. */
+    onSaveCar: (CarLink, Double) -> Unit = { _, _ -> },
 ) {
     // Cash, a bank and a house are typed as money, so in her unit ([showRial]). Everything below
     // works in what the field holds; only this seed and the save convert.
@@ -965,13 +967,20 @@ internal fun EditSheet(
     }
     var localWalletError by remember { mutableStateOf<String?>(null) }
 
+    // Which car, while she has one picked here: its price is then the amount, read rather than typed.
+    // Plain remember is enough: the activity survives rotation (configChanges), as the sheet does.
+    var car by remember(key) { mutableStateOf(holding?.car) }
+    var carToman by remember(key) { mutableStateOf(holding?.takeIf { it.car != null }?.amount) }
+    var pickingCar by remember(key) { mutableStateOf(false) }
+
     val manualAmount = parseAmount(text)
     val selectedWallet = walletOptions.firstOrNull { it.network == selectedNetwork }
     val linkedSelection = linkedWallet != null &&
         linkedWallet.network == selectedNetwork &&
         linkedWallet.address == walletAddress.trim() &&
         linkedWallet.contract == selectedWallet?.contract
-    val amount = if (source == AmountSource.MANUAL) manualAmount
+    val amount = if (car != null) carToman?.let(::shownOf)
+    else if (source == AmountSource.MANUAL) manualAmount
     else current?.takeIf { linkedSelection }
     val typedRate = parseAmount(rateText)?.takeIf { it > 0 }?.let(::tomanOfShown)
     // While she is typing a manual rate, the "می‌شود …" preview follows what she types, so
@@ -1048,6 +1057,16 @@ internal fun EditSheet(
                 }
             }
 
+            // The picker takes the sheet over until she picks or backs out, as «خریدمش» does its own.
+            if (pickingCar) {
+                CarPicker(
+                    onPick = { picked, toman -> car = picked; carToman = toman; pickingCar = false },
+                    onClose = { pickingCar = false },
+                )
+                Spacer(Modifier.height(Space.l))
+                return@Column
+            }
+
             // Named, not renamed: the asset keeps its own name everywhere else, and this is
             // the label on this particular holding of it — "تتر شخصی" beside "تتر مشترک",
             // "پراید سفید" beside "ویلای شمال".
@@ -1121,6 +1140,19 @@ internal fun EditSheet(
                 }
             }
 
+            if (type.id == CAR_ID) {
+                CarSection(
+                    car, carToman,
+                    onPick = { focus.clearFocus(); pickingCar = true },
+                    // Back to her own figure, starting from the price she was just shown.
+                    onTypeOwn = {
+                        carToman?.let { text = fieldNumber(shownOf(it)) }
+                        car = null
+                        carToman = null
+                    },
+                )
+            }
+
             if (type.kind == Kind.CRYPTO) {
                 SheetLabel("موجودی رو چطور وارد می‌کنی؟")
                 if (walletOptions.isNotEmpty()) {
@@ -1164,7 +1196,9 @@ internal fun EditSheet(
                 }
             }
 
-            if (source == AmountSource.MANUAL) {
+            if (car != null) {
+                // The card above is the amount; there is nothing here to type.
+            } else if (source == AmountSource.MANUAL) {
                 // "چقدر تومان داری؟" is the right question for cash and the wrong one for a
                 // house: what is being asked for there is a valuation, and she is the only one
                 // who can give it.
@@ -1560,7 +1594,11 @@ internal fun EditSheet(
                     focus.clearFocus()
                     // After the amount, never before: a name is written onto a row by its key,
                     // and while adding there is no such row until this save makes one.
-                    if (source == AmountSource.MANUAL) {
+                    val picked = car
+                    val pickedToman = carToman
+                    if (picked != null && pickedToman != null) {
+                        if (paid.ok(today)) close { onSaveCar(picked, pickedToman); nameIt(); paidIt() }
+                    } else if (source == AmountSource.MANUAL) {
                         manualSubmitted = true
                         if (manualAmount != null && paid.ok(today)) {
                             close { onSaveManual(if (inMoney) tomanOfShown(manualAmount) else manualAmount); nameIt(); paidIt() }

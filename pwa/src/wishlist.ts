@@ -28,6 +28,8 @@ export function moveWanted(holdings: Holding[], wanted: Wanted[], item: Wanted, 
   const bought: Holding = {
     typeId: item.typeId, amount: item.amount, excluded: false, wallet: null, label: item.label, id: newId,
     paidRial, boughtOn, paidFor: paidForOnSave(paidRial, true, item.amount, undefined, valuedInToman),
+    // The car she picked comes along, so the one she bought keeps its market price.
+    ...(item.car ? { car: item.car } : {}),
   };
   return [[...holdings, bought], wanted.filter((w) => w.id !== item.id)];
 }
