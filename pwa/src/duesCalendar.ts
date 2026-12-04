@@ -152,3 +152,10 @@ export const DUES_AHEAD_FA = 'ماه‌های بعد رو از روی برنام
 /** The door's line on آینده: «این ماه ۵ سررسید داری» or «این ماه سررسیدی نداری». */
 export const duesDoorFa = (now: DuesMonth): string =>
   now.dues.length === 0 ? 'این ماه سررسیدی نداری' : `این ماه ${faNumber(now.dues.length)} سررسید داری`;
+
+/**
+ * The door's line on خانه, under what falls due soon: the month as a whole, which the rows above it —
+ * only what is still to pay, four at most — never say. «این ماه ۷ سررسید داری، ۲ تا پرداخت شده».
+ */
+export const duesHomeFa = (now: DuesMonth): string =>
+  duesDoorFa(now) + (now.paid > 0 ? `، ${faNumber(now.paid)} تا پرداخت شده` : '');

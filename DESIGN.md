@@ -135,10 +135,15 @@ Radius scale: field 14 · card 18 · group 22 · sheet 28 · hero 34 · pill ∞
     rows are not a whole day), and دفتر's own review pill on the head's line, opening the deck.
   - **آینده**: what falls due in two weeks (or the reminder's window, if longer) — cheques with
     their bank's logo, each plan's next payment — with the cheque card's own warning in ink under
-    the name and the countdown in amber beside the figure, bold `error` once past; then the three
+    the name and the countdown in amber beside the figure, bold `error` once past; then the dues
+    calendar's door in the rows' own make (`DuesHomeDoor`, `.due-mark.door`: a `primaryContainer`
+    disc, «تقویم سررسیدها», and the month in a line — «این ماه ۷ سررسید داری، ۲ تا پرداخت شده»),
+    present while this month has a due; then the three
     caps furthest along, each with the budget card's own sentence under its bar
     (`budgetNoteFa`), so amber is never colour alone. This is where the old attention card went:
-    the thing asking for her is said in the row it is about.
+    the thing asking for her is said in the row it is about. Not a strip of the week's days: the
+    rows already say when each due falls, in words, and a strip would draw those dates twice; the
+    month — how many, how many paid — is what the rows cannot say.
   - **دارایی**: «به دلار» (the change pill's 30 days in Toman against the dollar's rate over the
     same days, and what that leaves in dollars) and «پولت کجاست» (the composition, largest first,
     led by the Toman share and what that Toman would have bought at the dollar of 30 days ago, in
@@ -192,6 +197,16 @@ Radius scale: field 14 · card 18 · group 22 · sheet 28 · hero 34 · pill ∞
   have no such mark and lead with their name. A cheque's caution follows the budget's: the
   sentence in ink, amber on the countdown beside its figure, bold `error` only once the date has
   passed uncovered. A chip that names a bank carries its logo (`bank-chip`, `Chip(lead = …)`).
+- **تقویم سررسیدها reads by day.** The month sits centred between its two steps (the earlier on
+  the start side), heading the grid; «برگشت به این ماه» under it when away. A day with dues sets
+  its number on a 34dp disc in the tone of what falls due — `error` late, amber near, `primary`
+  ahead, muted paid — at the category disc's 16%, the digits in that tone (at 16% a disc alone
+  is mud on the dark theme); today is ringed in `primary`, as the asset chart rings today; a 5dp
+  dot under it per due, three at most, each in its own tone. Each row leads with the same disc
+  at 40dp, so a row finds its cell: name, then its state in words in the tone (bold once late)
+  with a cheque's bank after it, and the figure at the end; the heading carries the month, so
+  the row says only the day. The month's total closes the rows as a statement does — a
+  hairline, «جمع آذر» and its figure in the rows' figure column.
 - **Choices, three tiers.** `SegmentedChoice` switches the screen (one in view at most);
   `ChipChoice` slices the data below it; `PillToggle` re-reads one figure (whose total, which
   unit) and sits on that figure's own line — the chosen word on a small pill, the others bare,

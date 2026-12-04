@@ -37,8 +37,10 @@ import { BudgetLevel, budgetNoteFa, budgetShareFa } from './budget';
 import type { BudgetProgress } from './budget';
 import { chequeWhenFa, dueSoon } from './cheques';
 import type { DueItem } from './cheques';
+import { duesHomeFa, duesMonth } from './duesCalendar';
+import type { DuesMonth } from './duesCalendar';
 import { BankLogo } from './logos';
-import { buildStory, monthLeftFa } from './reports';
+import { buildStory, monthLeftFa, reportMonthOf } from './reports';
 import type { HomeStory } from './reports';
 import { BAR_TINT, CategoryShareRow, InsightCard, QuietStart } from './report';
 import { dataVersion, pref, setPref, useData } from './state';
@@ -319,6 +321,13 @@ function TabSections({ view, total, effective, list, coins }: {
   // آینده's next two weeks — or the reminder's own window, where she has set a longer one.
   const due = useMemo(() => dueSoon(plans.cheques, plans.installments, view.bankAccounts, tehranDay(Date.now()),
     installmentDays, Math.max(14, installmentDays)), [plans, view, installmentDays]);
+  // This month in the dues calendar, for خانه's door to it — null with nothing falling due in it.
+  const duesNow = useMemo(() => {
+    const today = tehranDay(Date.now());
+    const month = duesMonth(reportMonthOf(today), plans.installments, [...plans.cheques, ...plans.passedCheques], today,
+      Math.max(14, installmentDays));
+    return month.dues.length ? month : null;
+  }, [plans, installmentDays]);
   const recent = recentEntries(view.entries);
   const waiting = view.review.length;
   const history = pref('history');
@@ -346,10 +355,10 @@ function TabSections({ view, total, effective, list, coins }: {
         </section>
       )}
       {/* آینده: what falls due soon, with the cheque card's own warnings, and the caps furthest along. */}
-      {(due.length > 0 || plans.budgets.length > 0) && (
+      {(due.length > 0 || duesNow || plans.budgets.length > 0) && (
         <section class="tab-section">
           <TabSectionHead tab="BUDGET" onOpen={() => selectTab('BUDGET')} />
-          <FutureSummary due={due} budgets={plans.budgets} custom={customGlyphs(view.categories)} />
+          <FutureSummary due={due} month={duesNow} budgets={plans.budgets} custom={customGlyphs(view.categories)} />
         </section>
       )}
       {/* دارایی: the total against the dollar, and what it is made of — with what its Toman share cost. */}
@@ -393,16 +402,40 @@ const TAB_FA: Record<TabId, string> = { HOME: 'خانه', LEDGER: 'دفتر', BU
 const FUTURE_ROWS = 4;
 const FUTURE_CAPS = 3;
 
-/** آینده at a glance (Home.kt FutureSummary): what falls due soon, then the caps furthest along. */
-function FutureSummary({ due, budgets, custom }: { due: DueItem[]; budgets: BudgetProgress[]; custom: Record<string, CategoryGlyph> }) {
+/**
+ * آینده at a glance (Home.kt FutureSummary): what falls due soon, then the dues calendar's door with
+ * the month as a whole, then the caps furthest along. Not a strip of the week's days: the rows already
+ * say when each due falls, in words; what they cannot say is the month, and that is the calendar's line.
+ */
+function FutureSummary({ due, month, budgets, custom }: {
+  due: DueItem[]; month: DuesMonth | null; budgets: BudgetProgress[]; custom: Record<string, CategoryGlyph>;
+}) {
   const today = useTehranDay();
   const caps = [...budgets].sort((a, b) => b.percent - a.percent).slice(0, FUTURE_CAPS);
   return (
     <div class="future">
       {due.slice(0, FUTURE_ROWS).map((item) => <DueRow key={`${item.title}:${item.day}`} item={item} today={today} />)}
-      {caps.length > 0 && due.length > 0 && <span class="future-gap" />}
+      {month && <DuesHomeDoor month={month} />}
+      {caps.length > 0 && (due.length > 0 || month) && <span class="future-gap" />}
       {caps.map((b) => <BudgetLine key={b.goal.id} budget={b} custom={custom} />)}
     </div>
+  );
+}
+
+/**
+ * The dues calendar's door (Home.kt DuesHomeDoor), in the rows' own make: a `primaryContainer` disc —
+ * a door, never a control — with the calendar's mark, its name, the month in a line, and the chevron.
+ */
+function DuesHomeDoor({ month }: { month: DuesMonth }) {
+  return (
+    <button type="button" class="due-row" onClick={() => openPage('dues')}>
+      <span class="due-mark door"><CategoryIcon glyph="INSTALMENT" size={20} /></span>
+      <span class="grow due-text">
+        <span class="due-title">تقویم سررسیدها</span>
+        <span class="due-line">{duesHomeFa(month)}</span>
+      </span>
+      <Chevron size={18} />
+    </button>
   );
 }
 
