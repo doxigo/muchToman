@@ -320,6 +320,25 @@ class PersistenceTest {
     }
 
     @Test
+    fun `per-asset rates are empty on an older phone and ride the backup`() {
+        val prefs = context.getSharedPreferences("muchtoman", 0)
+        prefs.edit().putString("rateHistory", """{"100":90000.0}""").commit()
+        // A phone from before the key: nothing recorded yet, and nothing else disturbed.
+        assertEquals(emptyMap<String, Map<Long, Double>>(), Store(context).assetRates)
+        assertEquals(mapOf(100L to 90_000.0), Store(context).rateHistory)
+
+        val kept = mapOf("gold18" to mapOf(100L to 9e6, 101L to 9.1e6), "btc" to mapOf(101L to 8e9))
+        Store(context).assetRates = kept
+        val exported = exportablePrefs(context)
+        Store(context).assetRates = emptyMap()
+        applyRestoredPrefs(context, exported)
+        assertEquals(kept, Store(context).assetRates)
+        // A backup made before the key restores as nothing recorded, not as this phone's leftovers.
+        applyRestoredPrefs(context, exported - "assetRates")
+        assertEquals(emptyMap<String, Map<Long, Double>>(), Store(context).assetRates)
+    }
+
+    @Test
     fun `a balance she types is kept beside the messages, where a rescan cannot reach it`() = runBlocking {
         DurableDb.builder(context, "typed-anchor.db").build().use { db ->
             migrateAnchorsFromPrefs(emptyList(), db, now)

@@ -660,7 +660,7 @@ private fun EmptyReport(body: String) {
  * It takes the verdict's colour, so the line and the figure above it can never disagree.
  */
 @Composable
-private fun HistoryChart(
+internal fun HistoryChart(
     points: List<Pair<Long, Double>>,
     tone: Color,
     modifier: Modifier = Modifier,

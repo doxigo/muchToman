@@ -222,8 +222,21 @@ export interface Holding {
   label: string;
   /** Blank on rows from before per-row ids; `key` falls back to the type. */
   id: string;
+  /**
+   * What she paid for it, all of it, in Rial; the Tehran day she bought it; and how much of the asset
+   * that figure bought (Data.kt Holding). Read only by the holding's sheet (paid.ts) — never the total,
+   * the history or the family share. Absent on everything saved before them, and when she left them empty.
+   */
+  paidRial?: number | null;
+  boughtOn?: number | null;
+  paidFor?: number | null;
 }
 export const holdingKey = (h: Holding): string => h.id || h.typeId;
+/**
+ * «می‌خوام بخرم» (Wishlist.kt Wanted): an asset and how much, with her own name for it. Its own list
+ * (the `wanted` pref), never a flag on Holding, so nothing that counts her money can read it.
+ */
+export interface Wanted { typeId: string; amount: number; label: string; id: string }
 
 export interface WalletOption { network: string; networkFa: string; contract: string }
 export interface Coin { id: string; name: string; en: string; icon: string; wallets: WalletOption[] }
@@ -254,6 +267,10 @@ export interface Prefs {
   /** UTC epoch day → Toman total, ≤ 400 days (Data.kt recordDay). */
   history: Record<string, number>;
   rateHistory: Record<string, number>;
+  /** Asset id → UTC epoch day → Toman per unit, for each holding's chart (data.ts recordRates). Hers, so backed up. */
+  assetRates: Record<string, Record<string, number>>;
+  /** «می‌خوام بخرم» (wishlist.ts). Hers, so backed up; absent before it existed, which is an empty list. */
+  wanted: Wanted[];
   lockEnabled: boolean;
   familyTotal: boolean;
   /** Whether گزارش‌ها states every figure in dollars (Data.kt reportUsd). */
@@ -315,6 +332,8 @@ export const PREF_DEFAULTS: Prefs = {
   rates: null,
   history: {},
   rateHistory: {},
+  assetRates: {},
+  wanted: [],
   lockEnabled: false,
   familyTotal: false,
   reportUsd: false,

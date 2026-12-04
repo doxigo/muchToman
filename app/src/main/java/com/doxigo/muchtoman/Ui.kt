@@ -403,6 +403,9 @@ private fun AppScreens(
     // خانه's circle and دارایی's title pill: one door to the picker.
     val addAsset: () -> Unit = { adding = true; vm.refreshStocksForPicker() }
     var editing by remember { mutableStateOf<Editing?>(null) }
+    // «می‌خوام بخرم»: the picker, then one item's sheet — see `WishlistUi.kt`.
+    var addingWish by remember { mutableStateOf(false) }
+    var wishing by remember { mutableStateOf<Editing?>(null) }
     // Saveable, like tab and transactionRef below: these four are *where she is standing*, and
     // a process death that threw her from دسته‌بندی‌ها back to the asset list read as the app
     // restarting itself. (The manifest's ponytail about half-typed sheet text still stands for a
@@ -1471,6 +1474,15 @@ private fun AppScreens(
                 item { MissingNote(state.totals.missing, state.coins, state.stocks) }
             }
 
+            // What she means to buy, under what she has — never in the total above it.
+            if (portfolio && (state.wanted.isNotEmpty() || state.listHoldings.isNotEmpty())) {
+                wishlistItems(
+                    state.wanted, effective, dynamicTypes,
+                    onOpen = { wishing = Editing(it.typeId, it.id) },
+                    onAdd = { addingWish = true; vm.refreshStocksForPicker() },
+                )
+            }
+
             // What the family shares back, under her own inventory: one band per member, their
             // names and their prices exactly as sent. Absent entirely until somebody shares.
             if (portfolio && state.familyAssets.isNotEmpty()) {
@@ -1549,6 +1561,52 @@ private fun AppScreens(
         )
     }
 
+    if (addingWish) {
+        // Cash is not something one buys.
+        val available = remember(state.coins, state.stocks) { catalog(state.coins, state.stocks).filterNot { it.id == TOMAN_ID } }
+        PickTypeSheet(
+            all = available,
+            already = state.wanted.groupingBy { it.typeId }.eachCount(),
+            onDismiss = { addingWish = false },
+            onPick = { addingWish = false; wishing = Editing(it, newHoldingId()) },
+            title = "چی می‌خوای بخری؟",
+        )
+    }
+
+    wishing?.let { (typeId, id) ->
+        val item = state.wanted.firstOrNull { it.id == id }
+        val type = resolveType(typeId, dynamicTypes)
+        WantedSheet(
+            id = id,
+            type = type,
+            item = item,
+            rate = effective[typeId],
+            rateSeries = remember(typeId, state.assetRates, state.rateHistory, state.rates, state.tse) {
+                rateSeries(
+                    typeId, state.assetRates, state.rateHistory,
+                    state.rates.toman[typeId] ?: state.tse.toman[typeId],
+                    System.currentTimeMillis() / DAY_MS,
+                )
+            },
+            rateHistory = state.rateHistory,
+            usdNow = effective["usd"],
+            onSave = { vm.setWanted(it); wishing = null },
+            onBuy = { w, rial, day ->
+                vm.buyWanted(w, rial, day)
+                wishing = null
+                notices.show(wantedMovedFa(w.nameOr(type.fa)))
+            },
+            onDelete = {
+                item?.let { w ->
+                    vm.removeWanted(w.id)
+                    notices.show("از فهرست پاک شد", "برگردون") { vm.setWanted(w) }
+                }
+                wishing = null
+            },
+            onDismiss = { wishing = null },
+        )
+    }
+
     editing?.let { (typeId, key) ->
         val held = state.holdings.firstOrNull { it.key == key }
         EditSheet(
@@ -1577,7 +1635,17 @@ private fun AppScreens(
             },
             onRate = { r -> vm.setOverride(typeId, r) },
             onLabel = { name -> vm.setLabel(key, name) },
+            rateHistory = state.rateHistory,
+            usdNow = effective["usd"],
+            onPaid = { rial, day, covers -> vm.setPaid(key, rial, day, covers) },
             onDismiss = { editing = null },
+            rateSeries = remember(typeId, state.assetRates, state.rateHistory, state.rates, state.tse) {
+                rateSeries(
+                    typeId, state.assetRates, state.rateHistory,
+                    state.rates.toman[typeId] ?: state.tse.toman[typeId],
+                    System.currentTimeMillis() / DAY_MS,
+                )
+            },
             // Something she can hand over by the unit — cash, coins, gold, a currency — that she
             // counts by hand; a wallet's figure is the chain's, and a house is not lent by the gram.
             onLend = {

@@ -11,6 +11,7 @@ import {
   isWalletContractFormatValid, listHoldings, mergeRates, nameOr, rebaseHistory, recordDay, refreshWallets,
   reinstateHolding, removeHolding, sanitizeRates, setExcluded, setHolding, setLabel, setOverride, snapshotDay,
   snapshotHistory, walletErrorMessage, wealthStatus, timeoutSignal, usdHistory, changeAcross, dollarLens, heldTomanCostUsd,
+  DAILY_RATE_DAYS, rateMoveFa, rateSeries, rateSpokenFa, rateWindow, recordRates,
 } from '../src/data';
 import type { Totals } from '../src/data';
 import { DAY_MS } from '../src/jalali';
@@ -210,16 +211,81 @@ describe('snapshot gate', () => {
   });
   it("the dollar rate is recorded on the total's gate, never beside a refused day", () => {
     const list = [H('usd', 10)];
-    const good = snapshotDay({}, {}, list, { usd: 100 }, now, now)!;
+    const good = snapshotDay({}, {}, list, { usd: 100 }, now, now, {}, { usd: 100 })!;
     expect(good.history[100]).toBe(1_000);
     expect(good.rates[100]).toBe(100);
-    expect(snapshotDay({}, {}, list, { usd: 100 }, now - 25 * 60 * 60_000, now)).toBeNull();
+    expect(snapshotDay({}, {}, list, { usd: 100 }, now - 25 * 60 * 60_000, now, {}, { usd: 100 })).toBeNull();
     const kept = { 90: 90_000 };
-    expect(snapshotDay({}, kept, [H(TOMAN_ID, 5)], { [TOMAN_ID]: 1 }, now, now)!.rates).toEqual(kept);
+    expect(snapshotDay({}, kept, [H(TOMAN_ID, 5)], { [TOMAN_ID]: 1 }, now, now, {}, {})!.rates).toEqual(kept);
   });
   it('the day key is the UTC epoch day, exactly now / DAY_MS', () => {
     const late = 100 * DAY_MS + DAY_MS - 1;
     expect(Object.keys(snapshotHistory({}, [H('usd', 1)], { usd: 1 }, late, late)!)).toEqual(['100']);
+  });
+});
+
+describe('per-asset rates (SnapshotTest)', () => {
+  const now = 100 * DAY_MS + 5_000;
+  it('each asset she holds gets today\'s market rate, the dollar and Toman keep out', () => {
+    const list = [H('gold18', 2), H('btc', 0.1), H('usd', 5), H(TOMAN_ID, 9)];
+    const effective = { gold18: 9_000_000, btc: 8e9, usd: 100_000, [TOMAN_ID]: 1 };
+    const live = { gold18: 8_900_000, btc: 8e9, usd: 100_000 };
+    const good = snapshotDay({}, {}, list, effective, now, now, {}, live)!;
+    expect(good.assets).toEqual({ gold18: { 100: 8_900_000 }, btc: { 100: 8e9 } });
+    expect(good.rates[100]).toBe(100_000);
+    expect(snapshotDay({}, {}, list, effective, now - 25 * 60 * 60_000, now, good.assets, live)).toBeNull();
+    // A set of ids, not the holdings: something she does not hold is recorded when asked for.
+    expect(Object.keys(snapshotDay({}, {}, list, effective, now, now, {}, { ...live, eur: 110_000 }, ['eur'])!.assets)).toEqual(['eur']);
+  });
+  it('a day with no live rate records nothing for that asset, never a zero', () => {
+    const kept = { btc: { 99: 7e9 } };
+    expect(recordRates(kept, ['btc', 'eth', 'sol', 'doge', 'constructor'], { eth: 0, sol: NaN, doge: -1 }, 100)).toEqual(kept);
+    expect(recordRates(recordRates({}, ['btc'], { btc: 1 }, 100), ['btc'], { btc: 2 }, 100)).toEqual({ btc: { 100: 2 } });
+  });
+  it('old points thin to one a week and leave at the horizon, held or not', () => {
+    const today = 2_000;
+    const daily: Record<string, number> = {};
+    for (let d = today - 500; d <= today; d++) daily[d] = d;
+    const sold = Object.fromEntries(Object.entries(daily).filter(([d]) => Number(d) < today - 300));
+    const next = recordRates({ btc: daily, sold }, ['btc'], { btc: 1 }, today);
+    const btc = Object.keys(next.btc).map(Number);
+    for (let d = today - DAILY_RATE_DAYS + 1; d <= today; d++) expect(btc).toContain(d);
+    const old = btc.filter((d) => d <= today - DAILY_RATE_DAYS);
+    expect(new Set(old.map((d) => Math.floor(d / 7))).size).toBe(old.length);
+    expect(old.every((d) => d > today - HISTORY_KEEP_DAYS && (d % 7 === 6 || d === today - DAILY_RATE_DAYS))).toBe(true);
+    // The two platforms keep the same days.
+    expect(old.length).toBe(53);
+    expect(Object.keys(next.sold).every((d) => Number(d) > today - HISTORY_KEEP_DAYS)).toBe(true);
+    expect(recordRates(next, [], {}, today + 200)).not.toHaveProperty('sold');
+  });
+  it('an asset\'s chart reads its own days, the dollar\'s its existing series', () => {
+    const assetRates = { btc: { 90: 7e9, 91: 0 } };
+    expect(rateSeries('btc', assetRates, {}, 8e9, 100)).toEqual({ 90: 7e9, 100: 8e9 });
+    expect(rateSeries('usd', assetRates, { 90: 90_000 }, null, 100)).toEqual({ 90: 90_000 });
+    expect(rateSeries('eur', assetRates, {}, null, 100)).toEqual({});
+    // Old or hand-edited stores: anything that is not a rate drops out rather than charting.
+    expect(rateSeries('btc', { btc: { 90: 'x', 91: 5 } as never }, {}, null, 100)).toEqual({ 91: 5 });
+  });
+  it('the change is said in words and a truncated percent', () => {
+    const today = 1_000;
+    const month: Record<string, number> = {};
+    for (let d = today - 40; d <= today; d++) month[d] = 100;
+    const at = (v: number) => ({ ...month, [today]: v });
+    const full = rateWindow(at(112.9), today, 30, true)!;
+    expect(full.full).toBe(true);
+    expect(full.points[0][0]).toBe(today - 30);
+    expect(rateMoveFa(full, '۳۰ روز')).toBe('۳۰ روز: ۱۲٪ بالا رفته');
+    expect(rateMoveFa(rateWindow(at(87.1), today, 30)!, '۳۰ روز')).toBe('۳۰ روز: ۱۲٪ پایین اومده');
+    expect(rateMoveFa(rateWindow(at(100.5), today, 30)!, '۳۰ روز')).toBe('۳۰ روز: کمتر از ۱٪ بالا رفته');
+    expect(rateMoveFa(rateWindow(at(100), today, 30)!, '۳۰ روز')).toBe('۳۰ روز: ثابت مونده');
+    const short = { [today - 10]: 100, [today]: 150 };
+    const partial = rateWindow(short, today, 30, true)!;
+    expect(partial.full).toBe(false);
+    expect(rateMoveFa(partial, '۳۰ روز')).toBe('۱۰ روز: ۵۰٪ بالا رفته');
+    expect(rateWindow(short, today, 365)).toBeNull();
+    expect(rateWindow({ [today]: 1 }, today, 30, true)).toBeNull();
+    expect(rateMoveFa(rateWindow({ [today - 366]: 50, [today]: 100 }, today, 365)!, 'یک سال')).toBe('یک سال: ۱۰۰٪ بالا رفته');
+    expect(rateSpokenFa('طلا', full, rateMoveFa(full, '۳۰ روز'))).toBe('نمودار نرخ طلا، ۳۰ روز: ۱۲٪ بالا رفته؛ از ۱۰۰ به ۱۱۲ تومان.');
   });
 });
 
@@ -478,6 +544,20 @@ describe('actions', () => {
     setPref('history', {});
     setPref('rateHistory', {});
     setPref('holdings', [H('usd', 10), H('gold', 70, { id: 'g' })]);
+  });
+
+  it('an edit records each held asset\'s market rate beside the dollar\'s, and a restore carries it', async () => {
+    setPref('assetRates', {});
+    setOverride('gold', 150); // hers, not the market's: the chart keeps the Worker's 100
+    const today = String(Math.trunc(Date.now() / DAY_MS));
+    expect(pref('assetRates')).toEqual({ gold: { [today]: 100 } });
+    const { browserPayload, restoredSnapshot } = await import('../src/backup');
+    const { prefs } = await browserPayload();
+    expect(prefs.assetRates).toEqual({ gold: { [today]: 100 } });
+    // A file from before the key restores as nothing recorded, not as this browser's leftovers.
+    const before = Object.fromEntries(Object.entries(prefs).filter(([k]) => k !== 'assetRates'));
+    const older = restoredSnapshot({ pwa: 1, prefs: before, tables: {} }, { prefs: { assetRates: { btc: { 1: 1 } } }, tables: {} });
+    expect(older.prefs.assetRates).toBeUndefined();
   });
 
   it('an edit records today, and setting aside rebases the history instead of stepping it', () => {

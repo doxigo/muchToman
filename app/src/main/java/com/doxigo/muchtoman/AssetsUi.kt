@@ -114,7 +114,7 @@ import kotlinx.coroutines.delay
  * 12sp line that a long address truncates.
  */
 @Composable
-private fun AssetIcon(type: AssetType, size: Dp = 44.dp, network: String? = null) {
+internal fun AssetIcon(type: AssetType, size: Dp = 44.dp, network: String? = null) {
     // Tinted by kind rather than one grey for all. It only ever shows behind the drawn and
     // letter fallbacks — a coin's own logo covers it — which is exactly where a list of
     // eleven identical grey discs was hardest to scan.
@@ -670,6 +670,7 @@ internal fun PickTypeSheet(
     already: Map<String, Int>,
     onDismiss: () -> Unit,
     onPick: (String) -> Unit,
+    title: String = "چی می‌خوای اضافه کنی؟",
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     val q = query.trim()
@@ -710,7 +711,7 @@ internal fun PickTypeSheet(
                 .imePadding()
                 .padding(horizontal = Space.xl)
         ) {
-            SheetTitle("چی می‌خوای اضافه کنی؟")
+            SheetTitle(title)
 
             OutlinedTextField(
                 value = query,
@@ -911,6 +912,12 @@ internal fun EditSheet(
     onDismiss: () -> Unit,
     /** «به کسی قرض دادم» — null where this holding is not something one lends. See `Loans.kt`. */
     onLend: (() -> Unit)? = null,
+    /** «چند خریدی؟» — the dollar on each day, today's, and the save. See `PaidUi.kt`. */
+    rateHistory: Map<Long, Double> = emptyMap(),
+    usdNow: Double? = null,
+    onPaid: (paidRial: Long?, boughtOn: Long?, paidFor: Double?) -> Unit = { _, _, _ -> },
+    /** Its rate day by day, for [RateTrend] — see [rateSeries]. */
+    rateSeries: Map<Long, Double> = emptyMap(),
 ) {
     // Cash, a bank and a house are typed as money, so in her unit ([showRial]). Everything below
     // works in what the field holds; only this seed and the save convert.
@@ -987,6 +994,13 @@ internal fun EditSheet(
     // Nothing to write to while adding: there is no row until ذخیره makes one, and that path
     // calls this itself, in order.
     val nameIt = { if (labelText.trim() != holding?.label.orEmpty()) onLabel(labelText) }
+    // Cash has no price to have paid: Toman is Toman.
+    val buys = type.id != TOMAN_ID
+    val paid = rememberPaidDraft(key, holding)
+    val today = rememberTehranDay()
+    val amountHeld = amount?.let { if (inMoney) tomanOfShown(it) else it }
+    // After the amount, like the name: while adding there is no row to write to until then.
+    val paidIt = { onPaid(paid.paidRial, paid.boughtOn, paidForOnSave(paid.paidRial, paid.edited, amountHeld, holding, inMoney)) }
 
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
@@ -1496,6 +1510,10 @@ internal fun EditSheet(
                 }
             }
 
+            if (buys) PaidSection(paid, type, holding, amountHeld, previewRate, rateHistory, usdNow, today)
+            // A holding priced by a market, not one she values in Toman herself.
+            if (holding != null && !type.valuedInToman) RateTrend(holding.nameOr(type.fa), rateSeries)
+
             if (current != null) {
                 Spacer(Modifier.height(Space.m))
                 // toggleable on the row: label and switch become one named control, and the
@@ -1544,7 +1562,9 @@ internal fun EditSheet(
                     // and while adding there is no such row until this save makes one.
                     if (source == AmountSource.MANUAL) {
                         manualSubmitted = true
-                        if (manualAmount != null) close { onSaveManual(if (inMoney) tomanOfShown(manualAmount) else manualAmount); nameIt() }
+                        if (manualAmount != null && paid.ok(today)) {
+                            close { onSaveManual(if (inMoney) tomanOfShown(manualAmount) else manualAmount); nameIt(); paidIt() }
+                        }
                     } else {
                         // Never null here: the network choice always holds one of its options.
                         val option = selectedWallet ?: return@PillButton
@@ -1552,8 +1572,8 @@ internal fun EditSheet(
                             localWalletError = "آدرس عمومی کیف پول رو وارد کن."
                         } else if (!isWalletAddressFormatValid(option.network, walletAddress)) {
                             localWalletError = "این آدرس با شبکه انتخاب‌شده جور نیست."
-                        } else {
-                            onSaveWallet(option, walletAddress.trim()) { nameIt(); close(onDismiss) }
+                        } else if (paid.ok(today)) { // otherwise the purchase fields say why, under themselves
+                            onSaveWallet(option, walletAddress.trim()) { nameIt(); paidIt(); close(onDismiss) }
                         }
                     }
                 },

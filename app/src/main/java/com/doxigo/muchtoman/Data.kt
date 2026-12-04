@@ -52,6 +52,20 @@ data class Holding(
      * asset id was the identity; [key], not this, is what anything else should compare.
      */
     val id: String = "",
+    /**
+     * What she paid for it, all of it, in Rial — her own statement, read only by the holding's sheet
+     * (`Paid.kt`): not the total, the history, the widget, the reports or the family share. Null on
+     * every holding saved before this existed, and whenever she leaves «چند خریدی؟» empty.
+     */
+    val paidRial: Long? = null,
+    /** The Tehran day she bought it, so the gain can be read in that day's dollars. Null: not said. */
+    val boughtOn: Long? = null,
+    /**
+     * How much of the asset [paidRial] bought — the amount on the sheet when she wrote it — so an
+     * amount that moves later (a wallet read, a loan) is costed at the same average. Null covers
+     * whatever the amount is, and always for a holding valued in Toman, whose amount is a valuation.
+     */
+    val paidFor: Double? = null,
 ) {
     /** What to print for this holding. Never blank: the asset's own name is the fallback. */
     fun nameOr(default: String): String = label.ifBlank { default }
@@ -430,8 +444,50 @@ fun snapshotHistory(
 
 const val WALLET_SNAPSHOT_MAX_AGE_MS = 10 * 60_000L
 
-/** What one recordable day adds to the two histories — see [snapshotDay]. */
-data class DayRecord(val history: Map<Long, Double>, val rates: Map<Long, Double>)
+/** What one recordable day adds to the histories — see [snapshotDay]. [assets] is [Store.assetRates]. */
+data class DayRecord(
+    val history: Map<Long, Double>,
+    val rates: Map<Long, Double>,
+    val assets: Map<String, Map<Long, Double>>,
+)
+
+/** How many recent days [recordRates] keeps every point of: the sheet's 30 days and their edge. */
+const val DAILY_RATE_DAYS = 35
+
+/**
+ * Today's rate for every asset in [ids], one point a day per asset beside the dollar's
+ * [Store.rateHistory] — which keeps its own series, so "usd" is skipped here, as is everything
+ * priced in Toman by definition. [live] is the market's rates only, never her overrides: the
+ * sheet's chart is what the asset did, and a rate she typed would chart a flat line of her own.
+ * An asset with no live rate today records nothing (never a zero, which would chart a crash).
+ *
+ * ponytail: at one point a day, 30 assets × [HISTORY_KEEP_DAYS] is 12,000 points — about 360 KB
+ * of JSON in the prefs XML (every quote escaped), rewritten whole by every apply() of any pref.
+ * So past [DAILY_RATE_DAYS] a series keeps one point a week (the last day of each epoch week),
+ * which is ~87 points an asset: ~80 KB at 30 assets, ~13 KB at a typical five. The year chart
+ * loses nothing it could draw at a phone's width. A file of its own if anyone holds hundreds.
+ *
+ * Every series is pruned to the horizon on each call, held or not, so an asset she sold ages out.
+ */
+fun recordRates(
+    series: Map<String, Map<Long, Double>>,
+    ids: Set<String>,
+    live: Map<String, Double>,
+    epochDay: Long,
+): Map<String, Map<Long, Double>> {
+    val next = series.toMutableMap()
+    for (id in ids) {
+        if (id == "usd" || id in TOMAN_BY_DEFINITION) continue
+        val rate = live[id]?.takeIf { it > 0.0 && it.isFinite() } ?: continue
+        next[id] = next[id].orEmpty() + (epochDay to rate)
+    }
+    val horizon = epochDay - HISTORY_KEEP_DAYS
+    val daily = epochDay - DAILY_RATE_DAYS
+    return next.mapValues { (_, days) ->
+        val weekly = days.keys.filter { it in (horizon + 1)..daily }.groupBy { it / 7 }.values.mapTo(HashSet()) { it.max() }
+        days.filterKeys { it > daily || it in weekly }
+    }.filterValues { it.isNotEmpty() }
+}
 
 /**
  * Today's total and today's dollar rate, recorded together or not at all.
@@ -454,6 +510,12 @@ fun snapshotDay(
     ratesUpdatedAt: Long,
     now: Long,
     stocksUpdatedAt: Long = now,
+    // Required, not defaulted: a caller that forgot them would write an empty map over every
+    // series. The per-asset rates ride the same gate as the dollar's, for the dollar's reason.
+    assetRates: Map<String, Map<Long, Double>>,
+    live: Map<String, Double>,
+    /** Whose rates to keep — today the types on the list; see [recordRates]. */
+    ids: Set<String> = list.mapTo(HashSet()) { it.typeId },
 ): DayRecord? {
     val next = snapshotHistory(history, list, rates, ratesUpdatedAt, now, stocksUpdatedAt)
         ?: return null
@@ -461,6 +523,7 @@ fun snapshotDay(
     return DayRecord(
         next,
         if (usd == null) rateHistory else recordDay(rateHistory, now / DAY_MS, usd),
+        recordRates(assetRates, ids, live, now / DAY_MS),
     )
 }
 
@@ -554,6 +617,60 @@ fun changeAcross(points: List<Pair<Long, Double>>): Change? {
     val delta = points.last().second - base
     return Change(delta, if (base > 0) delta / base * 100 else null, day)
 }
+
+/**
+ * An asset's rate as its sheet charts it: what [recordRates] kept — the dollar's own
+ * [Store.rateHistory] for "usd" — closed with today's [live] rate, so the line ends where the
+ * row's figure does. Only real rates; anything else a stored map might hold drops out.
+ */
+fun rateSeries(
+    id: String,
+    assetRates: Map<String, Map<Long, Double>>,
+    rateHistory: Map<Long, Double>,
+    live: Double?,
+    today: Long,
+): Map<Long, Double> {
+    val recorded = if (id == "usd") rateHistory else assetRates[id].orEmpty()
+    return (live?.let { recorded + (today to it) } ?: recorded).filterValues { it > 0.0 && it.isFinite() }
+}
+
+/** One window of an asset's rate: its points oldest first, and whether they reach the window's edge. */
+data class RateWindow(val points: List<Pair<Long, Double>>, val change: Change, val full: Boolean)
+
+/**
+ * The last [windowDays] of [series], from [changeOver]'s own day when the series reaches it. A
+ * [partial] window settles for what it has (the 30 days of an asset held for ten); a whole one
+ * (the year) is null until there is a year. Null too under two points: nothing to draw yet.
+ */
+fun rateWindow(series: Map<Long, Double>, today: Long, windowDays: Int, partial: Boolean = false): RateWindow? {
+    val edge = changeOver(series, today, windowDays, 0.0)?.sinceDay
+    val since = edge ?: series.keys.filter { it >= today - windowDays }.minOrNull()?.takeIf { partial } ?: return null
+    val points = series.filterKeys { it >= since }.toSortedMap().map { it.key to it.value }
+    return changeAcross(points)?.let { RateWindow(points, it, edge != null) }
+}
+
+/**
+ * «۳۰ روز: ۱۲٪ بالا رفته» — the window's move in words, its percent truncated like every figure.
+ * A window short of its edge names the days it really covers («۱۰ روز: …»), and a move under a
+ * whole percent says so rather than printing «۰٪».
+ */
+fun rateMoveFa(window: RateWindow, windowFa: String): String {
+    val label = if (window.full) windowFa
+    else "${faNumber((window.points.last().first - window.points.first().first).toDouble())} روز"
+    val delta = window.change.delta
+    val way = if (delta > 0) "بالا رفته" else "پایین اومده"
+    val percent = abs(window.change.percent ?: 0.0)
+    return "$label: " + when {
+        delta == 0.0 -> "ثابت مونده"
+        percent < 1 -> "کمتر از ۱٪ $way"
+        else -> "${faNumber(percent)}٪ $way"
+    }
+}
+
+/** The chart said as one sentence, for a screen reader: whose rate, the move, from what to what. */
+fun rateSpokenFa(assetFa: String, window: RateWindow, move: String): String =
+    "نمودار نرخ $assetFa، $move؛ از ${faCompact(window.points.first().second)} " +
+        "به ${faCompact(window.points.last().second)} $moneyUnit."
 
 /**
  * Her total against the dollar over one window, in percent: what the Toman figure did, what the
@@ -1158,6 +1275,23 @@ class Store(context: Context) {
         get() = read("rateHistory", emptyMap())
         set(v) = write("rateHistory", v)
 
+    /**
+     * One rate per day for each asset she holds, keyed by asset id — written by [recordRates]
+     * beside [rateHistory] and on its gate, for the chart on each holding's sheet. Absent on every
+     * phone before it existed, which reads as nothing recorded yet. Hers, so exported.
+     */
+    var assetRates: Map<String, Map<Long, Double>>
+        get() = read("assetRates", emptyMap())
+        set(v) = write("assetRates", v)
+
+    /**
+     * «می‌خوام بخرم» — see `Wishlist.kt`. A key of its own, not a field on [holdings], so nothing that
+     * reads her money can read it. Absent on every phone before it existed: an empty list. Hers, so exported.
+     */
+    var wanted: List<Wanted>
+        get() = read("wanted", emptyList())
+        set(v) = write("wanted", v)
+
     /** When [fetchUsdHistory] was last asked, so it is asked at most once a day. This phone's own. */
     var usdHistoryAt: Long
         get() = prefs.getLong("usdHistoryAt", 0L)
@@ -1354,11 +1488,11 @@ class Store(context: Context) {
  * key is a deliberate decision here rather than a drive-by.
  */
 val EXPORTED_PREFS: List<String> = listOf(
-    "holdings", "overrides", "history", "rateHistory", "bankAccounts", "disabledBanks",
+    "holdings", "overrides", "history", "rateHistory", "assetRates", "bankAccounts", "disabledBanks",
     "seenSms", "smsScannedTo", "smsSchema", "smsFoldNeedsRefresh", "extraBankNumbers",
     "name", "themeMode", "lockEnabled", "widgetLock", "onboarded", "smsEnabled",
     "dismissedUpdate", "reportExcluded", "ledgerStartsOn", "installmentReminder", "loans", "notifyScannedTo",
-    "quipTone", "showRial", "textSize",
+    "quipTone", "showRial", "textSize", "wanted",
 )
 
 /**
