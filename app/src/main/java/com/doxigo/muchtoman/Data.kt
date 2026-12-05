@@ -1283,6 +1283,18 @@ class Store(context: Context) {
         get() = stocksBlob.get()
         set(v) = stocksBlob.set(v)
 
+    private val carCatalogBlob = CachedBlob(
+        "carCatalog",
+        decode = { JSON.decodeFromString<CarCatalog>(it) },
+        encode = { JSON.encodeToString(it) },
+        fallback = { CarCatalog() },
+    )
+
+    /** The car picker's lists as `/cars/catalog` last sent them — see `Cars.kt`. Empty until a car's sheet asks. */
+    var carCatalog: CarCatalog
+        get() = carCatalogBlob.get()
+        set(v) = carCatalogBlob.set(v)
+
     /** The release she has already waved off, so the note does not come back every time. */
     var dismissedUpdate: String
         get() = prefs.getString("dismissedUpdate", "").orEmpty()
@@ -1638,7 +1650,7 @@ val EXPORTED_PREFS: List<String> = listOf(
  * in Ledger.kt): a restored phone is a new device and must re-pair, or two phones would write to
  * the household as one.
  */
-val EXCLUDED_PREFS: List<String> = listOf("rates", "stocks", "budgetMarks", "filingMark", "installmentMarks", "quipsSeen", "quietMark", "summaryDay")
+val EXCLUDED_PREFS: List<String> = listOf("rates", "stocks", "carCatalog", "budgetMarks", "filingMark", "installmentMarks", "quipsSeen", "quietMark", "summaryDay")
 
 /**
  * One preference as the backup stores it, or null for a shape [Store] never writes. Pure, so the

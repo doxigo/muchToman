@@ -1,8 +1,12 @@
 package com.doxigo.muchtoman
 
 import android.content.Context
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -40,6 +44,8 @@ class CarsTest {
         assertEquals(1.5e9, computeTotals(held, rates).toman, 0.0)
         // Nothing to ask the market about, and nothing a quote could change.
         assertEquals(emptySet<String>(), carPaths(held, Store(context).wanted))
+        // No list kept either: only a car's own sheet asks for one.
+        assertEquals(CarCatalog(), Store(context).carCatalog)
         assertEquals(held, priceCars(held, mapOf(peugeot.path to quote)))
     }
 
@@ -52,7 +58,7 @@ class CarsTest {
         assertEquals(peugeot.copy(trim = "تیپ 3", pricedAt = quote.updatedAt), car.car)
         assertEquals(held[1], priced[1])
         assertEquals(2_251_000_000.0, computeTotals(priced, rates).toman, 0.0)
-        assertEquals("پژو ۲۰۶ مدل ۱۴۰۲، قیمت بازار", carNoteFa(car.car!!, now))
+        assertEquals("پژو ۲۰۶ مدل ۱۴۰۲، قیمت روز بازار", carNoteFa(car.car!!, now))
 
         Store(context).holdings = priced
         assertEquals(priced, Store(context).holdings)
@@ -74,8 +80,8 @@ class CarsTest {
         }
         assertEquals("پژو ۲۰۶ مدل ۱۴۰۲، قیمت ۵ روز پیش", carNoteFa(peugeot, now))
         assertEquals("قیمت امروز نیومد؛ قیمت ۵ روز پیش نشون داده می‌شه", carStatusFa(peugeot, now))
-        assertEquals("قیمت بازار، ۱ ساعت پیش", carStatusFa(peugeot.copy(pricedAt = now - 3_600_000L), now))
-        assertEquals("قیمت برای تیپ ۳؛ اگه ماشینت تیپ بالاتریه، قیمت رو خودت بنویس.", carTrimFa("تیپ 3"))
+        assertEquals("قیمت روز بازار، ۱ ساعت پیش به‌روز شد", carStatusFa(peugeot.copy(pricedAt = now - 3_600_000L), now))
+        assertEquals("قیمت برای تیپ ۳؛ اگه ماشینت تیپ بالاتریه، «دستی» رو بزن و قیمت رو خودت بنویس.", carTrimFa("تیپ 3"))
     }
 
     @Test
@@ -103,5 +109,102 @@ class CarsTest {
         assertNull(bought.paidFor)
         // Bought, it is refreshed like any picked car.
         assertEquals(setOf(peugeot.path), carPaths(holdings, wanted))
+    }
+
+    // ─────────────────────────── finding a car ───────────────────────────
+
+    @Serializable
+    private data class SearchCase(val q: String, val within: String? = null, val want: List<String>)
+
+    @Serializable
+    private data class SearchFixture(val about: String, val brands: List<CarBrand>, val cases: List<SearchCase>, val keys: List<List<String>>)
+
+    /** The one fixture both matchers read; pwa/test/cars.test.ts runs the same rows. */
+    private val search = Json.decodeFromString<SearchFixture>(
+        javaClass.getResourceAsStream("/cars/search.json")!!.readBytes().decodeToString(),
+    )
+
+    @Test
+    fun `case, digits, spacing, accents and doubled letters fold into one key`() {
+        for ((given, key) in search.keys) assertEquals(given, key, carKey(given))
+    }
+
+    @Test
+    fun `a brand or a model is found by its Persian name, its Latin one, an alias or its letters spelled out, across brands`() {
+        val index = carIndex(search.brands)
+        assertTrue(search.cases.size > 60)
+        for (case in search.cases) {
+            val got = searchCars(index, case.q, case.within).map { hit -> hit.model?.let { "${hit.brand.id}/${it.id}" } ?: hit.brand.id }
+            assertEquals("«${case.q}»" + (case.within?.let { " in $it" } ?: ""), case.want, got)
+        }
+    }
+
+    @Test
+    fun `a number in a Latin name is written as the car does, and one standing alone in Persian digits`() {
+        assertEquals("پژو ۲۰۶", carText("پژو 206"))
+        assertEquals("فولکس ID4", carText("فولکس ID4"))
+        assertEquals("ام وی ام X22", carText("ام وی ام X22"))
+        assertEquals("تیپ ۲ نیمه فول", carText("تیپ 2 نیمه فول"))
+        assertEquals("فولکس ID4 مدل ۲۰۲۴", carNameFa(CarLink("volkswagen", "id4", 2024, "فولکس ID4", "پیور", now)))
+        assertEquals("۱۱ ماشین", carCountFa(11))
+    }
+
+    // ─────────────────────────── the catalogue, kept ───────────────────────────
+
+    /** [wantedCarCatalog] over a source that answers [answer], counting the asks. */
+    private fun want(kept: CarCatalog, at: Long, answer: Result<List<CarBrand>>): Pair<CarCatalog, Int> {
+        var asked = 0
+        val got = runBlocking { wantedCarCatalog(kept, at) { asked++; answer } }
+        return got to asked
+    }
+
+    @Test
+    fun `the catalogue is asked for once, kept, and read back without a fetch until it is a week old`() {
+        val brands = search.brands
+        val (first, asked) = want(CarCatalog(), now, Result.success(brands))
+        assertEquals(1, asked)
+        assertEquals(CarCatalog(now, brands), first)
+        Store(context).carCatalog = first
+        val kept = Store(context).carCatalog
+        assertEquals(first, kept)
+
+        assertEquals(kept to 0, want(kept, now + CAR_CATALOG_AGE_MS - 1, Result.failure(IllegalStateException("not asked"))))
+        assertFalse(carCatalogStale(kept, now + CAR_CATALOG_AGE_MS - 1))
+        assertTrue(carCatalogStale(kept, now + CAR_CATALOG_AGE_MS))
+        // A clock set back since it was kept would otherwise keep it for ever.
+        assertTrue(carCatalogStale(kept, now - 1))
+        assertTrue(carCatalogStale(CarCatalog(), now))
+        // A week old, it is fetched again and replaced.
+        val old = CarCatalog(now - CAR_CATALOG_AGE_MS, brands.take(1))
+        assertEquals(CarCatalog(now, brands) to 1, want(old, now, Result.success(brands)))
+    }
+
+    @Test
+    fun `a refresh that fails keeps the old list, quietly, and with none kept there is nothing`() {
+        val old = CarCatalog(now - 30 * DAY_MS, search.brands.take(2))
+        val down = Result.failure<List<CarBrand>>(IllegalStateException("HTTP 502"))
+        assertEquals(old to 1, want(old, now, down))
+        assertEquals(CarCatalog() to 1, want(CarCatalog(), now, down))
+        // An answer with nothing to pick is a failure too, never a list that empties the picker.
+        for (body in listOf("""{"updatedAt":3,"brands":[]}""", """{"brands":[{"id":"x","name":"بی‌مدل","models":[]}]}""")) {
+            assertTrue(runCatching { parseCarCatalog(body) }.isFailure)
+        }
+        val parsed = parseCarCatalog(
+            """{"updatedAt":1,"brands":[{"id":"volkswagen","name":" فولکس ","alt":["vw",""],"models":[{"id":"id4","name":"فولکس ID4","from":2021}]},{"id":"","name":"x","models":[{"id":"a","name":"b"}]}]}""",
+        )
+        assertEquals(listOf(CarBrand("volkswagen", "فولکس", listOf("vw"), listOf(CarOption("id4", "فولکس ID4")))), parsed)
+    }
+
+    @Test
+    fun `a car linked before the catalogue existed is priced by the same path, list or no list`() {
+        // Exactly what an older build stored: the ids, the year, the name. No catalogue is consulted.
+        val prefs = context.getSharedPreferences("muchtoman", 0)
+        prefs.edit().clear()
+            .putString("holdings", """[{"typeId":"car","amount":2.0E9,"id":"c","car":{"brand":"irankhodro","model":"peugeot206","year":1402,"name":"پژو 206","trim":"تیپ 2","pricedAt":1}}]""")
+            .commit()
+        val held = Store(context).holdings
+        assertEquals(setOf("irankhodro/peugeot206"), carPaths(held, emptyList()))
+        assertEquals(2_250_000_000.0, priceCars(held, mapOf("irankhodro/peugeot206" to quote)).single().amount, 0.0)
+        assertEquals(CarCatalog(), Store(context).carCatalog)
     }
 }

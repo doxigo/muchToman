@@ -1672,6 +1672,8 @@ private fun AppScreens(
                 wishing = null
             },
             onDismiss = { wishing = null },
+            cars = state.cars,
+            onWantCars = vm::wantCarCatalog,
         )
     }
 
@@ -1690,6 +1692,8 @@ private fun AppScreens(
             onExcluded = { on -> vm.setExcluded(key, on) },
             onSaveManual = { amount -> vm.setHolding(key, typeId, amount); editing = null },
             onSaveCar = { car, toman -> vm.setCar(key, typeId, car, toman); editing = null },
+            cars = state.cars,
+            onWantCars = vm::wantCarCatalog,
             onSaveWallet = { option, address, onSuccess ->
                 vm.connectWallet(key, typeId, option, address, onSuccess)
             },

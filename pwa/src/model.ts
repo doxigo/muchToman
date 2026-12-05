@@ -239,6 +239,12 @@ export interface Holding {
 }
 /** Cars.kt CarLink: `/cars` ids, the year as the source writes it, and when the price in the amount was read. */
 export interface CarLink { brand: string; model: string; year: number; name: string; trim: string; pricedAt: number }
+/** A brand or a model as the catalogue lists it. */
+export interface CarOption { id: string; name: string }
+/** `alt` is what else people call the brand («vw»), sent by the Worker with the list. */
+export interface CarBrand extends CarOption { alt: string[]; models: CarOption[] }
+/** Cars.kt CarCatalog: `/cars/catalog` as this browser last got it, and when. */
+export interface CarCatalog { fetchedAt: number; brands: CarBrand[] }
 export const holdingKey = (h: Holding): string => h.id || h.typeId;
 /**
  * «می‌خوام بخرم» (Wishlist.kt Wanted): an asset and how much, with her own name for it. Its own list
@@ -285,6 +291,8 @@ export interface Prefs {
   reportUsd: boolean;
   /** What خانه's «به دلار» card reads the total in: a LENS_UNITS id (Data.kt Store.lensUnit). */
   lensUnit: string;
+  /** The car picker's brands and models (cars.ts wantCarCatalog) — a cache of a public list, kept out of backups. */
+  carCatalog: CarCatalog | null;
   /** When /usd-history was last asked (data.ts fillRateGaps) — this browser's, kept out of backups. */
   usdHistoryAt: number;
   reportExcluded: string[];
@@ -352,6 +360,7 @@ export const PREF_DEFAULTS: Prefs = {
   familyTotal: false,
   reportUsd: false,
   lensUnit: 'usd',
+  carCatalog: null,
   usdHistoryAt: 0,
   // The pass-through categories — قرض and همسر — sit outside the totals until she says
   // otherwise (Rules.kt PASS_THROUGH_CATEGORIES, Data.kt reportExcluded).

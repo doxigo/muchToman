@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import worker from '../src/index';
+import SEED from '../src/carCatalog.json';
 import BRAND_PAGE from './fixtures/hamrah-brand-irankhodro.html?raw';
 import MODEL_PAGE from './fixtures/hamrah-model-peugeot206.html?raw';
 
@@ -49,6 +50,7 @@ function stub(overrides: Routes = {}) {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 describe('GET /cars', () => {
@@ -168,5 +170,84 @@ describe('GET /cars/<brand>/<model>', () => {
     expect(res.status).toBe(200);
     expect((body.years as unknown[]).length).toBe(5);
     expect(fetched.length).toBe(calls);
+  });
+});
+
+/**
+ * GET /cars/catalog: the picker's lists in one answer. It starts from the list shipped with the
+ * Worker and re-reads a dozen of the oldest brands behind a request once they are a week old.
+ */
+describe('GET /cars/catalog', () => {
+  type Brand = { id: string; name: string; alt?: string[]; models: { id: string; name: string }[] };
+  const DAY = 86_400_000;
+  const at = (days: number) => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(SEED.at + days * DAY); };
+
+  it('answers the shipped list at once, names and aliases and no prices, and asks the source nothing while it is fresh', async () => {
+    at(1);
+    const { get, fetched, cache } = stub();
+    const { res, body } = await get('/cars/catalog');
+    expect(res.status).toBe(200);
+    expect(res.headers.get('cache-control')).toBe('public, max-age=86400');
+    const brands = body.brands as Brand[];
+    expect(brands.length).toBe(SEED.brands.length);
+    const vw = brands.find((b) => b.id === 'volkswagen')!;
+    expect(vw.name).toBe('فولکس');
+    expect(vw.alt).toEqual(['vw', 'فولکس واگن']);
+    expect(vw.models).toContainEqual({ id: 'id4', name: 'فولکس ID4' });
+    // Brands and models and nothing else: no year span, no price, none of the refresh's own marks.
+    expect(Object.keys(vw).sort()).toEqual(['alt', 'id', 'models', 'name']);
+    expect(Object.keys(brands.find((b) => b.id === 'saipa')!).sort()).toEqual(['id', 'models', 'name']);
+    expect(brands.every((b) => b.models.length > 0 && b.models.every((m) => Object.keys(m).sort().join() === 'id,name'))).toBe(true);
+    expect(fetched).toEqual([]);
+    expect(cache.size).toBe(0);
+    // The whole picker in one answer has to stay a small one.
+    expect(JSON.stringify(body).length).toBeLessThan(64 * 1024);
+  });
+
+  it('a week on, still answers at once, then re-reads the oldest brands behind the request', async () => {
+    at(8);
+    const down = () => new Response('x', { status: 503 });
+    const { get, fetched } = stub({
+      [`${ORIGIN}/%C5%A1koda/`]: () => new Response('not found', { status: 404 }),
+      [`${ORIGIN}/saipa/`]: down,
+      [`${ORIGIN}/peugeot/`]: () => new Response(BRAND_PAGE),
+      [`${ORIGIN}/bestune/`]: down,
+      [`${ORIGIN}/kmc/`]: down,
+    });
+    const first = (await get('/cars/catalog')).body.brands as Brand[];
+    expect(first.length).toBe(SEED.brands.length);
+    // Two failures running are the source down: «max motor», last in line, is left for next time.
+    // The brand list first; then «škoda», new to the catalogue, ahead of the ones the seed already had.
+    expect(fetched).toEqual(['irankhodro', '%C5%A1koda', 'irankhodro', 'saipa', 'peugeot', 'bestune', 'kmc'].map((b) => `${ORIGIN}/${b}/`));
+    expect(fetched).not.toContain(`${ORIGIN}/max%20motor/`);
+
+    const calls = fetched.length;
+    const second = (await get('/cars/catalog')).body.brands as Brand[];
+    // The source's own list is the list now: its seven brands, less the one it has no page for.
+    expect(second.map((b) => b.id)).toEqual(['irankhodro', 'saipa', 'peugeot', 'bestune', 'kmc', 'max motor']);
+    expect(second[0].models).toEqual([
+      { id: 'rd', name: 'پژو آردی' }, { id: 'peugeot206', name: 'پژو 206' }, { id: 'peugeot207', name: 'پژو 207' },
+    ]);
+    // A brand whose page failed keeps the models it had.
+    expect(second[1].models).toEqual(SEED.brands.find((b) => b.id === 'saipa')!.models);
+    // Read today or put off till tomorrow, nothing is due: the second answer asked for nothing.
+    expect(fetched.length).toBe(calls + 1); // «max motor», the one brand still a week old
+  });
+
+  it('keeps answering from the shipped list while the source is down', async () => {
+    at(30);
+    const { get, cache } = stub({ [`${ORIGIN}/irankhodro/`]: () => new Response('x', { status: 503 }) });
+    for (let i = 0; i < 2; i++) {
+      const { res, body } = await get('/cars/catalog');
+      expect(res.status).toBe(200);
+      expect((body.brands as Brand[]).length).toBe(SEED.brands.length);
+    }
+    expect(cache.size).toBe(0);
+  });
+
+  it('is not a brand: nothing lives under it', async () => {
+    at(1);
+    const { get } = stub();
+    expect((await get('/cars/catalog/id4')).res.status).toBe(404);
   });
 });

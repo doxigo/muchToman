@@ -1020,6 +1020,9 @@ internal fun EditSheet(
     rateSeries: Map<Long, Double> = emptyMap(),
     /** A car picked from the market's list, at the price the picker showed — see `Cars.kt`. */
     onSaveCar: (CarLink, Double) -> Unit = { _, _ -> },
+    /** The picker's lists, and the ask for them that only a car's sheet makes. */
+    cars: CarCatalogView = CarCatalogView(),
+    onWantCars: () -> Unit = {},
 ) {
     // Cash, a bank and a house are typed as money, so in her unit ([showRial]). Everything below
     // works in what the field holds; only this seed and the save convert.
@@ -1179,6 +1182,8 @@ internal fun EditSheet(
             // The picker takes the sheet over until she picks or backs out, as «خریدمش» does its own.
             if (pickingCar) {
                 CarPicker(
+                    cars = cars,
+                    onWant = onWantCars,
                     onPick = { picked, toman -> car = picked; carToman = toman; pickingCar = false },
                     onClose = { pickingCar = false },
                 )
@@ -1256,6 +1261,7 @@ internal fun EditSheet(
             if (type.id == CAR_ID) {
                 CarSection(
                     car, carToman,
+                    onWant = onWantCars,
                     onPick = { focus.clearFocus(); pickingCar = true },
                     // Back to her own figure, starting from the price she was just shown.
                     onTypeOwn = {
