@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
@@ -62,36 +63,13 @@ import androidx.compose.ui.unit.sp
  * only confirms: `error` once late, amber while near, the selection colour ahead, muted once paid.
  */
 
-/** The door on آینده: this month's count and how many are paid, and the way in. [LoansDoor]'s make. */
+/**
+ * The last row of آینده's «سررسیدها»: the month its rows belong to, behind a door — the calendar's
+ * name, and this month's count and how many are paid, in خانه's own sentence.
+ */
 @Composable
-internal fun DuesDoor(now: DuesMonth, onOpen: () -> Unit) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(Radius.group))
-            .background(MaterialTheme.colorScheme.surfaceVariant)
-            .clickable(role = Role.Button, onClick = onOpen)
-            .padding(Space.l),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(duesDoorFa(now), fontSize = 16.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-            if (now.dues.isNotEmpty()) {
-                Text(
-                    duesPaidFa(now),
-                    fontSize = 13.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = Space.xs),
-                )
-            }
-        }
-        Icon(
-            Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-}
+internal fun DuesDoor(now: DuesMonth, shape: Shape, onOpen: () -> Unit) =
+    FutureDoor(CategoryGlyph.INSTALMENT, listOf("تقویم سررسیدها"), duesHomeFa(now), shape, onOpen)
 
 @Composable
 internal fun DuesCalendarScreen(

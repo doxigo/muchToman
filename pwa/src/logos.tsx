@@ -81,10 +81,10 @@ export function BankLogo({ bank, size = 32 }: { bank: string; size?: number }) {
   return (
     <span aria-hidden="true" style={{
       display: 'inline-flex', flex: 'none', alignItems: 'center', justifyContent: 'center', boxSizing: 'border-box',
-      width: size, height: size, borderRadius: '50%', overflow: 'hidden',
+      width: `${size}px`, height: `${size}px`, borderRadius: '50%', overflow: 'hidden',
       background: logo ? '#fff' : 'var(--surface-variant)',
       // The inset scales with the plate: a fixed 4px of breathing room at 32 is a hairline at 44.
-      padding: logo ? size / 8 : 0,
+      padding: logo ? `${size / 8}px` : 0,
     }}>
       {logo
         ? <svg viewBox={logo[0]} width="100%" height="100%" style={{ display: 'block' }} dangerouslySetInnerHTML={{ __html: logo[1] }} />
@@ -102,7 +102,7 @@ export function CashMark({ size = 32 }: { size?: number }) {
   return (
     <span aria-hidden="true" style={{
       display: 'inline-flex', flex: 'none', alignItems: 'center', justifyContent: 'center',
-      width: size, height: size, borderRadius: '50%', background: '#fff',
+      width: `${size}px`, height: `${size}px`, borderRadius: '50%', background: '#fff',
     }}>
       <CategoryIcon glyph="NOTE" size={size * 0.75} color="#17805A" />
     </span>
@@ -115,7 +115,7 @@ export function WalletNetworkLogo({ network, size = 28 }: { network: string; siz
   return (
     <span aria-hidden="true" style={{
       display: 'inline-flex', flex: 'none', alignItems: 'center', justifyContent: 'center',
-      width: size, height: size, borderRadius: '50%', overflow: 'hidden',
+      width: `${size}px`, height: `${size}px`, borderRadius: '50%', overflow: 'hidden',
       background: logo ? undefined : 'var(--surface-variant)', color: 'var(--on-surface-variant)',
       // Scaled, not fixed: two letters at a fixed size are wider than the disc at badge size.
       fontSize: `calc(${size * 0.36}px * var(--text))`, fontWeight: 700, lineHeight: 1,

@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -49,19 +48,25 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -75,12 +80,14 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
 /**
@@ -92,21 +99,18 @@ import kotlin.math.roundToLong
  * with evidence behind it: a limit she chose, a figure she is working towards, and her own answer
  * to «آیا ارزشش را داشت؟».
  *
- * ## Why one screen and not two
+ * ## One screen, by what asks for her
  *
- * A budget and a goal are the same row read from either side (see `Budget.kt`), and on the screen
- * they are the same object seen from either side too: a figure she picked, how much of it has
- * happened, and how long is left. Two tabs would have split that in half to hold four cards, and
- * the bar has five slots for the whole app. So they are stacked, budgets first, because a budget is
- * a thing she checks and a goal is a thing she checks on.
+ * Everything she has put ahead of herself is one page (`Future.kt`): «سررسیدها» first — installments,
+ * bills and cheques in one band, what is late or soonest leading, the month's calendar its last row —
+ * then «بودجه‌ها», «هدف‌ها», «می‌خوام بخرم» and the door to طلب و بدهی. Each section is a **band**: one
+ * grouped object, its rows divided by hairlines, under a heading in the voice the asset sections use.
+ * A kind she has none of takes no room at all, so a new phone shows one invitation and not six empty
+ * headings.
  *
- * There is deliberately no mode switch between them. The report has one, and it is right there —
- * دخل و خرج and دارایی are two screens of charts, and only one can be on screen. Two short lists
- * are not alternatives; they are a page. What separates them instead is the assets tab's own
- * device: each section is a **band** — one grouped object, its rows divided by hairlines, its way
- * of growing (the «+» row) built in as its last row — under a heading in the same voice the
- * asset sections use. Two bands with air between them is a separation the eye reads before the
- * words do, and it costs no mode, no tab and no second screen.
+ * There is one way to add, the title line's «+ تازه», as on دفتر and دارایی; it asks which kind
+ * ([FutureAddSheet]). A band has no add row of its own: five of them made the page a column of
+ * buttons, and the one she wanted was never the one under her thumb.
  *
  * Every row opens its own edit sheet: the figure she picked is a decision, and a decision she
  * cannot revisit without deleting it is a decision the app has taken hostage. Delete lives inside
@@ -188,11 +192,19 @@ fun BudgetScreen(
     /** This month's dues, for the calendar's door — see `DuesCalendar.kt`. Null hides the door: nothing falls due ever. */
     dues: DuesMonth?,
     onOpenDues: () -> Unit,
-    /** طلب و بدهی, as one door: see [LoansDoor]. */
+    /** «می‌خوام بخرم», under the goals — see [WishlistSection]. Its sheets are the caller's, as its picker is. */
+    wanted: List<Wanted>,
+    types: Map<String, AssetType>,
+    onOpenWanted: (Wanted) -> Unit,
+    onAddWanted: () -> Unit,
+    /** طلب و بدهی, as one door: see [LoansDoor]. Only once there is somebody. */
     loans: LoanTotals,
     loanPeople: Int,
     onOpenLoans: () -> Unit,
     onAddLoan: () -> Unit,
+    /** Where one of خانه's rows asked to land, and the word that it has. */
+    landing: FutureLanding?,
+    onLanded: () -> Unit,
     onDelete: (String) -> Unit,
     onKeepBudget: (String) -> Unit,
     onAskNotify: () -> Unit,
@@ -213,6 +225,7 @@ fun BudgetScreen(
     var addingCheque by rememberSaveable { mutableStateOf(false) }
     var editingCheque by rememberSaveable { mutableStateOf<String?>(null) }
     var addingBank by rememberSaveable { mutableStateOf(false) }
+    var choosing by rememberSaveable { mutableStateOf(false) }
     // Off the spending side alone, in the grid's own order: those are the only categories a roof
     // could have counted, so they are the only ones worth naming as left out of one. «پس‌گرفتن
     // قرض» is set aside on a fresh install too, and listing money coming back under a cap on
@@ -222,31 +235,50 @@ fun BudgetScreen(
         categoryChoices(categories, direction = "out").filter { it.id in excluded }.map { it.nameFa }
     }
 
+    val today = tehranDay(System.currentTimeMillis())
+    val rows = remember(installments, cheques) { futureDues(installments, cheques) }
+    // A cheque already passed still has its day on the calendar, so the door outlives the rows.
+    val anyDue = rows.isNotEmpty() || dues != null
+    val empty = !anyDue && budgets.isEmpty() && goals.isEmpty() && wanted.isEmpty() && loanPeople == 0
+    val scroll = rememberScrollState()
+    // Where «بودجه‌ها» stands in the page, for خانه's cap rows to land on.
+    val budgetsTop = remember { mutableIntStateOf(0) }
+    LaunchedEffect(landing) {
+        if (landing == null) return@LaunchedEffect
+        // One frame, so a tab opened by this tap has been laid out and the heading has a place.
+        withFrameNanos { }
+        scroll.scrollTo(if (landing == FutureLanding.BUDGETS) budgetsTop.intValue else 0)
+        onLanded()
+    }
+
     Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
         Column(
             Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
                 .padding(horizontal = Space.xl)
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scroll)
                 .padding(bottom = bottomInset + Space.l),
         ) {
-            // The root tabs' one title line (see دفتر): a 48dp row 12dp under the status bar.
-            ScreenTitle(
-                "آینده",
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = Space.m)
-                    .heightIn(min = 48.dp)
-                    .wrapContentHeight(Alignment.CenterVertically),
-            )
+            // The root tabs' one title line (see دفتر): a 48dp row 12dp under the status bar, and the
+            // one thing this room writes beside it — which here is a question, since it holds six kinds.
+            Row(
+                Modifier.fillMaxWidth().padding(vertical = Space.m),
+                horizontalArrangement = Arrangement.spacedBy(Space.s),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ScreenTitle("آینده", modifier = Modifier.weight(1f))
+                TitleAddButton(FUTURE_ADD_WORD_FA, FUTURE_ADD_LABEL_FA, onClick = { choosing = true })
+            }
 
-            SectionLabel("بودجه‌ها", top = Space.s)
+            if (empty) FutureEmpty()
 
-            // Above the cards, not below them: it is the reason the cards would otherwise be
-            // silent, and a warning about silence under the thing it is silencing is a warning
-            // nobody reads. Only ever shown when there is something to be silent about.
+            // Above everything it would have said out loud, not below: it is the reason the page
+            // would otherwise be silent, and a warning about silence under the thing it is
+            // silencing is a warning nobody reads. Only ever shown when there is something to be
+            // silent about.
             if (notifyBlocked) {
+                Spacer(Modifier.height(Space.s))
                 NotifyBlockedCard(
                     // No budget means it was raised for the installment and cheque reminders alone.
                     if (budgets.isEmpty()) "تا اعلان روشن نباشه، یادآوری سررسید قسط‌ها و چک‌ها بهت نمی‌رسه."
@@ -254,169 +286,128 @@ fun BudgetScreen(
                         "خبری بهت نمی‌رسه.",
                     onAskNotify,
                 )
-                Spacer(Modifier.height(Space.m))
+            }
+            // The page's first heading stands right under the title line; after the card, a section's air.
+            var first = !notifyBlocked
+            val top = { (if (first) Space.s else Space.xxl).also { first = false } }
+
+            if (anyDue) {
+                SectionLabel(FUTURE_DUES_FA, top = top())
+                val summary = installmentSummary(installments, today)
+                val billsLeft = billsLeftThisMonth(installments, today)
+                // Said once, under the sums it is missing from, whenever there are sums to miss it from.
+                val unpriced = installmentsUnpriced(installments).takeIf { installments.size > 1 }.orEmpty()
+                if (summary != null || billsLeft != null || unpriced.isNotEmpty()) {
+                    summary?.let { InstallmentSummaryLines(it) }
+                    // Under the installments' sentence, in its small voice: one more thing this month asks.
+                    billsLeft?.let {
+                        Text(
+                            billsLeftFa(it),
+                            fontSize = 13.sp,
+                            lineHeight = 22.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (unpriced.isNotEmpty()) {
+                        Text(
+                            installmentsUnpricedFa(unpriced),
+                            fontSize = 13.sp,
+                            lineHeight = 22.sp,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                    Spacer(Modifier.height(Space.l))
+                }
+                // One band for everything with a day on it, what is late or soonest first; the month
+                // they belong to closes it, as it follows the rows on خانه.
+                val count = rows.size + if (dues != null) 1 else 0
+                rows.forEachIndexed { i, due ->
+                    when (due) {
+                        is FutureDue.Cheque -> ChequeCard(
+                            due.cheque,
+                            warning = chequeWarningFa(due.cheque, cheques, bankAccounts, today, reminderDays),
+                            today = today,
+                            shape = bandShape(i, count),
+                            divided = i < count - 1,
+                            onOpen = { editingCheque = due.cheque.id },
+                            onPass = { onPassCheque(due.cheque.id) },
+                        )
+                        is FutureDue.Plan -> InstallmentCard(
+                            due.progress,
+                            today = today,
+                            // The calendar's «near», so a due reads in the same colour on both.
+                            soonDays = maxOf(14, reminderDays),
+                            shape = bandShape(i, count),
+                            divided = i < count - 1,
+                            onOpen = { openInstallment = due.progress.plan.id },
+                            onRecord = { openInstallment = due.progress.plan.id },
+                        )
+                    }
+                }
+                dues?.let { DuesDoor(it, bandShape(rows.size, count), onOpenDues) }
             }
 
-            if (budgets.isEmpty()) {
-                // Not «هنوز بودجه‌ای نداری» — an empty screen's job is to say what the thing is
-                // for, and this one has to carry the word «فصلی» too, because a quarterly budget
-                // is the one shape nobody expects an app to offer.
-                Text(
-                    "می‌تونی برای کل خرجت یه سقف بذاری، یا برای هر دسته جدا — هفتگی، ماهانه " +
-                        "یا فصلی. وقتی به سقف نزدیک شدی یا از اون گذشتی، خبرت می‌کنیم.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    lineHeight = 26.sp,
-                )
-                Spacer(Modifier.height(Space.l))
-            }
-
-            // One band per section, the «+» row as its last row: the section and the way to
-            // grow it are one object, and the air between bands is the separation.
-            val budgetRows = budgets.size + 1
-            budgets.forEachIndexed { i, budget ->
-                if (budgetConflicts(budgets.map { it.goal }, budget.goal).isNotEmpty()) {
-                    Text(
-                        "بودجهٔ تکراری؛ بازش کن و سقفی که می‌خوای بمونه رو انتخاب کن.",
-                        color = MaterialTheme.colorScheme.error,
-                        fontSize = 12.sp,
-                        modifier = Modifier.padding(vertical = Space.s),
+            if (budgets.isNotEmpty()) {
+                Box(Modifier.onPlaced { budgetsTop.intValue = it.positionInParent().y.roundToInt() }) {
+                    SectionLabel(FUTURE_BUDGETS_FA, top = top())
+                }
+                val caps = remember(budgets) { budgetsByUrgency(budgets) }
+                caps.forEachIndexed { i, budget ->
+                    if (budgetConflicts(budgets.map { it.goal }, budget.goal).isNotEmpty()) {
+                        Text(
+                            "بودجهٔ تکراری؛ بازش کن و سقفی که می‌خوای بمونه رو انتخاب کن.",
+                            color = MaterialTheme.colorScheme.error,
+                            fontSize = 12.sp,
+                            modifier = Modifier.padding(vertical = Space.s),
+                        )
+                    }
+                    BudgetCard(
+                        budget,
+                        shape = bandShape(i, caps.size),
+                        divided = i < caps.size - 1,
+                        onOpen = { editingBudget = budget.goal.id },
                     )
                 }
-                BudgetCard(
-                    budget,
-                    shape = bandShape(i, budgetRows),
-                    divided = true,
-                    onOpen = { editingBudget = budget.goal.id },
-                )
             }
-            AddRow(
-                label = if (budgets.isEmpty()) "اولین بودجه" else "بودجهٔ تازه",
-                shape = bandShape(budgets.size, budgetRows),
-                onClick = { addingBudget = true },
-            )
 
-            SectionLabel("هدف‌ها")
-            val goalRows = goals.size + 1
-            goals.forEachIndexed { i, progress ->
-                GoalCard(
-                    progress,
-                    shape = bandShape(i, goalRows),
-                    divided = true,
-                    onOpen = { editingGoal = progress.goal.id },
-                )
-            }
-            AddRow(
-                label = if (goals.isEmpty()) "اولین هدف" else "هدف تازه",
-                shape = bandShape(goals.size, goalRows),
-                onClick = { addingGoal = true },
-            )
-
-            SectionLabel("قسط‌ها و خرج‌های ثابت")
-            if (installments.isEmpty()) {
-                // Says where the payments come from, because that is the one thing about this
-                // section nobody would guess: nothing here is typed twice.
-                Text(
-                    "قسط گوشی و وام، اجاره، قبض اینترنت یا هر چیزی که ماه‌به‌ماه می‌دی. پرداختش که توی دفتر اومد، " +
-                        "همین‌جا تیکش رو می‌زنی و می‌بینی چقدر مونده.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    lineHeight = 26.sp,
-                )
-                Spacer(Modifier.height(Space.l))
-            }
-            val planDay = tehranDay(System.currentTimeMillis())
-            val summary = installmentSummary(installments, planDay)
-            val billsLeft = billsLeftThisMonth(installments, planDay)
-            // Said once, under the sums it is missing from, whenever there are sums to miss it from.
-            val unpriced = installmentsUnpriced(installments).takeIf { installments.size > 1 }.orEmpty()
-            if (summary != null || billsLeft != null || unpriced.isNotEmpty()) {
-                summary?.let { InstallmentSummaryLines(it) }
-                // Under the installments' sentence, in its small voice: one more thing this month asks.
-                billsLeft?.let {
-                    Text(
-                        billsLeftFa(it),
-                        fontSize = 13.sp,
-                        lineHeight = 22.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+            if (goals.isNotEmpty()) {
+                SectionLabel(FUTURE_GOALS_FA, top = top())
+                val ordered = remember(goals) { goalsByUrgency(goals) }
+                ordered.forEachIndexed { i, progress ->
+                    GoalCard(
+                        progress,
+                        shape = bandShape(i, ordered.size),
+                        divided = i < ordered.size - 1,
+                        onOpen = { editingGoal = progress.goal.id },
                     )
                 }
-                if (unpriced.isNotEmpty()) {
-                    Text(
-                        installmentsUnpricedFa(unpriced),
-                        fontSize = 13.sp,
-                        lineHeight = 22.sp,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                }
-                Spacer(Modifier.height(Space.l))
-            }
-            val installmentRows = installments.size + 1
-            installments.forEachIndexed { i, progress ->
-                InstallmentCard(
-                    progress,
-                    today = planDay,
-                    // The calendar's «near», so a due reads in the same colour on both.
-                    soonDays = maxOf(14, reminderDays),
-                    shape = bandShape(i, installmentRows),
-                    divided = true,
-                    onOpen = { openInstallment = progress.plan.id },
-                    onRecord = { openInstallment = progress.plan.id },
-                )
-            }
-            AddRow(
-                label = if (installments.isEmpty()) "اولین قسط یا خرج ثابت" else "قسط یا خرج ثابت تازه",
-                shape = bandShape(installments.size, installmentRows),
-                onClick = { addingInstallment = true },
-            )
-
-            SectionLabel("چک‌ها")
-            if (cheques.isEmpty()) {
-                // Says what the section watches for, since that is the reason to type a cheque in.
-                Text(
-                    "چکی که کشیدی رو با تاریخش ثبت کن. نزدیک سررسید اگه موجودی حسابش کم باشه، " +
-                        "همین‌جا می‌گیم چقدر کمه.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    lineHeight = 26.sp,
-                )
-                Spacer(Modifier.height(Space.l))
-            }
-            val today = tehranDay(System.currentTimeMillis())
-            val chequeRows = cheques.size + 1
-            cheques.forEachIndexed { i, cheque ->
-                ChequeCard(
-                    cheque,
-                    warning = chequeWarningFa(cheque, cheques, bankAccounts, today, reminderDays),
-                    today = today,
-                    shape = bandShape(i, chequeRows),
-                    onOpen = { editingCheque = cheque.id },
-                    onPass = { onPassCheque(cheque.id) },
-                )
-            }
-            AddRow(
-                label = if (cheques.isEmpty()) "اولین چک" else "چک تازه",
-                shape = bandShape(cheques.size, chequeRows),
-                onClick = { addingCheque = true },
-            )
-
-            // The two sections above, month by month: a page of its own, so here a heading and a door.
-            dues?.let {
-                SectionLabel("تقویم سررسیدها")
-                DuesDoor(it, onOpenDues)
             }
 
-            // Money that comes back, or has to go back — the fourth thing this tab plans around.
-            // One door rather than a list: the people have a page of their own.
-            SectionLabel("طلب و بدهی")
-            if (loanPeople == 0) {
-                Text(
-                    "قرضی که به کسی دادی یا ازش گرفتی، کنار جمع دارایی‌هات نگه داشته می‌شه، نه توش.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    lineHeight = 26.sp,
-                )
-                Spacer(Modifier.height(Space.l))
+            // Under the goals: both are what she is saving towards, one as a sum and one as a thing.
+            if (wanted.isNotEmpty()) WishlistSection(wanted, rates, types, top = top(), onOpen = onOpenWanted)
+
+            // Money that comes back, or has to go back. One door rather than a list: the people
+            // have a page of their own.
+            if (loanPeople > 0) {
+                SectionLabel("طلب و بدهی", top = top())
+                LoansDoor(loans, loanPeople, onOpenLoans)
             }
-            LoansDoor(loans, loanPeople, onOpenLoans, onAddLoan)
 
             Spacer(Modifier.height(Space.huge))
+        }
+    }
+
+    if (choosing) {
+        FutureAddSheet(onDismiss = { choosing = false }) { kind ->
+            choosing = false
+            when (kind) {
+                FutureKind.INSTALLMENT -> addingInstallment = true
+                FutureKind.CHEQUE -> addingCheque = true
+                FutureKind.BUDGET -> addingBudget = true
+                FutureKind.GOAL -> addingGoal = true
+                FutureKind.WANTED -> onAddWanted()
+                FutureKind.LOAN -> onAddLoan()
+            }
         }
     }
 
@@ -566,6 +557,117 @@ fun BudgetScreen(
                 onEditInstallment(progress.plan.id, name, payment, count, day, unit, units, rate)
             },
             onDismiss = { editingInstallment = null; openInstallment = progress.plan.id },
+        )
+    }
+}
+
+/** The tab before she has added anything ([EmptyHint]'s make): it names the button rather than repeating it. */
+@Composable
+private fun FutureEmpty() {
+    Column(
+        Modifier.fillMaxWidth().padding(top = Space.huge, bottom = Space.xxl),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        val ink = MaterialTheme.colorScheme.onPrimaryContainer
+        Box(
+            Modifier.size(84.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer),
+            contentAlignment = Alignment.Center,
+        ) {
+            Canvas(Modifier.size(40.dp)) { inset(3.dp.toPx()) { drawBudget(ink) } }
+        }
+        Spacer(Modifier.height(Space.xl))
+        Text(
+            FUTURE_EMPTY_TITLE_FA,
+            fontSize = 22.sp,
+            fontWeight = FontWeight.ExtraBold,
+            modifier = Modifier.semantics { heading() },
+        )
+        Spacer(Modifier.height(Space.s))
+        Text(
+            FUTURE_EMPTY_FA,
+            fontSize = 15.sp,
+            lineHeight = 25.sp,
+            textAlign = TextAlign.Center,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/**
+ * «چی اضافه می‌کنی؟» — the tab's one way to add, behind the title's «+ تازه»: every kind it holds as a
+ * door to that kind's own sheet, each with the line that says what it is for.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun FutureAddSheet(onDismiss: () -> Unit, onPick: (FutureKind) -> Unit) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    AppSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = Radius.sheet, topEnd = Radius.sheet),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+        Column(
+            Modifier
+                .nestedScroll(SheetFlingGuard)
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
+                .padding(horizontal = Space.xl)
+                .padding(bottom = Space.xl),
+        ) {
+            SheetTitle(FUTURE_ADD_FA)
+            Spacer(Modifier.height(Space.l))
+            FUTURE_CHOICES.forEachIndexed { i, choice ->
+                DoorRow(
+                    title = choice.title,
+                    subtitle = choice.sub,
+                    glyph = choice.glyph,
+                    shape = bandShape(i, FUTURE_CHOICES.size),
+                    divided = i < FUTURE_CHOICES.size - 1,
+                    enabled = true,
+                    // Played out before the next sheet comes in, or the two swap in one frame.
+                    onClick = { scope.hideThen(sheetState) { onPick(choice.kind) } },
+                )
+            }
+        }
+    }
+}
+
+/**
+ * A door out of the tab — تقویم سررسیدها, طلب و بدهی: the mark on the green disc, what is behind it,
+ * the chevron (DESIGN.md § Actions). [lines] are its name or its figures; [sub] the quiet line under.
+ */
+@Composable
+internal fun FutureDoor(glyph: CategoryGlyph, lines: List<String>, sub: String, shape: Shape, onOpen: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .clickable(role = Role.Button, onClick = onOpen)
+            .padding(Space.l),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.size(36.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer),
+            contentAlignment = Alignment.Center,
+        ) { GlyphIcon(glyph, MaterialTheme.colorScheme.onPrimaryContainer, size = 20.dp) }
+        Column(Modifier.padding(horizontal = Space.m).weight(1f)) {
+            lines.forEach {
+                Text(it, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+            }
+            Text(
+                sub,
+                fontSize = 13.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 2.dp),
+            )
+        }
+        Icon(
+            Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }
@@ -1155,12 +1257,13 @@ private fun ChequeCard(
     warning: String?,
     today: Long,
     shape: Shape,
+    divided: Boolean,
     onOpen: () -> Unit,
     onPass: () -> Unit,
 ) {
     val late = cheque.startsOn < today
     val tone = if (late) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary
-    BandCard(shape = shape, divided = true, onOpen = onOpen) {
+    BandCard(shape = shape, divided = divided, onOpen = onOpen) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             BankLogo(cheque.categoryId.orEmpty(), size = 36.dp)
             Spacer(Modifier.width(Space.m))

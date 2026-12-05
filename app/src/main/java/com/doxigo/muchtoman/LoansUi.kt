@@ -163,47 +163,18 @@ internal fun HeroLoans(totals: LoanTotals, onOpen: () -> Unit) {
 
 // ─────────────────────────── on آینده ───────────────────────────
 
-/**
- * The section's one row: where the two sides stand, and the door to the people. With nobody yet,
- * the add row itself — a section and the way to start it are one object, as on the other three.
- */
+/** آینده's door to the page: where she stands with everyone, and how many they are. Only once there is someone. */
 @Composable
-internal fun LoansDoor(totals: LoanTotals, people: Int, onOpen: () -> Unit, onAdd: () -> Unit) {
-    if (people == 0) {
-        AddRow("یه نفر تازه", RoundedCornerShape(Radius.group), onAdd)
-        return
-    }
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(Radius.group))
-            .background(MaterialTheme.colorScheme.surfaceVariant)
-            .clickable(role = Role.Button, onClick = onOpen)
-            .padding(Space.l),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            val lines = listOfNotNull(
-                totals.owedToman.takeIf { totals.owedPeople > 0 }?.let { "${faCompact(it)} $moneyUnit طلب داری" },
-                totals.oweToman.takeIf { totals.owePeople > 0 }?.let { "${faCompact(it)} $moneyUnit بدهکاری" },
-            ).ifEmpty { listOf("حساب همه صافه") }
-            lines.forEach {
-                Text(it, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-            }
-            Text(
-                "${faNumber(people.toDouble())} نفر",
-                fontSize = 13.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = Space.xs),
-            )
-        }
-        Icon(
-            Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-}
+internal fun LoansDoor(totals: LoanTotals, people: Int, onOpen: () -> Unit) = FutureDoor(
+    CategoryGlyph.LEND,
+    listOfNotNull(
+        totals.owedToman.takeIf { totals.owedPeople > 0 }?.let { "${faCompact(it)} $moneyUnit طلب داری" },
+        totals.oweToman.takeIf { totals.owePeople > 0 }?.let { "${faCompact(it)} $moneyUnit بدهکاری" },
+    ).ifEmpty { listOf("حساب همه صافه") },
+    "${faNumber(people.toDouble())} نفر",
+    RoundedCornerShape(Radius.group),
+    onOpen,
+)
 
 // ─────────────────────────── the people ───────────────────────────
 

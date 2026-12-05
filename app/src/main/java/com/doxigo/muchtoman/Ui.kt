@@ -416,6 +416,8 @@ private fun AppScreens(
     val addAsset: () -> Unit = { adding = true; vm.refreshStocksForPicker() }
     var editing by remember { mutableStateOf<Editing?>(null) }
     // «می‌خوام بخرم»: the picker, then one item's sheet — see `WishlistUi.kt`.
+    // Where one of خانه's آینده rows asked the tab to open: its dues, or its caps.
+    var futureLanding by remember { mutableStateOf<FutureLanding?>(null) }
     var addingWish by remember { mutableStateOf(false) }
     var wishing by remember { mutableStateOf<Editing?>(null) }
     // Saveable, like tab and transactionRef below: these four are *where she is standing*, and
@@ -1134,10 +1136,16 @@ private fun AppScreens(
                       .takeIf { state.ledger.installments.isNotEmpty() || cheques.isNotEmpty() }
               },
               onOpenDues = { duesPage = true },
+              wanted = state.wanted,
+              types = dynamicTypes,
+              onOpenWanted = { wishing = Editing(it.typeId, it.id) },
+              onAddWanted = { addingWish = true; vm.refreshStocksForPicker() },
               loans = state.loanTotals,
               loanPeople = state.loans.people.size,
               onOpenLoans = { loansPage = true },
               onAddLoan = { loanAsk = LoanAsk.AddPerson },
+              landing = futureLanding,
+              onLanded = { futureLanding = null },
               onDelete = vm::deleteGoal,
               onAskNotify = askNotify,
               bottomInset = pad.calculateBottomPadding(),
@@ -1442,8 +1450,10 @@ private fun AppScreens(
                         Column(Modifier.padding(edge).padding(top = Space.xxl)) {
                             TabSectionHead(Tab.BUDGET, onOpen = { tab = Tab.BUDGET })
                             FutureSummary(
-                                due, state.ledger.budgets, onOpen = { tab = Tab.BUDGET },
+                                due, state.ledger.budgets,
+                                onOpen = { futureLanding = FutureLanding.DUES; tab = Tab.BUDGET },
                                 month = duesNow, onOpenDues = { duesPage = true },
+                                onOpenBudgets = { futureLanding = FutureLanding.BUDGETS; tab = Tab.BUDGET },
                             )
                         }
                     }
@@ -1562,8 +1572,9 @@ private fun AppScreens(
                 item { MissingNote(state.totals.missing, state.coins, state.stocks) }
             }
 
-            // What she means to buy, under what she has — never in the total above it.
-            if (portfolio && (state.wanted.isNotEmpty() || state.listHoldings.isNotEmpty())) {
+            // What she means to buy lives on آینده, under the goals. The lite edition has no آینده, so
+            // there it stays here, under what she has — never in the total above it.
+            if (portfolio && tabs.size == 1 && (state.wanted.isNotEmpty() || state.listHoldings.isNotEmpty())) {
                 wishlistItems(
                     state.wanted, effective, dynamicTypes,
                     onOpen = { wishing = Editing(it.typeId, it.id) },

@@ -377,6 +377,9 @@ internal fun HoldingRow(
     walletError: String? = null,
     shape: Shape = RoundedCornerShape(Radius.group),
     divided: Boolean = false,
+    /** The band's ground and its inset from the glass: دارایی's own. آینده's «می‌خوام بخرم» gives the tab's. */
+    ground: Color = MaterialTheme.colorScheme.surface,
+    inset: PaddingValues = edge,
 ) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val strong = MaterialTheme.colorScheme.onSurface
@@ -390,10 +393,10 @@ internal fun HoldingRow(
     // to discover on purpose.
     Box(
         modifier
-            .padding(edge)
+            .padding(inset)
             .fillMaxWidth()
             .clip(shape)
-            .background(MaterialTheme.colorScheme.surface)
+            .background(ground)
             .clickable(role = Role.Button, onClick = onClick),
     ) {
         // Set-aside dims by colour, not a blanket alpha: alpha over the whole row took the

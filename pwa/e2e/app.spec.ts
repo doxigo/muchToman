@@ -51,6 +51,12 @@ async function addManual(page: Page, amount: string, merchant: string, category:
   await sheet.getByRole('button', { name: 'ثبت تراکنش' }).click();
   await expect(sheet).toHaveCount(0);
 }
+/** آینده's one way to add: the title's «+ تازه», then the kind's own row of «چی اضافه می‌کنی؟». */
+async function addToFuture(page: Page, kind: string): Promise<void> {
+  await page.getByRole('tab', { name: 'آینده' }).click();
+  await page.getByRole('button', { name: 'اضافه کردن به آینده' }).click();
+  await page.getByRole('dialog', { name: 'چی اضافه می‌کنی؟' }).getByRole('button', { name: new RegExp(`^${kind}`) }).click();
+}
 async function activeWorker(page: Page): Promise<void> {
   await expect.poll(() => page.evaluate(async () => (await navigator.serviceWorker.ready).active?.state)).toBe('activated');
 }
@@ -112,16 +118,37 @@ test('what she paid rides on the holding and reads back as a gain', async ({ pag
   await expect(sheet.getByText('۱۰ میلیون تومان سود، ۲۰٪')).toBeVisible();
 });
 
-test('a wanted thing is priced under her holdings, then bought into them at today\'s price', async ({ page }) => {
+test('آینده opens on one invitation, and «+ تازه» is the one way to add any of its six kinds', async ({ page }) => {
+  await onboard(page);
+  await page.getByRole('tab', { name: 'آینده' }).click();
+  await expect(page.getByRole('heading', { name: 'هنوز چیزی اضافه نکردی' })).toBeVisible();
+  // No heading over an empty band, and no add row of a band's own.
+  await expect(page.getByRole('heading', { name: 'بودجه‌ها' })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'سررسیدها' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'اضافه کردن به آینده' }).click();
+  const chooser = page.getByRole('dialog', { name: 'چی اضافه می‌کنی؟' });
+  await expect(chooser.locator('.future-kinds').getByRole('button')).toHaveText([/^قسط یا خرج ثابت/, /^چک/, /^بودجه/, /^هدف/, /^می‌خوام بخرم/, /^طلب یا بدهی/]);
+  await chooser.getByRole('button', { name: /^هدف/ }).click();
+  const goal = page.getByRole('dialog', { name: 'هدف تازه' });
+  await goal.getByRole('textbox', { name: 'مثلاً سفر، یا پیش‌پرداخت خونه' }).fill('سفر شمال');
+  await goal.getByRole('textbox', { name: /^مبلغ هدف/ }).pressSequentially('40000000');
+  await goal.getByRole('button', { name: 'ذخیره هدف' }).click();
+  await expect(goal).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'هدف‌ها' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'هنوز چیزی اضافه نکردی' })).toHaveCount(0);
+});
+
+test('a wanted thing is added from آینده and priced there, then bought into her holdings at today\'s price', async ({ page }) => {
   await onboard(page);
   await page.getByRole('tab', { name: 'دارایی' }).click();
   await page.getByRole('button', { name: 'اضافه کردن دارایی' }).click();
   await page.getByRole('dialog', { name: 'چی می‌خوای اضافه کنی؟' }).getByRole('button', { name: /دلار آمریکا/ }).first().click();
   await page.getByRole('dialog', { name: 'دلار آمریکا' }).getByRole('textbox', { name: /^چقدر .* داری؟$/ }).pressSequentially('1000');
   await page.getByRole('dialog', { name: 'دلار آمریکا' }).getByRole('button', { name: 'ذخیره', exact: true }).click();
+  // The list left دارایی: under what she holds there is nothing to buy from.
+  await expect(page.getByRole('heading', { name: 'می‌خوام بخرم' })).toHaveCount(0);
 
-  await expect(page.getByRole('heading', { name: 'می‌خوام بخرم' })).toBeVisible();
-  await page.getByRole('button', { name: 'یه چیز تازه' }).click();
+  await addToFuture(page, 'می‌خوام بخرم');
   const picker = page.getByRole('dialog', { name: 'چی می‌خوای بخری؟' });
   await expect(picker.getByRole('button', { name: /پول نقد/ })).toHaveCount(0);
   await picker.getByRole('button', { name: /دلار آمریکا/ }).first().click();
@@ -132,6 +159,9 @@ test('a wanted thing is priced under her holdings, then bought into them at toda
   await sheet.getByRole('textbox', { name: 'اسم دلخواه' }).fill('سفر');
   await sheet.getByRole('button', { name: 'ذخیره', exact: true }).click();
   await expect(sheet).toHaveCount(0);
+  // Under آینده, where it was added — and not back on دارایی.
+  await expect(page.getByRole('tab', { name: 'آینده' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('heading', { name: 'می‌خوام بخرم' })).toBeVisible();
 
   await page.getByRole('button', { name: /^سفر/ }).click();
   await sheet.getByRole('button', { name: 'خریدمش' }).click();
@@ -143,7 +173,9 @@ test('a wanted thing is priced under her holdings, then bought into them at toda
   await expect(sheet).toHaveCount(0);
   await expect(page.getByText('سفر رفت توی دارایی‌هات')).toBeVisible();
 
-  // Now a holding with what it cost, and the list is empty again.
+  // The list is empty again, so its heading goes; on دارایی it is now a holding with what it cost.
+  await expect(page.getByRole('heading', { name: 'می‌خوام بخرم' })).toHaveCount(0);
+  await page.getByRole('tab', { name: 'دارایی' }).click();
   await page.getByRole('button', { name: /^سفر/ }).click();
   await expect(page.getByRole('dialog', { name: 'سفر' }).getByText('سر به سر', { exact: true })).toBeVisible();
   await expect(page.getByRole('dialog', { name: 'سفر' }).getByRole('button', { name: 'حذف این دارایی' })).toBeVisible();
@@ -586,8 +618,7 @@ test("a sender no table knows is asked once, then filed like the rest", async ({
 test('a budget counts this month against its cap', async ({ page }) => {
   await onboard(page);
   await addManual(page, '250000', 'میوه‌فروشی', 'خواربار');
-  await page.getByRole('tab', { name: 'آینده' }).click();
-  await page.getByRole('button', { name: 'اولین بودجه' }).click();
+  await addToFuture(page, 'بودجه');
   const sheet = page.getByRole('dialog', { name: 'بودجهٔ تازه' });
   await sheet.getByRole('button', { name: 'خواربار', exact: true }).click();
   await sheet.getByRole('textbox', { name: 'سقف خرج به تومان' }).fill('1000000');
@@ -600,8 +631,7 @@ test('a budget counts this month against its cap', async ({ page }) => {
 
 test('the bin beside a save asks in words, and reaching back for the save stands it down', async ({ page }) => {
   await onboard(page);
-  await page.getByRole('tab', { name: 'آینده' }).click();
-  await page.getByRole('button', { name: 'اولین بودجه' }).click();
+  await addToFuture(page, 'بودجه');
   const fresh = page.getByRole('dialog', { name: 'بودجهٔ تازه' });
   // Nothing to delete yet, so the save has its row to itself.
   await expect(fresh.locator('.bin')).toHaveCount(0);
@@ -635,8 +665,7 @@ test('the bin beside a save asks in words, and reaching back for the save stands
 test('a budget barely touched says «<۱٪», the mark left of its digit, and in words to a screen reader', async ({ page }) => {
   await onboard(page);
   await addManual(page, '5000', 'نون', 'خواربار');
-  await page.getByRole('tab', { name: 'آینده' }).click();
-  await page.getByRole('button', { name: 'اولین بودجه' }).click();
+  await addToFuture(page, 'بودجه');
   const sheet = page.getByRole('dialog', { name: 'بودجهٔ تازه' });
   await sheet.getByRole('button', { name: 'خواربار', exact: true }).click();
   await sheet.getByRole('textbox', { name: 'سقف خرج به تومان' }).fill('1000000');
@@ -663,8 +692,7 @@ test('a budget barely touched says «<۱٪», the mark left of its digit, and in
 
 test('a bill has no count to ask and says this month\'s on its card', async ({ page }) => {
   await onboard(page);
-  await page.getByRole('tab', { name: 'آینده' }).click();
-  await page.getByRole('button', { name: 'اولین قسط یا خرج ثابت' }).click();
+  await addToFuture(page, 'قسط یا خرج ثابت');
   await page.getByRole('dialog', { name: 'قسط تازه' }).getByRole('radio', { name: 'خرج ثابت' }).click();
   const sheet = page.getByRole('dialog', { name: 'خرج ثابت تازه' });
   await expect(sheet.getByText('چند قسط مونده؟')).toHaveCount(0);
@@ -688,8 +716,7 @@ test('home\'s month splits the income into spent, the bill still due and what is
   await txn.getByRole('button', { name: 'خواربار', exact: true }).click();
   await txn.getByRole('button', { name: 'ثبت تراکنش' }).click();
   await expect(txn).toHaveCount(0);
-  await page.getByRole('tab', { name: 'آینده' }).click();
-  await page.getByRole('button', { name: 'اولین قسط یا خرج ثابت' }).click();
+  await addToFuture(page, 'قسط یا خرج ثابت');
   await page.getByRole('dialog', { name: 'قسط تازه' }).getByRole('radio', { name: 'خرج ثابت' }).click();
   const sheet = page.getByRole('dialog', { name: 'خرج ثابت تازه' });
   await sheet.getByRole('textbox', { name: 'خرجِ چی؟' }).fill('اجاره');
@@ -722,8 +749,7 @@ test('home\'s month splits the income into spent, the bill still due and what is
 
 test('a bill in dollars is priced at today\'s rate and says both', async ({ page }) => {
   await onboard(page);
-  await page.getByRole('tab', { name: 'آینده' }).click();
-  await page.getByRole('button', { name: 'اولین قسط یا خرج ثابت' }).click();
+  await addToFuture(page, 'قسط یا خرج ثابت');
   await page.getByRole('dialog', { name: 'قسط تازه' }).getByRole('radio', { name: 'خرج ثابت' }).click();
   const sheet = page.getByRole('dialog', { name: 'خرج ثابت تازه' });
   await sheet.getByRole('textbox', { name: 'خرجِ چی؟' }).fill('چت‌جی‌پی‌تی');
@@ -741,8 +767,7 @@ test('a bill in dollars is priced at today\'s rate and says both', async ({ page
 
 test('a goal in dollars is asked in dollars, counted day by day, and says today\'s Toman', async ({ page }) => {
   await onboard(page);
-  await page.getByRole('tab', { name: 'آینده' }).click();
-  await page.getByRole('button', { name: 'اولین هدف' }).click();
+  await addToFuture(page, 'هدف');
   const sheet = page.getByRole('dialog', { name: 'هدف تازه' });
   await sheet.getByRole('textbox', { name: 'مثلاً سفر، یا پیش‌پرداخت خونه' }).fill('سفر');
   await expect(sheet).toContainText('چقدر، به تومان');
@@ -766,8 +791,7 @@ test('a goal in dollars is asked in dollars, counted day by day, and says today\
 test('a cap in dollars is priced today, and its card says both', async ({ page }) => {
   await onboard(page);
   await addManual(page, '250000', 'میوه‌فروشی', 'خواربار');
-  await page.getByRole('tab', { name: 'آینده' }).click();
-  await page.getByRole('button', { name: 'اولین بودجه' }).click();
+  await addToFuture(page, 'بودجه');
   const sheet = page.getByRole('dialog', { name: 'بودجهٔ تازه' });
   await sheet.getByRole('button', { name: 'خواربار', exact: true }).click();
   await sheet.getByRole('radio', { name: 'دلار آمریکا' }).click();
@@ -783,8 +807,7 @@ test('a cap in dollars is priced today, and its card says both', async ({ page }
 
 test('a loan with a rate splits each payment and says roughly what settling early costs', async ({ page }) => {
   await onboard(page);
-  await page.getByRole('tab', { name: 'آینده' }).click();
-  await page.getByRole('button', { name: 'اولین قسط یا خرج ثابت' }).click();
+  await addToFuture(page, 'قسط یا خرج ثابت');
   const sheet = page.getByRole('dialog', { name: 'قسط تازه' });
   await sheet.getByRole('textbox', { name: 'مثلاً گوشی، یا وام خونه' }).fill('وام');
   await sheet.getByRole('textbox', { name: 'مبلغ هر قسط به تومان' }).pressSequentially('1000000');
@@ -806,8 +829,7 @@ test('a loan with a rate splits each payment and says roughly what settling earl
 test('a plan is edited in place from its sheet, its payment still linked and its first due locked', async ({ page }) => {
   await onboard(page);
   await addManual(page, '1000000', 'فروشگاه', 'خواربار');
-  await page.getByRole('tab', { name: 'آینده' }).click();
-  await page.getByRole('button', { name: 'اولین قسط یا خرج ثابت' }).click();
+  await addToFuture(page, 'قسط یا خرج ثابت');
   const add = page.getByRole('dialog', { name: 'قسط تازه' });
   await add.getByRole('textbox', { name: 'مثلاً گوشی، یا وام خونه' }).fill('گوشی');
   await add.getByRole('textbox', { name: 'مبلغ هر قسط به تومان' }).pressSequentially('1000000');
@@ -839,8 +861,7 @@ test('a plan is edited in place from its sheet, its payment still linked and its
 test('a plan\'s card shows the payment due and the next, and the due one opens the question that records it', async ({ page }) => {
   await onboard(page);
   await addManual(page, '1000000', 'فروشگاه', 'خواربار');
-  await page.getByRole('tab', { name: 'آینده' }).click();
-  await page.getByRole('button', { name: 'اولین قسط یا خرج ثابت' }).click();
+  await addToFuture(page, 'قسط یا خرج ثابت');
   const add = page.getByRole('dialog', { name: 'قسط تازه' });
   await add.getByRole('textbox', { name: 'مثلاً گوشی، یا وام خونه' }).fill('گوشی');
   await add.getByRole('textbox', { name: 'مبلغ هر قسط به تومان' }).pressSequentially('1000000');
@@ -869,8 +890,7 @@ test('the payment picker offers the likely rows, finds any other by a word or a 
   await addManual(page, '1050000', 'داروخانه', 'خواربار');
   await addManual(page, '300000', 'کافه', 'خواربار');
   await addManual(page, '250000', 'تاکسی', 'خواربار');
-  await page.getByRole('tab', { name: 'آینده' }).click();
-  await page.getByRole('button', { name: 'اولین قسط یا خرج ثابت' }).click();
+  await addToFuture(page, 'قسط یا خرج ثابت');
   const add = page.getByRole('dialog', { name: 'قسط تازه' });
   await add.getByRole('textbox', { name: 'مثلاً گوشی، یا وام خونه' }).fill('گوشی');
   await add.getByRole('textbox', { name: 'مبلغ هر قسط به تومان' }).pressSequentially('1000000');
@@ -919,8 +939,7 @@ test('the payment picker offers the likely rows, finds any other by a word or a 
 
 test('a payment paid by hand is filed from the plan\'s sheet and counted as paid; backing out writes nothing', async ({ page }) => {
   await onboard(page);
-  await page.getByRole('tab', { name: 'آینده' }).click();
-  await page.getByRole('button', { name: 'اولین قسط یا خرج ثابت' }).click();
+  await addToFuture(page, 'قسط یا خرج ثابت');
   const form = page.getByRole('dialog', { name: 'قسط تازه' });
   await form.getByRole('textbox', { name: 'مثلاً گوشی، یا وام خونه' }).fill('گوشی');
   await form.getByRole('textbox', { name: 'مبلغ هر قسط به تومان' }).pressSequentially('1000000');

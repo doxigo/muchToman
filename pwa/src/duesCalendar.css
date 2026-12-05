@@ -1,12 +1,5 @@
 /* تقویم سررسیدها (DuesCalendarUi.kt). Sizes are the Compose dp/sp as px; colours by role, from app.css. Rows wear home.css's .due-row. */
 
-/* The door on آینده: LoansDoor's make. */
-.plan-row.dc-door { display: flex; align-items: center; gap: var(--m); }
-.dc-door .grow > span { display: block; }
-.dc-door-line { font-size: calc(16px * var(--text)); font-weight: 700; }
-.dc-door-sub { margin-top: var(--xs); font-size: calc(13px * var(--text)); color: var(--on-surface-variant); }
-.dc-door > svg { color: var(--on-surface-variant); }
-
 .dc-nav { display: flex; align-items: center; }
 .dc-month { flex: 1; text-align: center; font-size: calc(22px * var(--text)); font-weight: 800; }
 .dc-back { display: flex; justify-content: center; margin-top: var(--xs); }

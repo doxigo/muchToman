@@ -750,6 +750,8 @@ fun FutureSummary(
     /** This month in the calendar, or null when nothing falls due in it. */
     month: DuesMonth? = null,
     onOpenDues: () -> Unit = {},
+    /** A cap's row: آینده at «بودجه‌ها», where [onOpen] lands on the dues that lead the tab. */
+    onOpenBudgets: () -> Unit = onOpen,
 ) {
     val today = rememberTehranDay()
     Column(modifier) {
@@ -762,7 +764,7 @@ fun FutureSummary(
         val caps = budgets.sortedByDescending { it.percent }.take(FUTURE_CAPS)
         if (caps.isNotEmpty()) {
             if (due.isNotEmpty() || month != null) Spacer(Modifier.height(Space.s))
-            caps.forEach { BudgetLine(it, onOpen) }
+            caps.forEach { BudgetLine(it, onOpenBudgets) }
         }
     }
 }

@@ -4,10 +4,11 @@
  * no streaks, no confetti — a limit she chose, a figure she is working towards, and her answer to
  * «ارزش داشت؟».
  *
- * One screen, three bands, and a fourth — طلب و بدهی, whose one row is a door to its own page
- * (loansUi.tsx). Each section is one grouped object whose last row is the way to grow
- * it, under a heading in the assets tab's voice; the air between bands is the separation. Every
- * row opens its own sheet, and delete lives inside that sheet behind the two-tap confirm.
+ * One screen, laid out by what asks for her (future.ts): «سررسیدها» — installments, bills and cheques
+ * in one band, what is late or soonest first, the month's calendar its last row — then «بودجه‌ها»,
+ * «هدف‌ها», «می‌خوام بخرم» and the door to طلب و بدهی (loansUi.tsx). A kind she has none of takes no
+ * room: the title's «+ تازه» is the one way to add, and it asks which kind. Every row opens its own
+ * sheet, and delete lives inside that sheet behind the two-tap confirm.
  *
  * Sheets are opened by id and resolve their row fresh on every render: the ledger can move under
  * an open sheet (a pasted message, a refile synced in), and a held snapshot would pin the sheet to
@@ -22,6 +23,7 @@ import {
   budgetNoteFa, budgetScopeFa, budgetScopeNoteFa, budgetShareFa, budgetTotalNoteFa, budgetUnitFa,
 } from './budget';
 import type { BudgetProgress } from './budget';
+import { carNoteFa } from './cars';
 import { catalog, resolveType } from './catalog';
 import type { AssetType } from './catalog';
 import { chequeDateDigits, chequeTitleFa, chequeWarningFa, chequeWhenFa, parseChequeDate } from './cheques';
@@ -53,13 +55,20 @@ import type { InstallmentProgress, InstallmentSummary } from './installments';
 import { jalaliMonthsAfter, jalaliOf, tehranDay } from './jalali';
 import { installmentWindow } from './duesCalendar';
 import type { WindowPayment } from './duesCalendar';
-import { DuesSection, soonDays, toneOf } from './duesCalendarUi';
-import { CheckMark, Chevron, PlusMark, SearchMark } from './icons';
-import { LoansSection } from './loansUi';
+import { DuesDoor, soonDays, toneOf } from './duesCalendarUi';
+import {
+  FUTURE_ADD_FA, FUTURE_ADD_LABEL_FA, FUTURE_ADD_WORD_FA, FUTURE_BUDGETS_FA, FUTURE_CHOICES, FUTURE_DUES_FA, FUTURE_EMPTY_FA,
+  FUTURE_EMPTY_TITLE_FA, FUTURE_GOALS_FA, budgetsByUrgency, futureDues, goalsByUrgency,
+} from './future';
+import type { FutureKind } from './future';
+import { HoldingRow } from './home';
+import { rateIn } from './homeSheets';
+import { CheckMark, Chevron, PlusMark, SearchMark, TabIcon } from './icons';
+import { LoansDoor } from './loansUi';
 import { BankLogo } from './logos';
 import { DigitsField, ManualTxnSheet } from './manualTxn';
 import type { Category, Goal, LedgerEntry, Txn } from './model';
-import { closeSheet, openSheet, registerSheet, registerTab, showNotice } from './nav';
+import { closeSheet, openSheet, registerSheet, registerTab, selectTab, showNotice } from './nav';
 import {
   PAYMENTS_SHOWN, PAYMENT_EXACT_FA, PAYMENT_NO_SUGGESTION_FA, PAYMENT_RESULTS, PAYMENT_SEARCH_HINT_FA, PAYMENT_SEARCH_LABEL_FA,
   paymentBankOf, paymentHead, paymentLines, paymentMoreFa, paymentNoMatchFa, paymentSearch, paymentSuggestions, paymentsOlderFa,
@@ -72,12 +81,15 @@ import {
 } from './plans';
 import type { Plans } from './plans';
 import { CAT_TRANSFER, categoryChoices } from './rules';
+import { Band, DoorRow } from './settings';
 import { bankFa } from './sms';
 import { dataVersion, pref } from './state';
 import { CategoryDisc, ledgerMarkFa } from './timeline';
 import {
   AmountField, ArmedButton, ListAdd, Panel, PillButton, Screen, SegmentedChoice, Sheet, SheetLabel, SheetTitle, SuggestionStrip,
-  SignedFigure, TextField, useChangedSinceOpen } from './ui';
+  SignedFigure, TextField, TitleAddButton, useChangedSinceOpen } from './ui';
+import { WISHLIST_FA, wantedMissingFa, wantedName, wantedTotals } from './wishlist';
+import './wishlistUi';
 import { BinPair, SheetActs } from './editsUi';
 import './budgetUi.css';
 
@@ -178,6 +190,13 @@ function bandShape(index: number, count: number): string {
   return '0';
 }
 
+/** Where خانه's rows land: a due at the head of «سررسیدها», a cap at «بودجه‌ها» — the tab opens on what was tapped. */
+let landing: 'future-dues' | 'future-budgets' | null = null;
+export function openFuture(at: 'future-dues' | 'future-budgets'): void {
+  landing = at;
+  selectTab('BUDGET');
+}
+
 function BudgetScreen() {
   const { view, plans } = usePlans();
   const canNote = useCanNotify();
@@ -185,110 +204,182 @@ function BudgetScreen() {
   const custom = customGlyphs(view.managedCategories);
   const days = pref('installmentReminder');
   const today = tehranToday();
+  const wanted = pref('wanted');
+  const people = pref('loans').people.length;
   // Only raised where there is something to be quiet about — never the launch-time prompt.
   const notifyBlocked = (budgets.length > 0 ||
     (days >= 0 && (installments.some((p) => !p.done) || cheques.length > 0))) && !canNote;
   const caps = budgets.map((b) => b.goal);
+  const dues = futureDues(installments, cheques);
+  // A cheque already passed still has its day on the calendar, so the door outlives the rows.
+  const anyDue = dues.length > 0 || plans.passedCheques.length > 0;
+  const empty = !anyDue && budgets.length === 0 && goals.length === 0 && wanted.length === 0 && people === 0;
+
+  // After the shell has put the tab back where she left it (app.tsx useScrollPerView, a layout effect).
+  useEffect(() => {
+    const at = landing && document.getElementById(landing);
+    if (!at || at.offsetParent == null) return;
+    // The dues lead the page, so a due lands on the page's own top, title and all.
+    if (landing === 'future-dues') scrollTo(0, 0); else at.scrollIntoView({ block: 'start' });
+    landing = null;
+  });
 
   return (
-    <Screen title="آینده">
-      <SectionLabel first>بودجه‌ها</SectionLabel>
-      {/* Above the cards: it is the reason they would otherwise be silent. */}
-      {notifyBlocked && (
-        <div class="mb-m">
+    <Screen title="آینده"
+      trailing={<TitleAddButton word={FUTURE_ADD_WORD_FA} label={FUTURE_ADD_LABEL_FA} onClick={() => openSheet('futureAdd')} />}>
+      <div class="future">
+        {empty && <FutureEmpty />}
+        {/* Above everything it would have said out loud: it is the reason the page is silent. */}
+        {notifyBlocked && (
           <NotifyBlockedCard what={budgets.length === 0
             // No budget means it was raised for the installment and cheque reminders alone.
             ? 'تا اعلان روشن نباشه، یادآوری سررسید قسط‌ها و چک‌ها بهت نمی‌رسه.'
             : 'بودجه‌هات همین‌جا حساب می‌شن، ولی تا اعلان روشن نباشه بیرون از برنامه خبری بهت نمی‌رسه.'} />
-        </div>
-      )}
-      {budgets.length === 0 && (
-        <p class="plan-empty">
-          می‌تونی برای کل خرجت یه سقف بذاری، یا برای هر دسته جدا — هفتگی، ماهانه یا فصلی. وقتی به سقف نزدیک شدی یا از اون گذشتی، خبرت می‌کنیم.
-        </p>
-      )}
-      {budgets.map((budget, i) => (
-        <Fragment key={budget.goal.id}>
-          {budgetConflicts(caps, budget.goal).length > 0 && (
-            <p class="plan-dup">بودجهٔ تکراری؛ بازش کن و سقفی که می‌خوای بمونه رو انتخاب کن.</p>
-          )}
-          <BudgetCard budget={budget} radius={bandShape(i, budgets.length + 1)} custom={custom}
-            onOpen={() => openSheet('budget', { id: budget.goal.id })} />
-        </Fragment>
-      ))}
-      <AddRow label={budgets.length === 0 ? 'اولین بودجه' : 'بودجهٔ تازه'} radius={bandShape(budgets.length, budgets.length + 1)}
-        onClick={() => openSheet('budget')} />
+        )}
 
-      <SectionLabel>هدف‌ها</SectionLabel>
-      {goals.map((progress, i) => (
-        <GoalCard key={progress.goal.id} progress={progress} radius={bandShape(i, goals.length + 1)}
-          onOpen={() => openSheet('goal', { id: progress.goal.id })} />
-      ))}
-      <AddRow label={goals.length === 0 ? 'اولین هدف' : 'هدف تازه'} radius={bandShape(goals.length, goals.length + 1)}
-        onClick={() => openSheet('goal')} />
+        {anyDue && (
+          <>
+            <SectionLabel id="future-dues">{FUTURE_DUES_FA}</SectionLabel>
+            <InstallmentSummaryLines summary={installmentSummary(installments, today)}
+              billsLeft={billsLeftThisMonth(installments, today)}
+              unpriced={installments.length > 1 ? installmentsUnpriced(installments) : []} />
+            {/* One band for everything with a day on it, what is late or soonest first; the month they belong to closes it. */}
+            {dues.map((due, i) => (due.kind === 'CHEQUE' ? (
+              <ChequeCard key={due.cheque.id} cheque={due.cheque} today={today} radius={bandShape(i, dues.length + 1)}
+                warning={chequeWarningFa(due.cheque, cheques, view.bankAccounts, today, days)}
+                onOpen={() => openSheet('cheque', { id: due.cheque.id })} />
+            ) : (
+              <InstallmentCard key={due.progress.plan.id} progress={due.progress} today={today} radius={bandShape(i, dues.length + 1)}
+                onOpen={() => openSheet('installmentPayments', { id: due.progress.plan.id })}
+                onRecord={() => openSheet('installmentPayments', { id: due.progress.plan.id })} />
+            )))}
+            <DuesDoor plans={plans} radius={bandShape(dues.length, dues.length + 1)} />
+          </>
+        )}
 
-      <SectionLabel>قسط‌ها و خرج‌های ثابت</SectionLabel>
-      {installments.length === 0 && (
-        // Says where the payments come from — the one thing nobody would guess: nothing here is typed twice.
-        <p class="plan-empty">قسط گوشی و وام، اجاره، قبض اینترنت یا هر چیزی که ماه‌به‌ماه می‌دی. پرداختش که توی دفتر اومد، همین‌جا تیکش رو می‌زنی و می‌بینی چقدر مونده.</p>
-      )}
-      <InstallmentSummaryLines summary={installmentSummary(installments, tehranToday())}
-        billsLeft={billsLeftThisMonth(installments, tehranToday())}
-        unpriced={installments.length > 1 ? installmentsUnpriced(installments) : []} />
-      {installments.map((progress, i) => (
-        <InstallmentCard key={progress.plan.id} progress={progress} today={today} radius={bandShape(i, installments.length + 1)}
-          onOpen={() => openSheet('installmentPayments', { id: progress.plan.id })}
-          onRecord={() => openSheet('installmentPayments', { id: progress.plan.id })} />
-      ))}
-      <AddRow label={installments.length === 0 ? 'اولین قسط یا خرج ثابت' : 'قسط یا خرج ثابت تازه'}
-        radius={bandShape(installments.length, installments.length + 1)} onClick={() => openSheet('installment')} />
+        {budgets.length > 0 && (
+          <>
+            <SectionLabel id="future-budgets">{FUTURE_BUDGETS_FA}</SectionLabel>
+            {budgetsByUrgency(budgets).map((budget, i) => (
+              <Fragment key={budget.goal.id}>
+                {budgetConflicts(caps, budget.goal).length > 0 && (
+                  <p class="plan-dup">بودجهٔ تکراری؛ بازش کن و سقفی که می‌خوای بمونه رو انتخاب کن.</p>
+                )}
+                <BudgetCard budget={budget} radius={bandShape(i, budgets.length)} divided={i < budgets.length - 1} custom={custom}
+                  onOpen={() => openSheet('budget', { id: budget.goal.id })} />
+              </Fragment>
+            ))}
+          </>
+        )}
 
-      <SectionLabel>چک‌ها</SectionLabel>
-      {cheques.length === 0 && (
-        // Says what the section watches for, since that is the reason to type a cheque in.
-        <p class="plan-empty">چکی که کشیدی رو با تاریخش ثبت کن. نزدیک سررسید اگه موجودی حسابش کم باشه، همین‌جا می‌گیم چقدر کمه.</p>
-      )}
-      {cheques.map((cheque, i) => (
-        <ChequeCard key={cheque.id} cheque={cheque} today={today} radius={bandShape(i, cheques.length + 1)}
-          warning={chequeWarningFa(cheque, cheques, view.bankAccounts, today, days)}
-          onOpen={() => openSheet('cheque', { id: cheque.id })} />
-      ))}
-      <AddRow label={cheques.length === 0 ? 'اولین چک' : 'چک تازه'} radius={bandShape(cheques.length, cheques.length + 1)}
-        onClick={() => openSheet('cheque')} />
+        {goals.length > 0 && (
+          <>
+            <SectionLabel>{FUTURE_GOALS_FA}</SectionLabel>
+            {goalsByUrgency(goals).map((progress, i) => (
+              <GoalCard key={progress.goal.id} progress={progress} radius={bandShape(i, goals.length)} divided={i < goals.length - 1}
+                onOpen={() => openSheet('goal', { id: progress.goal.id })} />
+            ))}
+          </>
+        )}
 
-      {/* The two sections above, month by month: a page of its own, so here a heading and a door. */}
-      <DuesSection plans={plans} />
+        {/* Under the goals: both are what she is saving towards, one as a sum and one as a thing. */}
+        {wanted.length > 0 && <Wishlist />}
 
-      <LoansSection />
+        {people > 0 && (
+          <>
+            <SectionLabel>طلب و بدهی</SectionLabel>
+            <LoansDoor />
+          </>
+        )}
+      </div>
     </Screen>
   );
 }
 
-/** The band title: one size and weight for all three, so the page reads as one document. */
-function SectionLabel({ children, first }: { children: ComponentChildren; first?: boolean }) {
-  return <h2 class={`plan-section${first ? ' first' : ''}`}>{children}</h2>;
+/** The tab before she has added anything (دارایی's EmptyHint): it names the button rather than repeating it. */
+function FutureEmpty() {
+  return (
+    <div class="empty-hint">
+      <span class="disc"><TabIcon tab="BUDGET" /></span>
+      <h2>{FUTURE_EMPTY_TITLE_FA}</h2>
+      <p>{FUTURE_EMPTY_FA}</p>
+    </div>
+  );
+}
+
+/**
+ * «می‌خوام بخرم» (WishlistUi.kt WishlistSection): each item at today's price as a holding row, so a
+ * missing rate reads «نرخش پیدا نشد» exactly as a holding's does, and the sum by the holdings' own rule.
+ */
+function Wishlist() {
+  const wanted = pref('wanted');
+  const effective = currentEffective();
+  const coins = pref('rates')?.coins ?? [];
+  const totals = wantedTotals(wanted, effective);
+  const counted = wanted.length - totals.missing.length;
+  return (
+    <>
+      <SectionLabel trailing={counted > 1 ? <span class="sub figure">{`${faCompact(totals.toman, 2, true)} ${moneyUnit()}`}</span> : undefined}>
+        {WISHLIST_FA}
+      </SectionLabel>
+      <div class="band holdings wish-band">
+        {wanted.map((w) => {
+          const type = resolveType(w.typeId, coins);
+          return (
+            <HoldingRow key={w.id} type={type} name={wantedName(w, type.fa)} amount={w.amount} rate={rateIn(effective, w.typeId)}
+              excluded={false} onClick={() => openSheet('wanted', { typeId: w.typeId, id: w.id })}
+              note={w.car ? carNoteFa(w.car, Date.now()) : null} wallet={null} walletRefreshing={false} walletError={null} />
+          );
+        })}
+      </div>
+      {/* The sum above left these out: say which, the way the total's own note does. */}
+      {counted > 1 && totals.missing.length > 0 && (
+        <p class="wish-missing">{wantedMissingFa([...new Set(totals.missing)].map((id) => resolveType(id, coins).fa).join('، '))}</p>
+      )}
+    </>
+  );
+}
+
+/**
+ * «چی اضافه می‌کنی؟» — the tab's one way to add, behind the title's «+ تازه»: every kind it holds as a
+ * door to that kind's own sheet, each with the line that says what it is for.
+ */
+function FutureAddSheet() {
+  const start: Record<FutureKind, () => void> = {
+    INSTALLMENT: () => openSheet('installment'),
+    CHEQUE: () => openSheet('cheque'),
+    BUDGET: () => openSheet('budget'),
+    GOAL: () => openSheet('goal'),
+    WANTED: () => openSheet('pickType', { wish: true }),
+    LOAN: () => openSheet('loanAccount'),
+  };
+  return (
+    <Sheet label={FUTURE_ADD_FA}>
+      <SheetTitle>{FUTURE_ADD_FA}</SheetTitle>
+      <div class="future-kinds">
+        <Band>
+          {FUTURE_CHOICES.map((c) => <DoorRow key={c.kind} title={c.title} subtitle={c.sub} glyph={c.glyph} onClick={start[c.kind]} />)}
+        </Band>
+      </div>
+    </Sheet>
+  );
+}
+
+/** The band title: one size and weight for every section, so the page reads as one document. */
+function SectionLabel({ children, trailing, id }: { children: ComponentChildren; trailing?: ComponentChildren; id?: string }) {
+  return <div class="plan-section" id={id}><h2>{children}</h2>{trailing}</div>;
 }
 
 /**
  * One row of a band, and the whole row is the way into its sheet — a row-sized target needs no
- * second button. A hairline under every card; the add row closes the band without one.
+ * second button. A hairline under every card but a band's last.
  */
-function BandCard({ radius, onOpen, label, tone, children }: {
-  radius: string; onOpen: () => void; label?: string; tone: string; children: ComponentChildren;
+function BandCard({ radius, divided, onOpen, label, tone, children }: {
+  radius: string; divided: boolean; onOpen: () => void; label?: string; tone: string; children: ComponentChildren;
 }) {
   return (
-    <button type="button" class="plan-row divided" style={{ borderRadius: radius, '--tone': tone }} aria-label={label} onClick={onOpen}>
+    <button type="button" class={`plan-row${divided ? ' divided' : ''}`} style={{ borderRadius: radius, '--tone': tone }} aria-label={label} onClick={onOpen}>
       {children}
-    </button>
-  );
-}
-
-/** The quiet way into each sheet: a well with a «+», leaving the loud shape to the ذخیره inside. */
-function AddRow({ label, radius, onClick }: { label: string; radius: string; onClick: () => void }) {
-  return (
-    <button type="button" class="plan-row plan-add" style={{ borderRadius: radius }} onClick={onClick}>
-      <span class="figure plan-plus" aria-hidden="true">+</span>
-      <span>{label}</span>
     </button>
   );
 }
@@ -351,8 +442,8 @@ function budgetTone(level: number): string {
  * One cap: which category, how much of it is gone, how long is left, and one sentence when there is
  * something to say. The percent is not clamped — «۱۳۰٪» is exactly the number she needs.
  */
-function BudgetCard({ budget, radius, custom, onOpen }: {
-  budget: BudgetProgress; radius: string; custom: Record<string, CategoryGlyph>; onOpen: () => void;
+function BudgetCard({ budget, radius, divided, custom, onOpen }: {
+  budget: BudgetProgress; radius: string; divided: boolean; custom: Record<string, CategoryGlyph>; onOpen: () => void;
 }) {
   const note = budgetNoteFa(budget);
   // «ماهانه • مرداد»: the shape and the window it is measuring; a third part only for whose it is.
@@ -364,7 +455,7 @@ function BudgetCard({ budget, radius, custom, onOpen }: {
     (budget.capRial != null ? `${figure} ${moneyUnit()}، ${spokenFa(budgetShareFa(budget))}. ` : `${figure}. `) +
     `${budgetDaysLeftFa(budget)}. ${unitLine !== '' ? `${unitLine}. ` : ''}${note}`;
   return (
-    <BandCard radius={radius} onOpen={onOpen} label={label} tone={budgetTone(budget.level)}>
+    <BandCard radius={radius} divided={divided} onOpen={onOpen} label={label} tone={budgetTone(budget.level)}>
       <span class="plan-head">
         <BudgetDisc budget={budget} custom={custom} />
         <span class="grow">
@@ -390,13 +481,13 @@ function BudgetCard({ budget, radius, custom, onOpen }: {
   );
 }
 
-function GoalCard({ progress, radius, onOpen }: { progress: GoalProgress; radius: string; onOpen: () => void }) {
+function GoalCard({ progress, radius, divided, onOpen }: { progress: GoalProgress; radius: string; divided: boolean; onOpen: () => void }) {
   const tone = progress.done ? 'var(--tertiary)' : 'var(--primary)';
   // Blank for the reason a cap's subtitle is: a goal says whose it is only when that distinguishes it.
   const scope = progress.ownerName.trim() ? `خانوادگی • ${progress.ownerName}` : progress.shared ? 'خانوادگی' : '';
   const note = goalNoteFa(progress);
   return (
-    <BandCard radius={radius} onOpen={onOpen} tone={tone}>
+    <BandCard radius={radius} divided={divided} onOpen={onOpen} tone={tone}>
       <span class="plan-head">
         <span class="grow">
           <span class="plan-name">{progress.goal.nameFa}</span>
@@ -1549,3 +1640,4 @@ registerSheet('installment', InstallmentRoute);
 registerSheet('installmentPayments', InstallmentPaymentsSheet);
 registerSheet('installmentLink', InstallmentLinkSheet);
 registerSheet('cheque', ChequeSheet);
+registerSheet('futureAdd', FutureAddSheet);

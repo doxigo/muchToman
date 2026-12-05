@@ -34,6 +34,7 @@ import type { Coin, Holding, LedgerEntry, WalletLink } from './model';
 import { openPage, openReport, openSheet, registerTab, selectTab } from './nav';
 import { readPlans } from './plans';
 import { BudgetLevel, budgetNoteFa, budgetShareFa } from './budget';
+import { openFuture } from './budgetUi';
 import type { BudgetProgress } from './budget';
 import { chequeWhenFa, dueSoon } from './cheques';
 import type { DueItem } from './cheques';
@@ -48,8 +49,6 @@ import { dataVersion, pref, setPref, useData } from './state';
 import { ActionCircle, HeroPanel, PillToggle, Said, ScreenTitle, Section, TitleAddButton } from './ui';
 import { AssetIcon, RowAmount, RowTitle, rateIn, useAutoSize, useNow } from './homeSheets';
 import { LoansHeroStrip } from './loansUi';
-import { WISHLIST_FA, wantedMissingFa, wantedName, wantedTotals } from './wishlist';
-import './wishlistUi';
 import { MemberFace, TimelineRow, openTxn, useTehranDay } from './timeline';
 import './home.css';
 
@@ -116,8 +115,6 @@ function HomeList({ portfolio }: { portfolio: boolean }) {
               refreshing={status.refreshingWallets} errors={status.walletErrors} />
           )}
           {totals.missing.length > 0 && <MissingNote missing={totals.missing} coins={coins} />}
-          {/* What she means to buy, under what she has — never in the total above it. */}
-          {(list.length > 0 || pref('wanted').length > 0) && <Wishlist effective={effective} coins={coins} />}
           {/* What the family shares back, under her own: one band per member, as sent. */}
           {familyAssets.map((shared) => (
             <div key={shared.memberId}>
@@ -455,7 +452,7 @@ function DueRow({ item, today }: { item: DueItem; today: number }) {
   const late = item.day < today;
   const when = chequeWhenFa(item.day, today);
   return (
-    <button type="button" class="due-row" onClick={() => selectTab('BUDGET')}>
+    <button type="button" class="due-row" onClick={() => openFuture('future-dues')}>
       {item.bank ? <BankLogo bank={item.bank} size={36} /> : <span class="due-mark"><CategoryIcon glyph="INSTALMENT" size={20} /></span>}
       <span class="grow due-text">
         <span class="due-title ellipsis">{item.title}</span>
@@ -483,7 +480,7 @@ function BudgetLine({ budget, custom }: { budget: BudgetProgress; custom: Record
   const said = over ? 'از سقف گذشتی' : budgetShareFa(budget);
   const note = budgetNoteFa(budget);
   return (
-    <button type="button" class="budget-line" onClick={() => selectTab('BUDGET')}
+    <button type="button" class="budget-line" onClick={() => openFuture('future-budgets')}
       aria-label={`${budget.categoryFa}: ${over ? 'از سقف گذشتی' : `${spokenFa(said)} از سقف رفته`}${note ? `. ${note}` : ''}`}>
       <span class="budget-line-row">
         <span class="disc" style={{ width: '32px', height: '32px', background: `color-mix(in srgb, ${hue} 16%, transparent)` }}>
@@ -638,47 +635,14 @@ function Holdings({ list, effective, coins, view, refreshing, errors }: {
   );
 }
 
-/**
- * «می‌خوام بخرم» (WishlistUi.kt wishlistItems): each item at today's price as a holding row, so a missing
- * rate reads «نرخش پیدا نشد» exactly as a holding's does; the sum by the holdings' own rule; and the add
- * row closing the band.
- */
-function Wishlist({ effective, coins }: { effective: Record<string, number>; coins: Coin[] }) {
-  const wanted = pref('wanted');
-  const totals = wantedTotals(wanted, effective);
-  const counted = wanted.length - totals.missing.length;
-  return (
-    <div>
-      <Section title={WISHLIST_FA}
-        trailing={counted > 1 ? <span class="sub figure">{`${faCompact(totals.toman, 2, true)} ${moneyUnit()}`}</span> : undefined} />
-      <div class="band holdings">
-        {wanted.map((w) => {
-          const type = resolveType(w.typeId, coins);
-          return (
-            <HoldingRow key={w.id} type={type} name={wantedName(w, type.fa)} amount={w.amount} rate={rateIn(effective, w.typeId)}
-              excluded={false} onClick={() => openSheet('wanted', { typeId: w.typeId, id: w.id })}
-              note={w.car ? carNoteFa(w.car, Date.now()) : null} wallet={null} walletRefreshing={false} walletError={null} />
-          );
-        })}
-        <button type="button" class="band-row add-row" onClick={() => openSheet('pickType', { wish: true })}>
-          <PlusMark size={20} />یه چیز تازه
-        </button>
-      </div>
-      {/* The sum above left these out: say which, the way the total's own note does. */}
-      {counted > 1 && totals.missing.length > 0 && (
-        <p class="wish-missing">{wantedMissingFa([...new Set(totals.missing)].map((id) => resolveType(id, coins).fa).join('، '))}</p>
-      )}
-    </div>
-  );
-}
-
 /** The bank row's second line — see derived.ts `bankCountNoteFa`. */
 const bankNote = (view: LedgerView): string => bankCountNoteFa(view.bankAccounts, Date.now());
 
 const shortWalletAddress = (address: string): string =>
   address.length <= 15 ? address : `${address.slice(0, 7)}...${address.slice(-5)}`;
 
-function HoldingRow({ type, name, amount, rate, excluded, onClick, note, wallet, walletRefreshing, walletError }: {
+/** One thing held — or, on آینده, one thing she means to buy (budgetUi.tsx Wishlist): the same row at today's price. */
+export function HoldingRow({ type, name, amount, rate, excluded, onClick, note, wallet, walletRefreshing, walletError }: {
   type: AssetType; name: string; amount: number; rate: number | null; excluded: boolean; onClick: () => void;
   note: string | null; wallet: WalletLink | null; walletRefreshing: boolean; walletError: string | null;
 }) {

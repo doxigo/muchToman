@@ -4,15 +4,29 @@
 .mt-s { margin-top: var(--s); }
 .mt-m { margin-top: var(--m); }
 .mt-l { margin-top: var(--l); }
-.mb-m { margin-bottom: var(--m); }
 /* A field under the unit chips: its label rides its top edge, so it stands clear of them by more than
    a chip's own gap, or the label reads as one more line of chips. */
 .under-chips { margin-top: calc(var(--xl) + var(--s)); }
 
-/* SectionLabel: the band title, with the optical inset that keeps it inside a 22px corner. */
-.plan-section { font-size: calc(15px * var(--text)); font-weight: 800; color: var(--on-bg); padding: var(--xxl) var(--xs) var(--m); }
-.plan-section.first { padding-top: 0; }
-.plan-empty { color: var(--on-surface-variant); line-height: calc(26px * var(--text)); margin-bottom: var(--l); }
+/* SectionLabel: the band title, with the optical inset that keeps it inside a 22px corner, and a
+   sum at its end where the section has one. The page's first heading stands right under the title line. */
+.plan-section { display: flex; align-items: baseline; gap: var(--s); padding: var(--xxl) var(--xs) var(--m); color: var(--on-bg); }
+.plan-section > h2 { flex: 1; min-width: 0; font-size: calc(15px * var(--text)); font-weight: 800; }
+.plan-section > .sub { flex: none; font-size: calc(13px * var(--text)); font-weight: 600; color: var(--on-surface-variant); white-space: nowrap; }
+.future > .plan-section:first-child { padding-top: 0; }
+/* A door out of the tab (تقویم سررسیدها, طلب و بدهی): the mark on the green disc, the name, the chevron. */
+.plan-row.future-door { display: flex; align-items: center; gap: var(--m); }
+.future-door .grow > span { display: block; }
+/* `.plan-row > span` makes its children blocks; the disc keeps the grid that centres its mark. */
+.future-door > .future-disc { display: grid; width: 36px; height: 36px; background: var(--primary-container); color: var(--on-primary-container); }
+.future-door-line { font-size: calc(16px * var(--text)); font-weight: 700; }
+.future-door-sub { margin-top: 2px; font-size: calc(13px * var(--text)); color: var(--on-surface-variant); }
+.future-door > svg:last-child { flex: none; color: var(--on-surface-variant); }
+/* «می‌خوام بخرم» wears the tab's band here, not دارایی's. */
+.holdings.band.wish-band { background: var(--surface-variant); }
+/* «چی اضافه می‌کنی؟»: the settings band on a sheet's ground, as an act band is (settings.css `.sheet .acts`). */
+.sheet .future-kinds > .set-band { background: var(--surface-variant); }
+.sheet .future-kinds .set-disc { background: var(--wash); }
 .plan-dup { color: var(--error); font-size: calc(12px * var(--text)); padding: var(--s) 0; }
 
 /* One row of a band: its own corners by index, a hairline inset to where the text starts. */
@@ -23,8 +37,6 @@
 button.plan-row:active { background: color-mix(in srgb, var(--on-surface) 6%, var(--surface-variant)); }
 .plan-row.divided::after { content: ""; position: absolute; bottom: 0; inset-inline: var(--l) 0; border-top: 1px solid var(--outline-variant); }
 .plan-row > span { display: block; }
-.plan-add { display: flex; align-items: center; justify-content: center; gap: var(--s); min-height: 56px; padding-block: 0; color: var(--primary); font-weight: 700; }
-.plan-plus { font-size: calc(20px * var(--text)); font-weight: 800; line-height: 1; }
 
 .plan-head, .plan-row > .plan-head { display: flex; align-items: center; gap: var(--m); }
 .plan-head .grow > span, .link-row .grow > span, .link-card .grow > span, .total-choice .grow > span, .pay-row .grow > span { display: block; }
