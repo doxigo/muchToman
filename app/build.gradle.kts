@@ -20,7 +20,11 @@ ksp {
 
 android {
     namespace = "com.doxigo.muchtoman"
-    compileSdk = 37
+    // 37.1, not 37.0: Compose 1.13 (BOM 2026.11.01) refuses to build against anything older. Only
+    // what the app may compile against moves; targetSdk, the behaviour it opts into, stays 37.
+    compileSdk {
+        version = release(37) { minorApiLevel = 1 }
+    }
 
     defaultConfig {
         applicationId = "com.doxigo.muchtoman"
