@@ -1,11 +1,13 @@
 package com.doxigo.muchtoman
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
@@ -23,6 +25,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -35,6 +38,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.selection.triStateToggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -42,6 +46,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -72,10 +77,13 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
@@ -403,6 +411,14 @@ fun TimelineScreen(
     smsEnabled: Boolean = true,
     /** Opens تنظیمات onto the messages room, from the empty ledger with them off. */
     onSmsSettings: (() -> Unit)? = null,
+    /** The plans' progress: which picks a plan counts as a payment, for the selection's armed question. */
+    installments: List<InstallmentProgress> = emptyList(),
+    /** The selection is up or down: the tab bar steps off its floor for [SelectionBar]. */
+    onSelecting: (Boolean) -> Unit = {},
+    /** The picks that are hers, to delete together; the count is how many were someone else's and stay. */
+    onDeleteMany: (List<LedgerEntry>, Int) -> Unit = { _, _ -> },
+    /** Every pick, filed under one category. */
+    onCategoriseMany: (List<LedgerEntry>, Category) -> Unit = { _, _ -> },
 ) {
     val today = rememberTehranDay()
     var lens by rememberSaveable { mutableStateOf(LedgerLens.ALL) }
@@ -436,6 +452,26 @@ fun TimelineScreen(
     }
     val grouped = remember(visible) { visible.groupBy { it.txn.day }.toSortedMap(compareByDescending { it }) }
     val waiting = ledger.review.size
+
+    // The picks, as refs (Selection.kt) — session state like the lens. The mode is nothing more
+    // than «something is picked»: holding a row starts it, letting the last one go ends it, and
+    // none of the narrowing above touches it.
+    var picks by rememberSaveable { mutableStateOf(listOf<String>()) }
+    val picked = remember(picks) { picks.toSet() }
+    val chosen = remember(everything, picked) { chosenRows(everything, picked) }
+    val selecting = chosen.isNotEmpty()
+    // A pick whose row is gone — deleted from another phone, say — is let go with it.
+    LaunchedEffect(chosen.size, picked.size) { if (chosen.size != picked.size) picks = chosen.map { it.txn.ref } }
+    LaunchedEffect(selecting) { onSelecting(selecting) }
+    BackHandler(selecting) { picks = emptyList() }
+    var bulkCategory by remember { mutableStateOf(false) }
+    val summary = remember(chosen, visible, installments, ledger.loanLinks) {
+        if (chosen.isEmpty()) null
+        else pickSummary(chosen, visible.mapTo(HashSet()) { it.txn.ref }) {
+            it in ledger.loanLinks || installmentPaidBy(it, installments) != null
+        }
+    }
+    val toggle = { ref: String -> picks = togglePick(picked, ref).toList() }
 
     // Every category the ledger actually holds rows under, in the picker's own order — the
     // filter can only ever narrow to things that exist, so nothing here is a dead option.
@@ -490,6 +526,9 @@ fun TimelineScreen(
         // statusBars only: the tab bar below owns the bottom, and taking systemBars here
         // would leave a gap the width of the navigation bar above it.
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
+        // Everything but the selection's bar, which stands under it whatever the list says —
+        // an empty filter included, since the picks outlive it.
+        Column(Modifier.weight(1f)) {
             BoxWithConstraints(
                 Modifier.fillMaxWidth().padding(horizontal = Space.xl, vertical = Space.m),
             ) {
@@ -616,7 +655,12 @@ fun TimelineScreen(
             ) {
                 for ((day, rows) in grouped) {
                     item(key = "day-$day", contentType = "day") {
-                        DayHeading(day, today, rows)
+                        val refs = rows.map { it.txn.ref }.distinct()
+                        DayHeading(
+                            day, today, rows,
+                            pick = if (selecting) dayPick(picked, refs) else null,
+                            onPick = { picks = toggleDay(picked, refs).toList() },
+                        )
                     }
                     // One lazy item per transaction rather than the whole day as a block, so a
                     // single row can recompose — or later animate — without dragging its whole
@@ -624,7 +668,12 @@ fun TimelineScreen(
                     // belonged to the day composable but the heading.
                     // Ref and category: the parts of a split row share the ref.
                     items(rows, key = { "${it.txn.ref}:${it.categoryId}" }, contentType = { "txn" }) { entry ->
-                        TimelineRow(entry) { onOpen(entry) }
+                        val ref = entry.txn.ref
+                        TimelineRow(
+                            entry,
+                            selected = if (selecting) ref in picked else null,
+                            onHold = { toggle(ref) },
+                        ) { if (selecting) toggle(ref) else onOpen(entry) }
                     }
                 }
                 // Where the list stops because she chose where it starts, said where the older
@@ -645,7 +694,24 @@ fun TimelineScreen(
                 }
             }
         }
+        summary?.let { s ->
+            SelectionBar(
+                s,
+                onClose = { picks = emptyList() },
+                onCategory = { bulkCategory = true },
+                onDelete = ({ onDeleteMany(s.mine, s.kept); picks = emptyList() }).takeIf { s.mine.isNotEmpty() },
+            )
         }
+        }
+        }
+    }
+
+    if (bulkCategory && selecting) {
+        BulkCategorySheet(
+            chosen, ledger.categories, ledger.categoryUse,
+            onConfirm = { category -> onCategoriseMany(chosen, category); bulkCategory = false; picks = emptyList() },
+            onDismiss = { bulkCategory = false },
+        )
     }
 
     if (filtering) {
@@ -974,6 +1040,9 @@ internal fun DayHeading(
     rows: List<LedgerEntry>,
     /** The gap above it: none under a label that already opens the list (the report's sheet). */
     top: androidx.compose.ui.unit.Dp = Space.xl,
+    /** دفتر's selection: how much of the day is picked, as a tick in the discs' column. Null outside it. */
+    pick: DayPick? = null,
+    onPick: () -> Unit = {},
 ) {
     // Transfers move money between her own accounts. Counting them would show a day that only
     // shuffled funds as a day she earned or spent, which is the whole reason they are struck
@@ -986,6 +1055,10 @@ internal fun DayHeading(
             .padding(top = top, bottom = Space.xs, start = Space.xs, end = Space.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (pick != null) {
+            DayTick(pick, faDay(day, today), onPick)
+            Spacer(Modifier.width(Space.m))
+        }
         Text(
             faDay(day, today),
             fontSize = 13.sp,
@@ -1008,6 +1081,51 @@ internal fun DayHeading(
                 ),
                 fontSize = 13.sp,
             )
+        }
+    }
+}
+
+/**
+ * A day's tick while دفتر is selecting: all of the day in, or all of it out. A ring where the rows
+ * have their discs, so the column reads as one control; 44dp to the finger without making the
+ * heading any taller than it is outside the mode.
+ */
+@Composable
+private fun DayTick(pick: DayPick, dayFa: String, onPick: () -> Unit) {
+    val primary = MaterialTheme.colorScheme.primary
+    Box(
+        Modifier
+            .width(44.dp)
+            .height(20.dp)
+            .requiredHeight(44.dp)
+            .clip(CircleShape)
+            .triStateToggleable(
+                state = when (pick) {
+                    DayPick.ALL -> ToggleableState.On
+                    DayPick.SOME -> ToggleableState.Indeterminate
+                    DayPick.NONE -> ToggleableState.Off
+                },
+                role = Role.Checkbox,
+                onClick = onPick,
+            )
+            .semantics { contentDescription = "همهٔ $dayFa" },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier
+                .size(22.dp)
+                .clip(CircleShape)
+                .then(
+                    if (pick == DayPick.ALL) Modifier.background(primary)
+                    else Modifier.border(2.dp, if (pick == DayPick.SOME) primary else MaterialTheme.colorScheme.outline, CircleShape),
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            when (pick) {
+                DayPick.ALL -> CheckMark(MaterialTheme.colorScheme.onPrimary, size = 14.dp, stroke = 2.dp)
+                DayPick.SOME -> Box(Modifier.size(10.dp, 2.dp).background(primary, RoundedCornerShape(1.dp)))
+                DayPick.NONE -> {}
+            }
         }
     }
 }
@@ -1072,6 +1190,10 @@ internal fun TimelineRow(
     showIcon: Boolean = true,
     /** What the line under the title says instead of the category — her note, on that sheet. */
     line: String? = null,
+    /** دفتر's selection: whether this row is picked — null outside the mode, where a tap opens it. */
+    selected: Boolean? = null,
+    /** Touch-and-hold, which is how the selection starts. Only دفتر passes it. */
+    onHold: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     val txn = entry.txn
@@ -1109,7 +1231,24 @@ internal fun TimelineRow(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(Radius.field))
-            .clickable(role = Role.Button, onClick = onClick)
+            // Picked is said three ways — the wash, the tick where the mark was, and the state
+            // TalkBack reads — so it never rests on colour alone.
+            .then(
+                if (selected == true) Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = 0.09f))
+                else Modifier,
+            )
+            .then(
+                when {
+                    selected != null -> Modifier.toggleable(selected, role = Role.Checkbox) { onClick() }
+                    onHold != null -> Modifier.combinedClickable(
+                        role = Role.Button,
+                        onLongClickLabel = "انتخاب",
+                        onLongClick = onHold,
+                        onClick = onClick,
+                    )
+                    else -> Modifier.clickable(role = Role.Button, onClick = onClick)
+                },
+            )
             .then(
                 if (pendingWords == null) Modifier
                 else Modifier.semantics { contentDescription = pendingWords },
@@ -1119,7 +1258,7 @@ internal fun TimelineRow(
     ) {
         if (showIcon) {
             Box {
-                CategoryDisc(markFa)
+                CategoryDisc(markFa, ticked = selected == true)
                 // Whose row, on the disc's edge — the face they picked ([MemberFace]),
                 // shrunk to a badge. A badge rather than a disc of its own because the disc's
                 // hue is the category and stays the first thing the eye reads; on a shared
@@ -1223,15 +1362,18 @@ internal fun TimelineRow(
  * carries colour, which is the distinction the disc is for.
  */
 @Composable
-internal fun CategoryDisc(markFa: String) {
+internal fun CategoryDisc(markFa: String, /** Picked in دفتر's selection: the tick stands where the mark was. */ ticked: Boolean = false) {
     val hue = categoryHue(markFa)
     Box(
         Modifier
             .size(44.dp)
             .clip(CircleShape)
-            .background(hue.copy(alpha = 0.16f)),
+            .background(if (ticked) MaterialTheme.colorScheme.primary else hue.copy(alpha = 0.16f)),
         contentAlignment = Alignment.Center,
-    ) { CategoryIcon(markFa, hue, size = 22.dp, stroke = 1.8.dp) }
+    ) {
+        if (ticked) CheckMark(MaterialTheme.colorScheme.onPrimary, size = 22.dp, stroke = 2.6.dp)
+        else CategoryIcon(markFa, hue, size = 22.dp, stroke = 1.8.dp)
+    }
 }
 
 /**
@@ -2681,6 +2823,145 @@ internal fun CheckMark(tint: Color, size: androidx.compose.ui.unit.Dp = 40.dp, s
             tint,
             style = pen(stroke),
         )
+    }
+}
+
+/**
+ * دفتر's selection bar, on the tab bar's floor for as long as anything is picked (the same ground and
+ * hairline — [TabBar] steps aside for it): how many and what they add up to, the way out, then the
+ * foot every other surface ends in — the one act as a row and the bin beside it ([Acts]), armed in
+ * words that count.
+ */
+@Composable
+internal fun SelectionBar(
+    summary: PickSummary,
+    onClose: () -> Unit,
+    onCategory: () -> Unit,
+    /** Null when none of the picks is hers: no bin, and a line that says why. */
+    onDelete: (() -> Unit)?,
+) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Column(Modifier.navigationBarsPadding().padding(horizontal = Space.xl, vertical = Space.m)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        pickCountFa(summary.count),
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.semantics {
+                            liveRegion = LiveRegionMode.Polite
+                            contentDescription = pickSaidFa(summary.count)
+                        },
+                    )
+                    summary.netRial?.let { net ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(Space.xs), verticalAlignment = Alignment.CenterVertically) {
+                            Text("جمع", fontSize = 13.sp, color = muted)
+                            Text(
+                                signedFigure(faSignedParts(tomanOf(net), net > 0)),
+                                style = figureStyle(
+                                    if (net > 0) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurface,
+                                    FontWeight.Bold,
+                                ),
+                                fontSize = 13.sp,
+                            )
+                            Text(moneyUnit, fontSize = 13.sp, color = muted)
+                        }
+                    }
+                    if (summary.hidden > 0) {
+                        Text(pickHiddenFa(summary.hidden, summary.count), fontSize = 13.sp, lineHeight = 20.sp, color = muted)
+                    }
+                    if (summary.mine.isEmpty()) Text(PICK_NOT_MINE_FA, fontSize = 13.sp, lineHeight = 20.sp, color = muted)
+                }
+                Spacer(Modifier.width(Space.s))
+                PillButton("انصراف", onClose)
+            }
+            Acts(
+                listOf(Act("تغییر دسته", ActGlyph.TAG, onClick = onCategory)),
+                modifier = Modifier.padding(top = Space.m),
+                deleteKey = summary.mine.joinToString(",") { it.txn.ref },
+                deleteLabel = bulkDeleteFa(summary.mine.size),
+                armedLabel = bulkDeleteAskFa(summary.mine.size, summary.kept, summary.linked),
+                onDelete = onDelete,
+            )
+        }
+    }
+}
+
+/**
+ * The transaction page's grid over every pick. A tap only chooses and the pill files: one tap over
+ * twenty rows has no undo, so it is asked for by a commit that says how many. No «برای موارد مشابه»
+ * here — that switch teaches a rule from one row she is looking at, and the page it lives on already
+ * re-files everything like that row.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun BulkCategorySheet(
+    chosen: List<LedgerEntry>,
+    categories: List<Category>,
+    categoryUse: Map<String, Double>,
+    onConfirm: (Category) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    fun close(then: () -> Unit) = scope.hideThen(sheetState, then)
+    val summary = remember(chosen) { pickSummary(chosen, emptySet()) { false } }
+    // Held while the sheet is up: a grid that reshuffles between two taps is one she reads again.
+    val choices = remember(summary.direction) { categoryChoices(categories, summary.direction, categoryUse) }
+    var id by rememberSaveable { mutableStateOf(summary.categoryId) }
+    // Raised by a tap on the commit with nothing chosen: until then it is just not chosen yet.
+    var missing by remember { mutableStateOf(false) }
+
+    AppSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = Radius.sheet, topEnd = Radius.sheet),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+        Column(
+            Modifier
+                .navigationBarsPadding()
+                .padding(horizontal = Space.xl)
+                .padding(bottom = Space.l),
+        ) {
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                SheetTitle(bulkCategoryTitleFa(summary.count))
+                (listOf(BULK_NO_RULE_FA) + bulkCategoryNotesFa(summary.split, summary.transfers)).forEach { note ->
+                    Text(
+                        note,
+                        fontSize = 13.sp,
+                        lineHeight = 21.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = Space.xs),
+                    )
+                }
+                Spacer(Modifier.height(Space.l))
+                CategoryGrid(choices, id, { id = it.id; missing = false }, selectedLabel = "انتخاب‌شده")
+            }
+            // The commit stays under the thumb: the grid is longer than the sheet, and the tile only chooses.
+            if (missing) {
+                Text(
+                    "دسته‌اش رو انتخاب کن.",
+                    fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(top = Space.s).semantics { liveRegion = LiveRegionMode.Polite },
+                )
+            }
+            Spacer(Modifier.height(Space.m))
+            Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+                PillButton(
+                    bulkCategoryCommitFa(summary.count),
+                    { choices.firstOrNull { it.id == id }?.let { category -> close { onConfirm(category) } } ?: run { missing = true } },
+                    voice = ButtonVoice.PRIMARY,
+                    modifier = Modifier.weight(1f),
+                    block = true,
+                )
+                PillButton("انصراف", { close(onDismiss) }, block = true)
+            }
+        }
     }
 }
 

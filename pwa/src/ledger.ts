@@ -91,6 +91,15 @@ export function categoriseAll(assignments: ReadonlyArray<readonly [LedgerEntry, 
 }
 
 /**
+ * One category over the rows she picked in دفتر: `categorise` on each, never taught as a rule, in
+ * one write — so sync, reports and plans see exactly what that many taps on that many pages make.
+ * ponytail: a picked transfer leg re-reads the ledger for its pair; a links snapshot if a profile ever shows it.
+ */
+export function categoriseMany(entries: readonly LedgerEntry[], categoryId: string): void {
+  batch(() => { for (const entry of entries) categorise(entry, categoryId, false); });
+}
+
+/**
  * Her note on one transaction; blank takes it back. It lands on the one (ref, kind) row even when
  * that row was cleared, so a note taken back and written again cannot race itself.
  */
@@ -157,6 +166,18 @@ export function restoreTxn(ref: string): void {
   const previous = row('decisions', `${DecisionKind.HIDE}:${ref}`);
   if (!previous) return;
   put('decisions', { ...previous, value: null, deleted: true, updatedAt: stamp(previous), memberId: mineId() });
+}
+
+/** The rows she picked in دفتر, each taken back as `deleteTxn` takes one back, in one write. Returns the refs that went. */
+export function deleteTxns(entries: readonly LedgerEntry[]): string[] {
+  const mine = entries.filter(editable);
+  batch(() => { for (const entry of mine) deleteTxn(entry); });
+  return mine.map((e) => e.txn.ref);
+}
+
+/** The undo for the lot: `restoreTxn` on each, in one write. */
+export function restoreTxns(refs: readonly string[]): void {
+  batch(() => { for (const ref of refs) restoreTxn(ref); });
 }
 
 /**

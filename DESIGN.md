@@ -343,6 +343,19 @@ going by. A second tap after that arms again and deletes nothing, so a first tap
 phone picked up later, is never one tap from losing something. The tap that stood it down still
 does whatever it was for.
 
+**دفتر's selection is the same foot, on the tab bar's floor** (`SelectionBar`, `SelectBar`;
+`Selection.kt` / `selection.ts` hold its rules and words). Holding a row starts it — on the PWA
+Shift-click or Shift+Enter too — and the mode is nothing more than «something is picked»: a tap
+picks, a day's heading ticks its whole day, and «انصراف», back or letting the last row go ends it.
+A picked row says so three ways (the wash, the tick where its mark was, the checkbox a screen
+reader hears), and a pick is the transaction, so search and filters hide rows without unpicking
+them — the bar says how many it cannot show. The bar takes the tab bar's ground and hairline
+rather than floating over it: the count and what the picks add up to, the way out, then `Acts` —
+«تغییر دسته» as the one row, the bin beside it. Its armed words count («۳ تراکنش پاک می‌شه…»), say
+what stays because it is someone else's and what a plan or a loan stops counting, and the notice
+after it is the undo. One category over the picks is asked by a commit that says how many
+(«ثبت برای ۳ تراکنش»), since a tile tap over twenty rows has no undo; no «برای موارد مشابه» there.
+
 ## Buttons
 
 **Every control that stands on its own is a pill** (`PillButton` / `.pill`); a bare line of
