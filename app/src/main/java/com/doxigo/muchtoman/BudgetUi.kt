@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -31,6 +32,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
@@ -56,12 +58,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -69,6 +73,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
@@ -204,7 +209,6 @@ fun BudgetScreen(
     var addingInstallment by rememberSaveable { mutableStateOf(false) }
     var openInstallment by rememberSaveable { mutableStateOf<String?>(null) }
     // Opened from a card's due row, which puts the question that records that payment first.
-    var openAtDue by rememberSaveable { mutableStateOf(false) }
     var editingInstallment by rememberSaveable { mutableStateOf<String?>(null) }
     var addingCheque by rememberSaveable { mutableStateOf(false) }
     var editingCheque by rememberSaveable { mutableStateOf<String?>(null) }
@@ -354,8 +358,8 @@ fun BudgetScreen(
                     soonDays = maxOf(14, reminderDays),
                     shape = bandShape(i, installmentRows),
                     divided = true,
-                    onOpen = { openInstallment = progress.plan.id; openAtDue = false },
-                    onRecord = { openInstallment = progress.plan.id; openAtDue = true },
+                    onOpen = { openInstallment = progress.plan.id },
+                    onRecord = { openInstallment = progress.plan.id },
                 )
             }
             AddRow(
@@ -548,7 +552,6 @@ fun BudgetScreen(
             onDismiss = { openInstallment = null },
             payByHand = payByHand,
             onEdit = { openInstallment = null; editingInstallment = progress.plan.id },
-            atDue = openAtDue,
         )
     }
     // Out of the form, saved or not, she is back on the plan's sheet she opened it from.
@@ -915,8 +918,8 @@ private fun goalWindowFa(progress: GoalProgress): String {
  * payment, so the sentence stays only when it is loud: behind, or paid off.
  *
  * The card opens on «پرداخت‌ها», not «ویرایش»: what she comes back to it for each month is to say
- * which transaction paid it, and the sheet behind it is that list. The due row opens the same sheet at
- * that question ([onRecord]).
+ * which transaction paid it, and the sheet behind it leads with that question. The due row opens the
+ * same sheet ([onRecord]).
  */
 @Composable
 private fun InstallmentCard(
@@ -1002,9 +1005,9 @@ private fun InstallmentCard(
  * with a mark in the app's one pen — the tick on a muted disc, the ring still open, a hairline ring —
  * and names itself as the schedule does, «قسط پانزدهم، ۱۲ مرداد».
  *
- * The due row is the card's one target of its own, and it is never a tick: it opens the payments sheet
- * at «کدوم تراکنش پرداخت … بود؟», where a transaction, or «نقدی یا از جای دیگه دادم», records it. A
- * payment is a ledger row, linked; a tick here would count the same money twice.
+ * The due row is the card's one target of its own, and it is never a tick: it opens the payments sheet,
+ * which leads with «کدوم تراکنش پرداخت … بود؟», where a transaction, or «نقدی یا از جای دیگه دادم»,
+ * records it. A payment is a ledger row, linked; a tick here would count the same money twice.
  */
 @Composable
 private fun InstallmentWindow(rows: List<WindowPayment>, today: Long, onRecord: () -> Unit) {
@@ -2352,11 +2355,14 @@ typealias PayByHand = @Composable (progress: InstallmentProgress, back: () -> Un
 /**
  * Which transactions paid this plan, and the doors to editing it ([InstallmentSheet]) and deleting it.
  *
- * Two lists of the same row: the ones she has linked, ticked, and the ones that could be a payment,
- * unticked, the plan's exact amount first. A tap moves a row from one to the other. Cash has no
- * message, so «نقدی یا از جای دیگه دادم» opens the manual sheet filled in for this payment, in this
- * sheet's place: saved, the row is in دفتر like any other and already ticked here; backed out of,
- * nothing is written and she is back on the plan. No figure typed twice.
+ * One order from every door — the card, its due row, the calendar: the question that records the
+ * due still open ([PaymentPicker]), the payments she has linked, then the plan's schedule. The
+ * picker leads because recording a payment is what the sheet is opened for; it is a few rows tall,
+ * so the schedule is a flick away and never behind a wall. Two lists of the same row: a tap moves
+ * one from «could be» to «linked», and back. Cash has no message, so «نقدی یا از جای دیگه دادم»
+ * opens the manual sheet filled in for this payment, in this sheet's place: saved, the row is in
+ * دفتر like any other and already ticked here; backed out of, nothing is written and she is back on
+ * the plan. No figure typed twice.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -2368,8 +2374,6 @@ internal fun InstallmentPaymentsSheet(
     payByHand: PayByHand,
     /** Opens the plan's own form, its answers filled in. */
     onEdit: () -> Unit,
-    /** Opened from the card's due row: the question that records that payment comes first. */
-    atDue: Boolean = false,
 ) {
     var paying by rememberSaveable(progress.plan.id) { mutableStateOf(false) }
     if (paying) {
@@ -2380,6 +2384,10 @@ internal fun InstallmentPaymentsSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     fun close(then: () -> Unit) = scope.hideThen(sheetState, then)
+    val today = rememberTehranDay()
+    val focus = LocalFocusManager.current
+    var query by rememberSaveable(progress.plan.id) { mutableStateOf("") }
+    var allPaid by rememberSaveable(progress.plan.id) { mutableStateOf(false) }
 
     AppSheet(
         onDismissRequest = onDismiss,
@@ -2403,39 +2411,33 @@ internal fun InstallmentPaymentsSheet(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
-            // What records the payment due: the rows that could be it, and cash. Under the title when she
-            // came from the card's due row, which asked exactly this; after the plan's story otherwise.
-            val record = @Composable {
-                if (!progress.done) {
-                    SheetLabel(
-                        if (progress.plan.isBill) "کدوم تراکنش پرداختش بود؟"
-                        else "کدوم تراکنش پرداخت قسط ${faOrdinal(progress.paidCount + 1)} بود؟",
-                    )
-                    if (progress.candidates.isEmpty()) {
-                        Text(
-                            INSTALLMENT_NO_CANDIDATES_FA,
-                            fontSize = 13.sp,
-                            lineHeight = 22.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    } else {
-                        progress.candidates.forEach { entry ->
-                            PaymentRow(entry, paid = false) { onChange(entry, it) }
-                        }
-                    }
-                    Spacer(Modifier.height(Space.m))
-                    PillButton(INSTALLMENT_PAY_BY_HAND_FA, { paying = true }, modifier = Modifier.fillMaxWidth(), block = true)
-                }
+            paymentHead(progress, today)?.let { head ->
+                PaymentPicker(
+                    progress = progress,
+                    head = head,
+                    today = today,
+                    query = query,
+                    onQuery = { query = it },
+                    // Ticked, the question has moved on to the next due: the words that found this
+                    // row are done, and the keyboard is off the list it just landed in.
+                    onLink = { entry ->
+                        query = ""
+                        focus.clearFocus()
+                        onChange(entry, true)
+                    },
+                    onPayByHand = { paying = true },
+                )
             }
-            if (atDue) record()
-
-            InstallmentSchedule(progress)
-            InstallmentLoanLines(progress)
 
             if (progress.payments.isNotEmpty() || progress.olderRial > 0L) {
                 SheetLabel("پرداخت‌هایی که وصل کردی")
-                progress.payments.forEach { entry ->
-                    PaymentRow(entry, paid = true) { onChange(entry, it) }
+                val shown = if (allPaid) progress.payments else progress.payments.take(PAYMENTS_SHOWN)
+                paymentLines(shown, null, today).forEach { line ->
+                    PaymentRow(line, paid = true) { onChange(line.entry, it) }
+                }
+                val rest = progress.payments.size - shown.size
+                if (rest > 0) {
+                    PillButton(paymentsOlderFa(rest), { allPaid = true }, Modifier.padding(top = Space.xs))
                 }
                 if (progress.olderRial > 0L) {
                     Text(
@@ -2449,7 +2451,8 @@ internal fun InstallmentPaymentsSheet(
                 }
             }
 
-            if (!atDue) record()
+            InstallmentSchedule(progress, today)
+            InstallmentLoanLines(progress)
 
             Spacer(Modifier.height(Space.l))
             PillButton(
@@ -2461,6 +2464,100 @@ internal fun InstallmentPaymentsSheet(
             SheetDelete(if (progress.plan.isBill) "حذف این خرج ثابت" else "حذف این قسط") { close(onDelete) }
         }
     }
+}
+
+/**
+ * «کدوم تراکنش پرداخت قسط هشتم بود؟» — the due a tick records ([paymentHead]), then the rows that
+ * could be it. With nothing typed, the few likely ones ([paymentSuggestions]); typing replaces them
+ * with every row of hers that answers ([paymentSearch]). «نقدی یا از جای دیگه دادم» closes the list
+ * whatever it holds, so it is never more than [PAYMENT_RESULTS] rows away.
+ */
+@Composable
+private fun PaymentPicker(
+    progress: InstallmentProgress,
+    head: PaymentHead,
+    today: Long,
+    query: String,
+    onQuery: (String) -> Unit,
+    onLink: (LedgerEntry) -> Unit,
+    onPayByHand: () -> Unit,
+) {
+    val note = @Composable { text: String ->
+        Text(text, fontSize = 13.sp, lineHeight = 22.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    SheetLabel(head.question)
+    Column(Modifier.padding(start = Space.xs)) {
+        // Late is said by the words; the schedule's tone only confirms it.
+        Text(
+            head.whenFa,
+            fontSize = 13.sp,
+            lineHeight = 22.sp,
+            fontWeight = if (head.late) FontWeight.Bold else FontWeight.Normal,
+            color = if (head.late) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+        )
+        head.partFa?.let {
+            Text(it, fontSize = 13.sp, lineHeight = 22.sp, color = MaterialTheme.colorScheme.onSurface)
+        }
+        if (progress.candidates.isEmpty()) note(INSTALLMENT_NO_CANDIDATES_FA) else note(head.tickFa)
+    }
+    if (progress.candidates.isNotEmpty()) {
+        val suggested = remember(progress) { paymentSuggestions(progress) }
+        // A field that could only find the rows already under it is one more thing to read.
+        if (progress.candidates.size > suggested.size) PaymentSearchField(query, onQuery)
+        val found = if (query.isBlank()) suggested else paymentSearch(progress, query)
+        val rows = found.take(PAYMENT_RESULTS)
+        if (rows.isEmpty()) {
+            // Said as it happens: the list under the field she is typing in has just emptied.
+            Column(Modifier.padding(start = Space.xs, top = Space.s).semantics { liveRegion = LiveRegionMode.Polite }) {
+                note(if (query.isBlank()) PAYMENT_NO_SUGGESTION_FA else paymentNoMatchFa(query))
+            }
+        }
+        paymentLines(rows, progress.paymentRial, today).forEach { line ->
+            PaymentRow(line, paid = false) { onLink(line.entry) }
+        }
+        if (found.size > rows.size) {
+            Column(Modifier.padding(start = Space.xs)) { note(paymentMoreFa(found.size - rows.size)) }
+        }
+    }
+    Spacer(Modifier.height(Space.m))
+    PillButton(INSTALLMENT_PAY_BY_HAND_FA, onPayByHand, modifier = Modifier.fillMaxWidth(), block = true)
+}
+
+/** دفتر's own search field, with its mark inside and a way to take the words back. */
+@Composable
+private fun PaymentSearchField(query: String, onQuery: (String) -> Unit) {
+    val focus = LocalFocusManager.current
+    OutlinedTextField(
+        value = query,
+        onValueChange = onQuery,
+        singleLine = true,
+        placeholder = { Text(PAYMENT_SEARCH_HINT_FA, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        leadingIcon = { SearchMark(MaterialTheme.colorScheme.onSurfaceVariant) },
+        trailingIcon = if (query.isEmpty()) {
+            null
+        } else {
+            {
+                Box(
+                    Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .clickable(role = Role.Button, onClickLabel = "پاک کردن جستجو") { onQuery("") }
+                        .semantics { contentDescription = "پاک کردن جستجو" },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    // The pen's plus, turned: a cross in the same hand as the mark at the field's start.
+                    Box(Modifier.rotate(45f)) { PlusMark(MaterialTheme.colorScheme.onSurfaceVariant, size = 18.dp) }
+                }
+            }
+        },
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
+        shape = RoundedCornerShape(Radius.field),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = Space.m, bottom = Space.xs)
+            .semantics { contentDescription = PAYMENT_SEARCH_LABEL_FA },
+    )
 }
 
 /** How many open payments the schedule lists before folding the rest into a line — half a year. */
@@ -2476,10 +2573,7 @@ private const val SCHEDULE_ROWS = 6
  * card already says this month's.
  */
 @Composable
-private fun InstallmentSchedule(
-    progress: InstallmentProgress,
-    today: Long = tehranDay(System.currentTimeMillis()),
-) {
+private fun InstallmentSchedule(progress: InstallmentProgress, today: Long) {
     val count = progress.count
     SheetLabel(if (count == null) "سررسیدها" else "جدول قسط‌ها")
     val paid = progress.paidCount
@@ -2572,40 +2666,87 @@ private fun InstallmentLoanLines(progress: InstallmentProgress) {
     }
 }
 
-/** One transaction, ticked when it is a payment of the plan. The whole row is the checkbox. */
+/**
+ * One transaction, ticked when it is a payment of the plan; the whole row is the checkbox.
+ *
+ * دفتر's own row, so she recognises the payment before she reads it — the category's disc, the name,
+ * the figure at the end — with what دفتر has room to leave out: the bank's logo on the disc's edge
+ * (the corner دفتر gives to whose row it is, and every row here is hers), the day, and
+ * [PAYMENT_EXACT_FA] under a figure that is the plan's own. The box closes the row: it is what says
+ * a tap here ticks, where the same row in دفتر opens.
+ */
 @Composable
-private fun PaymentRow(entry: LedgerEntry, paid: Boolean, onChange: (Boolean) -> Unit) {
+private fun PaymentRow(line: PaymentLine, paid: Boolean, onChange: (Boolean) -> Unit) {
+    val txn = line.entry.txn
     Row(
         Modifier
             .fillMaxWidth()
             .toggleable(value = paid, role = Role.Checkbox, onValueChange = onChange)
-            .heightIn(min = 56.dp)
-            .padding(vertical = Space.xs),
+            .heightIn(min = 64.dp)
+            .padding(vertical = Space.s),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Checkbox(checked = paid, onCheckedChange = null)
-        Spacer(Modifier.width(Space.s))
+        Box {
+            CategoryDisc(ledgerMarkFa(line.entry))
+            paymentBankOf(txn)?.let { bank ->
+                Box(
+                    Modifier
+                        .align(Alignment.BottomStart)
+                        // On the disc's line, as دفتر sets the member's face ([TimelineRow]).
+                        .offset(x = -Space.xs, y = 7.dp)
+                        .size(24.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                        .padding(1.5.dp)
+                        // The line under the title says the bank by name.
+                        .clearAndSetSemantics {},
+                ) { BankLogo(bank, size = 21.dp) }
+            }
+        }
+        Spacer(Modifier.width(Space.m))
         Column(Modifier.weight(1f)) {
             Text(
-                entry.txn.merchant.ifBlank { entry.categoryFa },
+                line.title,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 color = MaterialTheme.colorScheme.onSurface,
             )
+            // Two lines before it is cut: a day is never the part that goes missing.
             Text(
-                faDay(entry.txn.day),
-                fontSize = 12.sp,
+                line.sub,
+                fontSize = 13.sp,
+                lineHeight = 20.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 2.dp),
             )
         }
-        entry.txn.amountRial?.let {
+        txn.amountRial?.let { rial ->
             Spacer(Modifier.width(Space.s))
-            Text(
-                bidi(faCompact(tomanOf(it)) + " $moneyUnit"),
-                style = figureStyle(MaterialTheme.colorScheme.onSurface, FontWeight.Bold),
-                fontSize = 14.sp,
-            )
+            Column(horizontalAlignment = Alignment.End) {
+                // دفتر's figure without its sign: every row here is money out.
+                val parts = faCompact(tomanOf(rial)).split(' ', limit = 2)
+                Text(
+                    signedFigure(ltrFigure(parts[0]) to parts.getOrNull(1)),
+                    style = figureStyle(MaterialTheme.colorScheme.onSurface, FontWeight.Bold),
+                    fontSize = 15.sp,
+                    maxLines = 1,
+                )
+                if (line.exact) {
+                    Text(
+                        PAYMENT_EXACT_FA,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
         }
+        Spacer(Modifier.width(Space.m))
+        Checkbox(checked = paid, onCheckedChange = null)
     }
 }
 

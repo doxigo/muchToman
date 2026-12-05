@@ -227,10 +227,22 @@ Radius scale: field 14 · card 18 · group 22 · sheet 28 · hero 34 · pill ∞
   the calendar's tone and its countdown in the cheque card's words («۳ روز مونده», «فردا», «۲ روز
   گذشته»), with a chevron; the one after, a hairline ring and «بعدی» (or its own countdown once its
   day has come too). Each names itself as the schedule does, «قسط هشتم، ۱۶ آذر». The due row is the
-  card's one target of its own and never a tick: it opens the payments sheet with «کدوم تراکنش پرداخت
-  قسط هشتم بود؟» first, where a transaction or «نقدی یا از جای دیگه دادم» records it. The card's
-  «قسط هشتم: …» line went, since the window says it; behind and paid off stay said in words. A bill
-  has no window: no run to place her in, and its one sentence already says this month and the next.
+  card's one target of its own and never a tick: it opens the payments sheet, which leads with
+  «کدوم تراکنش پرداخت قسط هشتم بود؟», where a transaction or «نقدی یا از جای دیگه دادم» records it.
+  The card's «قسط هشتم: …» line went, since the window says it; behind and paid off stay said in
+  words. A bill has no window: no run to place her in, and its one sentence already says this month
+  and the next.
+- **A plan's sheet asks before it tells** (`PaymentPicker`, `.pay-row`): from every door — the card,
+  its due row, the calendar — the question that records the due still open comes first, then
+  «پرداخت‌هایی که وصل کردی» (three, the older behind a pill), then the schedule. Under the question,
+  where the due stands («سررسیدش ۱۶ آذر، ۳ روز مونده.»; bold `error` once past, the words first) and
+  what a tick does. Then at most three likely rows — the exact amount, a row that names the plan,
+  one within a tenth — and دفتر's search field over every row she could link, newest first, twelve
+  at most. «نقدی یا از جای دیگه دادم» closes the list whatever it holds. The row is دفتر's (disc,
+  title, line, figure) with three differences: the bank's logo sits on the disc where دفتر sets a
+  member's face, a row of exactly the plan's amount says «همین مبلغ» under its figure in `primary`,
+  and a checkbox ends it, because a tap here ticks where دفتر's row opens. Two rows that would read
+  alike add the minute, then the card's last digits.
 - **تقویم سررسیدها reads by day.** The month sits centred between its two steps (the earlier on
   the start side), heading the grid; «برگشت به این ماه» under it when away. A day with dues sets
   its number on a 34dp disc in the tone of what falls due — `error` late, amber near, `primary`

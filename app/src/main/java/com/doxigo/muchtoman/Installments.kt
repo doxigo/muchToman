@@ -86,9 +86,6 @@ import kotlin.math.roundToLong
 /** Ten years of monthly payments. Past that it is a mortgage, and a typo is likelier. */
 const val MAX_INSTALLMENTS = 120
 
-/** How many possible payments the sheet offers at once. The exact-amount ones come first. */
-private const val INSTALLMENT_CANDIDATES = 20
-
 /**
  * The count that makes [newInstallment] a bill: «how many are left?» answered «it never ends». Not
  * a count any field can type, so a «۰» is still refused rather than read as a bill.
@@ -369,9 +366,9 @@ data class InstallmentProgress(
      */
     val olderRial: Long,
     /**
-     * Her own outgoing rows that could be a payment of this plan, the nearest to [paymentRial] first
-     * — its exact amount, then the closest — and then the newest; newest alone with no price.
-     * Empty once the plan is paid off.
+     * Every one of her own outgoing rows that could be a payment of this plan and pays no plan yet,
+     * newest first. What the sheet's search looks through; the few it offers unasked are
+     * [paymentSuggestions]. Empty once the plan is paid off.
      */
     val candidates: List<LedgerEntry>,
     /**
@@ -445,11 +442,7 @@ fun installmentProgress(
         olderRial = minOf(total ?: Long.MAX_VALUE, mine.filterKeys { it !in held }.values.sumOf { it.rial }),
         candidates = if (done) emptyList() else entries
             .filter { installmentPayable(it, mineId) && it.txn.ref !in links && it.txn.day > after }
-            .sortedWith(
-                compareBy<LedgerEntry> { e -> payment?.let { abs((e.txn.amountRial ?: 0L) - it) } ?: 0L }
-                    .thenByDescending { it.txn.day },
-            )
-            .take(INSTALLMENT_CANDIDATES),
+            .sortedWith(compareByDescending<LedgerEntry> { it.txn.day }.thenByDescending { it.txn.at }),
         links = mine,
     )
 }
@@ -784,7 +777,7 @@ fun installmentNoteFa(progress: InstallmentProgress, today: Long): Pair<String, 
 /** The payments sheet's way to a payment no message reported. */
 const val INSTALLMENT_PAY_BY_HAND_FA = "نقدی یا از جای دیگه دادم"
 
-/** Over it, when nothing in the ledger could be this payment. */
+/** Over it, when the ledger holds no row at all that could be a payment of this plan. */
 const val INSTALLMENT_NO_CANDIDATES_FA = "تراکنشی پیدا نشد که بخوره. اگه نقدی یا از جای دیگه دادی، همین‌جا ثبتش کن."
 
 /**

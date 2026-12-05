@@ -176,7 +176,7 @@ class InstallmentsTest {
     }
 
     @Test
-    fun `payments offered are her own outgoing rows since the last due date, its exact amount first`() {
+    fun `payments she can link are her own outgoing rows since the last due date, newest first`() {
         val p = plan()
         val olderExact = entry(first - 5, 10_000_000)
         val newerOther = entry(first, 3_000_000)
@@ -193,9 +193,11 @@ class InstallmentsTest {
             first,
         )
         assertEquals(
-            listOf(newerExact, olderExact, newerOther).map { it.txn.ref },
+            listOf(newerOther, newerExact, olderExact).map { it.txn.ref },
             progress.candidates.map { it.txn.ref },
         )
+        // Offered unasked: the plan's amount, the one on the due day first. ۳ میلیون is nowhere near it.
+        assertEquals(listOf(newerExact, olderExact).map { it.txn.ref }, paymentSuggestions(progress).map { it.txn.ref })
     }
 
     @Test
@@ -582,18 +584,19 @@ class InstallmentsTest {
     }
 
     @Test
-    fun `payments nearest a dollar plan's price today are offered first, then the newest`() {
+    fun `payments nearest a dollar plan's price today are offered first`() {
         val gpt = inDollars()
         val near = entry(first - 20, 18_450_000) // 50,000 Rial off today's 18,400,000
         val farther = entry(first - 10, 18_200_000) // 200,000 off
         val newest = entry(first, 5_000_000)
         val rows = listOf(near, farther, newest)
-        assertEquals(rows, installmentProgress(gpt, emptyMap(), rows, first, rates = dollars).candidates)
-        // With no price there is nothing to be near: newest first.
-        assertEquals(listOf(newest, farther, near), installmentProgress(gpt, emptyMap(), rows, first).candidates)
+        // ۵ میلیون is not a payment of ۱۸٫۴: found by searching, never offered.
+        assertEquals(listOf(near, farther), paymentSuggestions(installmentProgress(gpt, emptyMap(), rows, first, rates = dollars)))
+        // With no price there is nothing to be near: the rows nearest the due day.
+        assertEquals(listOf(newest, farther, near), paymentSuggestions(installmentProgress(gpt, emptyMap(), rows, first)))
         // A Toman plan's exact amount still leads.
         val exact = entry(first - 25, 10_000_000)
-        assertEquals(exact, installmentProgress(plan(), emptyMap(), rows + exact, first).candidates.first())
+        assertEquals(exact, paymentSuggestions(installmentProgress(plan(), emptyMap(), rows + exact, first)).first())
     }
 
     @Test

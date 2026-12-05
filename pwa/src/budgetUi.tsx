@@ -33,7 +33,7 @@ import { useLedger } from './derived';
 import type { LedgerView } from './derived';
 import { requestFamilySync, useFamily } from './family';
 import { faDayMonth } from './loans';
-import { bidi, faCompact, faDate, faDay, faDigits, faNumber, faOrdinal, faWeekdayDate, fieldNumber, parseAmount, spokenFa, today as tehranToday, tomanOf, moneyUnit } from './format';
+import { bidi, faCompact, faDate, faDay, faDigits, faNumber, faOrdinal, faWeekdayDate, fieldNumber, ltrFigure, parseAmount, spokenFa, today as tehranToday, tomanOf, moneyUnit } from './format';
 import {
   GOAL_AT_TODAY_FA, GOAL_COUNTING_FA, GOAL_HORIZONS, GoalHorizon, GoalKind, WORTH_IT_ANSWERS, goalFigureFa, goalNoteFa, goalUnitCountingFa,
   goalWindowFa,
@@ -54,12 +54,17 @@ import { jalaliMonthsAfter, jalaliOf, tehranDay } from './jalali';
 import { installmentWindow } from './duesCalendar';
 import type { WindowPayment } from './duesCalendar';
 import { DuesSection, soonDays, toneOf } from './duesCalendarUi';
-import { CheckMark, Chevron } from './icons';
+import { CheckMark, Chevron, PlusMark, SearchMark } from './icons';
 import { LoansSection } from './loansUi';
 import { BankLogo } from './logos';
 import { DigitsField, ManualTxnSheet } from './manualTxn';
 import type { Category, Goal, LedgerEntry, Txn } from './model';
 import { closeSheet, openSheet, registerSheet, registerTab, showNotice } from './nav';
+import {
+  PAYMENTS_SHOWN, PAYMENT_EXACT_FA, PAYMENT_NO_SUGGESTION_FA, PAYMENT_RESULTS, PAYMENT_SEARCH_HINT_FA, PAYMENT_SEARCH_LABEL_FA,
+  paymentBankOf, paymentHead, paymentLines, paymentMoreFa, paymentNoMatchFa, paymentSearch, paymentSuggestions, paymentsOlderFa,
+} from './paymentPicker';
+import type { PaymentHead, PaymentLine } from './paymentPicker';
 import {
   addBudget, addGoal, addInstallment, addInstallmentFrom, deleteGoal, editBudget, editGoal, editInstallment, keepBudget,
   payInstallmentByHand, readPlans,
@@ -69,9 +74,10 @@ import type { Plans } from './plans';
 import { CAT_TRANSFER, categoryChoices } from './rules';
 import { bankFa } from './sms';
 import { dataVersion, pref } from './state';
+import { CategoryDisc, ledgerMarkFa } from './timeline';
 import {
   AmountField, ArmedButton, Panel, PillButton, Screen, SegmentedChoice, Sheet, SheetDelete, SheetLabel, SheetTitle, SuggestionStrip,
-  TextField, useChangedSinceOpen } from './ui';
+  SignedFigure, TextField, useChangedSinceOpen } from './ui';
 import './budgetUi.css';
 
 // ─────────────────────────── shared reads ───────────────────────────
@@ -231,7 +237,7 @@ function BudgetScreen() {
       {installments.map((progress, i) => (
         <InstallmentCard key={progress.plan.id} progress={progress} today={today} radius={bandShape(i, installments.length + 1)}
           onOpen={() => openSheet('installmentPayments', { id: progress.plan.id })}
-          onRecord={() => openSheet('installmentPayments', { id: progress.plan.id, atDue: true })} />
+          onRecord={() => openSheet('installmentPayments', { id: progress.plan.id })} />
       ))}
       <AddRow label={installments.length === 0 ? 'اولین قسط یا خرج ثابت' : 'قسط یا خرج ثابت تازه'}
         radius={bandShape(installments.length, installments.length + 1)} onClick={() => openSheet('installment')} />
@@ -1167,17 +1173,23 @@ function UnitChoice({ units, selected, onSelect }: { units: AssetType[]; selecte
 }
 
 /**
- * Which transactions paid this plan, and the doors to editing it (InstallmentSheet) and deleting it. Two lists
- * of one row: linked and ticked, then the ones that could be a payment, its exact amount first. Cash
- * has no message, so «نقدی یا از جای دیگه دادم» opens the manual sheet filled in for this payment, in
- * this sheet's place: saved, the row is in دفتر like any other and already ticked here; backed out
- * of, nothing is written and she is back on the plan. No figure typed twice.
+ * Which transactions paid this plan, and the doors to editing it (InstallmentSheet) and deleting it
+ * (BudgetUi.kt InstallmentPaymentsSheet). One order from every door — the card, its due row, the
+ * calendar: the question that records the due still open (PaymentPicker), the payments she has
+ * linked, then the plan's schedule. The picker leads because recording a payment is what the sheet is
+ * opened for; it is a few rows tall, so the schedule is a flick away and never behind a wall. Two
+ * lists of the same row: a tap moves one from «could be» to «linked», and back. Cash has no message,
+ * so «نقدی یا از جای دیگه دادم» opens the manual sheet filled in for this payment, in this sheet's
+ * place: saved, the row is in دفتر like any other and already ticked here; backed out of, nothing is
+ * written and she is back on the plan. No figure typed twice.
  */
-function InstallmentPaymentsSheet({ id, atDue = false }: { id: string; atDue?: boolean }) {
+function InstallmentPaymentsSheet({ id }: { id: string }) {
   const { plans } = usePlans();
   const paired = useFamily().paired;
   const close = useClose();
   const [paying, setPaying] = useState(false);
+  const [query, setQuery] = useState('');
+  const [allPaid, setAllPaid] = useState(false);
   const progress = plans.installments.find((p) => p.plan.id === id) ?? null;
   useGone(progress == null, close);
   if (!progress) return null;
@@ -1191,42 +1203,107 @@ function InstallmentPaymentsSheet({ id, atDue = false }: { id: string; atDue?: b
         }} />
     );
   }
+  const today = tehranToday();
   const change = (entry: LedgerEntry, paid: boolean) => setInstallmentPayment(entry, paid ? plan.id : null);
-  // What records the payment due: the rows that could be it, and cash. Under the title when she came from
-  // the card's due row, which asked exactly this; after the plan's story otherwise.
-  const record = !progress.done && (
-    <>
-      <SheetLabel>{isBill(plan) ? 'کدوم تراکنش پرداختش بود؟' : `کدوم تراکنش پرداخت قسط ${faOrdinal(progress.paidCount + 1)} بود؟`}</SheetLabel>
-      {progress.candidates.length === 0
-        ? <p class="plan-lede">{INSTALLMENT_NO_CANDIDATES_FA}</p>
-        : progress.candidates.map((entry) => <PaymentRow key={entry.txn.ref} entry={entry} paid={false} onChange={(v) => change(entry, v)} />)}
-      <div class="mt-m"><PillButton block label={INSTALLMENT_PAY_BY_HAND_FA} onClick={() => setPaying(true)} /></div>
-    </>
-  );
+  const head = paymentHead(progress, today);
+  const shown = allPaid ? progress.payments : progress.payments.slice(0, PAYMENTS_SHOWN);
+  const rest = progress.payments.length - shown.length;
   return (
     <Sheet onClose={() => close()} label={plan.nameFa}>
       <SheetTitle>{plan.nameFa}</SheetTitle>
       <p class="plan-lede">
         {installmentMonthlyFa(progress)}، از {faDate(plan.startsOn)} {plan.endsOn != null ? `تا ${faDate(plan.endsOn)}` : 'به بعد'}
       </p>
-      {atDue && record}
-      <InstallmentSchedule progress={progress} />
-      <InstallmentLoanLines progress={progress} />
+      {head && (
+        <PaymentPicker progress={progress} head={head} today={today} query={query} onQuery={setQuery}
+          // Ticked, the question has moved on to the next due: the words that found this row are
+          // done, and the keyboard is off the list it just landed in.
+          onLink={(entry) => {
+            setQuery('');
+            (document.activeElement as HTMLElement | null)?.blur();
+            change(entry, true);
+          }}
+          onPayByHand={() => setPaying(true)} />
+      )}
       {(progress.payments.length > 0 || progress.olderRial > 0) && (
         <>
           <SheetLabel>پرداخت‌هایی که وصل کردی</SheetLabel>
-          {progress.payments.map((entry) => <PaymentRow key={entry.txn.ref} entry={entry} paid onChange={(v) => change(entry, v)} />)}
+          {paymentLines(shown, null, today).map((line) => (
+            <PaymentRow key={line.entry.txn.ref} line={line} paid onChange={(v) => change(line.entry, v)} />
+          ))}
+          {rest > 0 && <div class="mt-xs"><PillButton label={paymentsOlderFa(rest)} onClick={() => setAllPaid(true)} /></div>}
           {progress.olderRial > 0 && (
             <p class="plan-older">{faCompact(tomanOf(progress.olderRial))} {moneyUnit()} هم از پرداخت‌های قدیمی‌تری حساب شده که دیگه توی دفتر نیستن.</p>
           )}
         </>
       )}
-      {!atDue && record}
+      <InstallmentSchedule progress={progress} today={today} />
+      <InstallmentLoanLines progress={progress} />
       <div class="mt-l">
         <PillButton block label={isBill(plan) ? 'ویرایش خرج ثابت' : 'ویرایش قسط'} onClick={() => openSheet('installment', { id: plan.id })} />
         <SheetDelete label={isBill(plan) ? 'حذف این خرج ثابت' : 'حذف این قسط'} onConfirmed={() => close(synced(paired, () => deleteGoal(plan.id)))} />
       </div>
     </Sheet>
+  );
+}
+
+/**
+ * «کدوم تراکنش پرداخت قسط هشتم بود؟» — the due a tick records (paymentHead), then the rows that
+ * could be it (BudgetUi.kt PaymentPicker). With nothing typed, the few likely ones
+ * (paymentSuggestions); typing replaces them with every row of hers that answers (paymentSearch).
+ * «نقدی یا از جای دیگه دادم» closes the list whatever it holds, so it is never more than
+ * PAYMENT_RESULTS rows away.
+ */
+function PaymentPicker({ progress, head, today, query, onQuery, onLink, onPayByHand }: {
+  progress: InstallmentProgress; head: PaymentHead; today: number; query: string; onQuery: (q: string) => void;
+  onLink: (entry: LedgerEntry) => void; onPayByHand: () => void;
+}) {
+  const pool = progress.candidates;
+  const suggested = useMemo(() => paymentSuggestions(progress), [progress]);
+  const blank = query.trim() === '';
+  const found = blank ? suggested : paymentSearch(progress, query);
+  const rows = found.slice(0, PAYMENT_RESULTS);
+  return (
+    <>
+      <SheetLabel>{head.question}</SheetLabel>
+      {/* Late is said by the words; the schedule's tone only confirms it. */}
+      <div class="pay-head">
+        <p class={`plan-lede ink${head.late ? ' pay-late' : ''}`}>{head.whenFa}</p>
+        {head.partFa && <p class="plan-lede ink">{head.partFa}</p>}
+        <p class="plan-lede">{pool.length === 0 ? INSTALLMENT_NO_CANDIDATES_FA : head.tickFa}</p>
+      </div>
+      {pool.length > 0 && (
+        <>
+          {/* A field that could only find the rows already under it is one more thing to read. */}
+          {pool.length > suggested.length && <PaymentSearchField query={query} onQuery={onQuery} />}
+          {/* Said as it happens: the list under the field she is typing in has just emptied. */}
+          <div role="status" class="pay-note">
+            {rows.length === 0 && <p class="plan-lede pay-none">{blank ? PAYMENT_NO_SUGGESTION_FA : paymentNoMatchFa(query)}</p>}
+          </div>
+          {paymentLines(rows, progress.paymentRial, today).map((line) => (
+            <PaymentRow key={line.entry.txn.ref} line={line} paid={false} onChange={() => onLink(line.entry)} />
+          ))}
+          {found.length > rows.length && <p class="plan-lede pay-note">{paymentMoreFa(found.length - rows.length)}</p>}
+        </>
+      )}
+      <div class="mt-m"><PillButton block label={INSTALLMENT_PAY_BY_HAND_FA} onClick={onPayByHand} /></div>
+    </>
+  );
+}
+
+/** دفتر's own search field, with its mark inside and a way to take the words back. */
+function PaymentSearchField({ query, onQuery }: { query: string; onQuery: (q: string) => void }) {
+  return (
+    <div class="field pay-search">
+      <span class="pay-search-mark" aria-hidden="true"><SearchMark /></span>
+      <input enterKeyHint="search" value={query} placeholder={PAYMENT_SEARCH_HINT_FA} aria-label={PAYMENT_SEARCH_LABEL_FA}
+        onInput={(e) => onQuery(e.currentTarget.value)}
+        onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
+      {query !== '' && (
+        // The pen's plus, turned: a cross in the same hand as the mark at the field's start.
+        <button type="button" class="pay-search-clear" aria-label="پاک کردن جستجو" onClick={() => onQuery('')}><PlusMark size={18} /></button>
+      )}
+    </div>
   );
 }
 
@@ -1238,8 +1315,7 @@ const SCHEDULE_ROWS = 6;
  * on its day, with a late one said in words. Covered counts from the first, as paidCount does. A bill
  * has no last row, so it stops at the next date still to come, each row named by its date.
  */
-function InstallmentSchedule({ progress }: { progress: InstallmentProgress }) {
-  const today = tehranToday();
+function InstallmentSchedule({ progress, today }: { progress: InstallmentProgress; today: number }) {
   const { count } = progress;
   const paid = progress.paidCount;
   const covered = count == null ? null
@@ -1305,16 +1381,35 @@ function InstallmentLoanLines({ progress }: { progress: InstallmentProgress }) {
   );
 }
 
-/** One transaction, ticked when it is a payment of the plan. The whole row is the checkbox. */
-function PaymentRow({ entry, paid, onChange }: { entry: LedgerEntry; paid: boolean; onChange: (paid: boolean) => void }) {
+/**
+ * One transaction, ticked when it is a payment of the plan (BudgetUi.kt PaymentRow). دفتر's row —
+ * the category's disc, what it was, when, how much — with the bank's logo where دفتر sets a member's
+ * face, since every row here is hers. The whole row is the checkbox, and the box at its end says so:
+ * a tap here ticks, where a tap on دفتر's row opens.
+ */
+function PaymentRow({ line, paid, onChange }: { line: PaymentLine; paid: boolean; onChange: (paid: boolean) => void }) {
+  const { txn } = line.entry;
+  const bank = paymentBankOf(txn);
+  // دفتر's figure without its sign: every row here is money out.
+  const [digits, magnitude] = txn.amountRial == null ? ['', undefined] : faCompact(tomanOf(txn.amountRial)).split(' ', 2);
   return (
     <label class="pay-row">
-      <input type="checkbox" checked={paid} onChange={(e) => onChange(e.currentTarget.checked)} />
+      <CategoryDisc markFa={ledgerMarkFa(line.entry)}>
+        {/* The line under the title says the bank by name. */}
+        {bank && <span class="owner-badge pay-bank" aria-hidden="true"><BankLogo bank={bank} size={21} /></span>}
+      </CategoryDisc>
       <span class="grow">
-        <span class="plan-title ellipsis">{entry.txn.merchant.trim() ? entry.txn.merchant : entry.categoryFa}</span>
-        <span class="plan-sub">{faDay(entry.txn.day)}</span>
+        <span class="txn-title ellipsis">{line.title}</span>
+        {/* Two lines before it is cut: a day is never the part that goes missing. */}
+        <span class="pay-sub">{line.sub}</span>
       </span>
-      {entry.txn.amountRial != null && <span class="figure pay-amount">{bidi(`${faCompact(tomanOf(entry.txn.amountRial))} ${moneyUnit()}`)}</span>}
+      {txn.amountRial != null && (
+        <span class="pay-figure">
+          <span class="figure txn-amount"><SignedFigure parts={[ltrFigure(digits), magnitude ?? null]} /></span>
+          {line.exact && <span class="pay-exact">{PAYMENT_EXACT_FA}</span>}
+        </span>
+      )}
+      <input type="checkbox" checked={paid} onChange={(e) => onChange(e.currentTarget.checked)} />
     </label>
   );
 }
