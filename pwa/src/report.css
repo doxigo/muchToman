@@ -84,9 +84,17 @@
 
 .rp-sides { display: flex; gap: var(--m); }
 .rp-side { flex: 1 1 0; }
+/* The card's two doors: the words, then the chevron every row that opens here ends in. */
+/* A column from the top: a button centres what it holds, and the side with no dollar line under it
+   would sit lower than its neighbour. */
+button.rp-side { display: flex; flex-direction: column; justify-content: flex-start; border-radius: var(--r-field); }
+button.rp-side:active { background: color-mix(in srgb, var(--on-surface) 6%, transparent); }
+.rp-side-label { display: flex; align-items: center; }
+.rp-side-label > .rp-fit { min-width: 0; }
+.rp-side-label > svg { flex: none; }
 .rp-side-figure { margin-top: var(--xs); }
 .rp-side-exact { margin-top: 2px; }
-.rp-usd { margin-top: 2px; font-size: calc(11px * var(--text)); white-space: nowrap; }
+.rp-usd { display: block; margin-top: 2px; font-size: calc(11px * var(--text)); white-space: nowrap; }
 .rp-split { display: flex; gap: 3px; height: 8px; }
 .rp-split > span { flex-basis: 0; border-radius: var(--r-pill); }
 .rp-net { display: flex; align-items: center; gap: var(--m); }
@@ -138,6 +146,9 @@
 .rp-sheet-name { font-size: calc(22px * var(--text)); font-weight: 800; color: var(--on-surface); }
 .rp-sheet-range { font-size: calc(13px * var(--text)); }
 .rp-sheet-share { margin-top: var(--xs); font-size: calc(13px * var(--text)); }
+.rp-sheet-empty { margin: var(--l) 0; font-size: calc(14px * var(--text)); line-height: calc(22px * var(--text)); }
+/* The label already opens the list, so the first day under it keeps no gap of its own. */
+.sheet-label + section > .day-heading { padding-top: 0; }
 .rp-trend { display: flex; align-items: flex-end; gap: var(--s); }
 .rp-trend > div { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; }
 .rp-trend > div > span { display: block; width: 100%; border-radius: 6px 6px 0 0; }

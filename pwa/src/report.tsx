@@ -24,14 +24,15 @@ import { isTotal, worthItAnswers, worthItSummary } from './goals';
 import type { WorthItSummary } from './goals';
 import { Chevron, TrendCaret } from './icons';
 import { DAY_MS, jalaliOf, tehranDay } from './jalali';
+import type { LedgerEntry } from './model';
 import { faDayMonth } from './loans';
 import { closeSheet, openPage, openSheet, registerSheet, registerTab, reportIntent, useNav } from './nav';
 import type { ReportMode } from './nav';
-import { REPORT_SPANS, ReportRange, ReportSpan, buildCashFlow, categoryWindow, memberParts, memberWindow, noteTotalFa, noteTotals, reportMonthOf, wholePercents } from './reports';
-import type { CashFlowReport, Insight, MemberShare, PeriodReport, RunningSpend, SpendRhythm } from './reports';
+import { REPORT_SPANS, ReportRange, ReportSpan, buildCashFlow, memberParts, memberWindow, noteTotalFa, noteTotals, reportCategoryWindow, reportMonthOf, sideWindow, wholePercents, windowEmptyFa, windowWhenFa } from './reports';
+import type { CashFlowReport, CategoryWindow, Insight, MemberShare, PeriodReport, RunningSpend, SpendRhythm } from './reports';
 import { CAT_UNCATEGORISED } from './rules';
 import { pref, rows, setPref, textSize } from './state';
-import { FilterCategoryChip, MemberFace, TimelineRow, openTxn } from './timeline';
+import { DayHeading, FilterCategoryChip, MemberFace, TimelineRow, openTxn, useTehranDay } from './timeline';
 import { ChipChoice, Panel, PillButton, PillToggle, Said, ScreenTitle, SegmentedChoice, Sheet, SheetLabel, SheetTitle } from './ui';
 
 // ─────────────────────────── small shared pieces ───────────────────────────
@@ -496,6 +497,11 @@ function CashFlowReportContent({ anchor, span, onWindow }: { anchor: number | nu
   // A window whose only rows are held apart is not empty — those rows are listed under دسته‌ها.
   const heldApart = period.excludedSpending.length > 0 || period.excludedIncome.length > 0;
   const cards = [...cash.insights, ...cash.wins];
+  // The card's two figures and the chart's days open the sheet the category rows open, through the
+  // gate the figure itself was summed through (sideWindow).
+  const openSide = (income: boolean, day: number | null = null) => openCategory({
+    name: '', income, range: period.range, sideRial: 0, whole: true, day, countPassThrough: period.countedPassThrough, excluded,
+  });
 
   return (
     <div>
@@ -509,18 +515,18 @@ function CashFlowReportContent({ anchor, span, onWindow }: { anchor: number | nu
         {period.transactions === 0 && !heldApart
           // This window empty yet is a thing to do; a past one may simply be older than the ledger.
           ? cash.current ? <QuietStart named={cash.range.recentFa} /> : <EmptyMonth range={cash.range} />
-          : <MonthSummary month={period} current={cash.current} today={cash.today} usdRate={usdRate} rateHistory={rateHistory} rate={rate} />}
+          : <MonthSummary month={period} current={cash.current} today={cash.today} usdRate={usdRate} rateHistory={rateHistory} rate={rate} onOpenSide={openSide} />}
       </div>
       {/* One month or one week reads as a pace against the one before; two bars side by side said
           only what the card's figures had. Longer windows compare months, two with something in
           them being the least a comparison can be made of. */}
       {cash.running
         ? (cash.running.current[cash.running.current.length - 1] ?? 0) > 0 &&
-          <div class="rp-xxl"><RunningChart cash={cash} running={cash.running} rate={rate} /></div>
+          <div class="rp-xxl"><RunningChart cash={cash} running={cash.running} rate={rate} onOpenDay={(day) => openSide(false, day)} /></div>
         : cash.series.filter((r) => r.incomeRial > 0 || r.spentRial > 0).length > 1 &&
           <div class="rp-xxl"><MonthBars cash={cash} onWindow={onWindow} usd={rate != null} /></div>}
       {/* Whose each category is, only where the window is a household's (memberShares). */}
-      {(period.transactions > 0 || heldApart) && <div class="rp-xxl"><CategoryDetail period={period} rate={rate} household={cash.members.length > 0} /></div>}
+      {(period.transactions > 0 || heldApart) && <div class="rp-xxl"><CategoryDetail period={period} excluded={excluded} rate={rate} household={cash.members.length > 0} /></div>}
       {cash.members.length > 0 && <div class="rp-xxl"><MemberDetail members={cash.members} period={period} excluded={excluded} rate={rate} /></div>}
       {/* Present even when the window is empty while an exclusion stands: a report quietly
           missing a category with no way to see why is the friendlier kind of lie. */}
@@ -597,10 +603,12 @@ function EmptyMonth({ range }: { range: ReportRange }) {
  * What came in against what went out, then the one line that settles it. A deficit is never a
  * negative amount under the word «مانده»: the word carries it, «کسری», and colour confirms.
  */
-function MonthSummary({ month, current, today, usdRate, rateHistory, rate: usd }: {
+function MonthSummary({ month, current, today, usdRate, rateHistory, rate: usd, onOpenSide }: {
   month: PeriodReport; current: boolean; today: number; usdRate: number | null; rateHistory: Record<string, number>;
   /** The dollar every figure reads at while the switch says دلار; null for Toman. */
   rate: number | null;
+  /** Opens the transactions one side is the sum of — true for درآمد. */
+  onOpenSide: (income: boolean) => void;
 }) {
   // Today's rate only for the window still being written; one that is over is read at the rates
   // recorded while it ran, and one from before the app kept rates shows no dollars at all. In
@@ -614,8 +622,8 @@ function MonthSummary({ month, current, today, usdRate, rateHistory, rate: usd }
   return (
     <Panel>
       <div class="rp-sides">
-        <FlowSide label={`درآمد${named}`} rial={month.incomeRial} tone={INCOME_TINT} rate={rate} usd={usd} />
-        <FlowSide label={`خرج${named}`} rial={month.spentRial} tone="var(--on-surface)" rate={rate} usd={usd} />
+        <FlowSide label={`درآمد${named}`} rial={month.incomeRial} tone={INCOME_TINT} rate={rate} usd={usd} onOpen={() => onOpenSide(true)} />
+        <FlowSide label={`خرج${named}`} rial={month.spentRial} tone="var(--on-surface)" rate={rate} usd={usd} onOpen={() => onOpenSide(false)} />
       </div>
       {(month.incomeRial > 0 || month.spentRial > 0) && (
         <FlowSplit parts={[[month.incomeRial, INCOME_TINT], [month.spentRial, SPEND_TINT]]} />
@@ -660,16 +668,26 @@ function PaceLine({ label, rial, rate }: { label: string; rial: number; rate: nu
   );
 }
 
-/** One side of the window: the magnitude to read at a glance, the exact figure under it. */
-function FlowSide({ label, rial, tone, rate, usd }: { label: string; rial: number; tone: string; rate: number | null; usd: number | null }) {
+/**
+ * One side of the window: the magnitude to read at a glance, the exact figure under it — and the
+ * door to the transactions it is the sum of. The chevron every row that opens on this page ends in
+ * sits beside the words, not the amount, so the two figures keep their own edge.
+ */
+function FlowSide({ label, rial, tone, rate, usd, onOpen }: {
+  label: string; rial: number; tone: string; rate: number | null; usd: number | null; onOpen: () => void;
+}) {
   return (
-    <div class="rp-fitbox rp-side">
-      <Fit text={label} min={10} max={12} class="muted" />
+    <button type="button" class="rp-btn rp-fitbox rp-side" onClick={onOpen}
+      aria-label={`تراکنش‌های ${label}، ${spokenOf(rial, usd)}`}>
+      <span class="rp-side-label muted">
+        <Fit text={label} min={10} max={12} />
+        <Chevron size={16} />
+      </span>
       <Fit text={bidi(figureOf(rial, usd))} min={13} max={26} class="figure rp-w800 rp-side-figure" color={tone} />
       {/* faCompact truncates, so the magnitude is never more than she has; the exact is right here. */}
       <Fit text={`${faNumber(shownOf(tomanOf(rial)))} ${moneyUnit()}`} min={8} max={11} class="figure muted rp-side-exact" />
       <UsdAside rial={rial} rate={rate} />
-    </div>
+    </button>
   );
 }
 
@@ -678,10 +696,11 @@ function UsdAside({ rial, rate, end = false }: { rial: number; rate: number | nu
   const usd = usdOf(tomanOf(rial), rate);
   if (usd == null) return null;
   return (
-    <p class={`rp-usd figure muted${end ? ' rp-end' : ''}`}>
+    // A span, set as a block: it also sits inside the card's two doors, and a button holds no paragraph.
+    <span class={`rp-usd figure muted${end ? ' rp-end' : ''}`}>
       <span aria-hidden="true">{faUsd(usd)}</span>
       <span class="sr">{`${faRate(usd)} دلار`}</span>
-    </p>
+    </span>
   );
 }
 
@@ -707,7 +726,11 @@ function FlowSplit({ parts }: { parts: Array<[number, string]> }) {
  * window before is dashed and quieter — the yardstick, not the subject. The two figures are the
  * same day in, and neither is called better: in Toman a smaller figure is often only an older one.
  */
-function RunningChart({ cash, running, rate }: { cash: CashFlowReport; running: RunningSpend; rate: number | null }) {
+function RunningChart({ cash, running, rate, onOpenDay }: {
+  cash: CashFlowReport; running: RunningSpend; rate: number | null;
+  /** Opens the transactions one day's خرج is the sum of. */
+  onOpenDay: (day: number) => void;
+}) {
   const before = cash.range.before();
   const weekly = cash.range.week != null;
   // Each line at its own window's dollar; a window before with none on file loses its line.
@@ -741,8 +764,11 @@ function RunningChart({ cash, running, rate }: { cash: CashFlowReport; running: 
   // The day under her pointer, or null. While she holds (or hovers) the chart the two figures above
   // it read that one day — what each window spent on it — and letting go puts the totals back.
   const [touched, setTouched] = useState<number | null>(null);
+  // A tap opens the day it landed on — and soon: holding still is reading the day's figure, and
+  // letting go of that must not open anything. A slide is no click at all.
+  const downAt = useRef(0);
   // The lived days only: past today there is no figure of hers to read.
-  const dayAt = (e: PointerEvent) => {
+  const dayAt = (e: MouseEvent) => {
     const box = (e.currentTarget as HTMLElement).getBoundingClientRect();
     return Math.min(Math.max(Math.round(((e.clientX - box.left) / box.width) * last), 0), now.length - 1);
   };
@@ -774,8 +800,9 @@ function RunningChart({ cash, running, rate }: { cash: CashFlowReport; running: 
       <div class="rp-chart-card" role="img" aria-label={spoken}>
         {/* Hover on a desktop, hold and slide on a phone; pan-y leaves the page's own scroll to the
             browser, which cancels the pointer and lets go of the chart. */}
-        <div class="rp-running" onPointerDown={(e) => setTouched(dayAt(e))} onPointerMove={(e) => setTouched(dayAt(e))}
-          onPointerLeave={() => setTouched(null)} onPointerCancel={() => setTouched(null)}>
+        <div class="rp-running" onPointerDown={(e) => { downAt.current = e.timeStamp; setTouched(dayAt(e)); }}
+          onPointerMove={(e) => setTouched(dayAt(e))} onPointerLeave={() => setTouched(null)} onPointerCancel={() => setTouched(null)}
+          onClick={(e) => { if (e.timeStamp - downAt.current < HOLD_MS) onOpenDay(cash.range.startDay + dayAt(e)); }}>
           <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" width="100%" height={H} aria-hidden="true">
             <line x1="0" y1={H - padY} x2={W} y2={H - padY} style={{ stroke: SPEND_TINT }} stroke-opacity={0.3} stroke-width={1}
               vector-effect="non-scaling-stroke" />
@@ -816,6 +843,9 @@ function RunningChart({ cash, running, rate }: { cash: CashFlowReport; running: 
     </div>
   );
 }
+
+/** How long a press may last and still be a tap on a day — Android's own long-press timeout. */
+const HOLD_MS = 400;
 
 /** The shortest a bar may be drawn while still reading as an amount rather than as nothing. */
 const BAR_FLOOR = 0.03;
@@ -904,7 +934,10 @@ type Lens = 'EXPENSE' | 'INCOME';
 const LENSES: Lens[] = ['EXPENSE', 'INCOME'];
 const LENS_FA: Record<Lens, string> = { EXPENSE: 'خرج', INCOME: 'درآمد' };
 
-/** What the drill-down sheet is asked to open: one category, one held-apart category, or one member. */
+/**
+ * What the drill-down sheet is asked to open: one category, one held-apart category, one member —
+ * or a whole side of the card, or one day of it.
+ */
 interface ReportCategoryProps {
   name: string;
   income: boolean;
@@ -916,6 +949,11 @@ interface ReportCategoryProps {
   excluded?: ReadonlySet<string>;
   /** Split a category's figure by whose rows it is — a household's window only. */
   household?: boolean;
+  /** A row under «بیرون از جمع»: the rows the report holds apart, and only those. */
+  aside?: boolean;
+  /** The card's «درآمد» or «خرج» itself (sideWindow), and the one day of it when [day] is set. */
+  whole?: boolean;
+  day?: number | null;
 }
 const openCategory = (props: ReportCategoryProps): void => openSheet('reportCategory', props as unknown as Record<string, unknown>);
 
@@ -924,7 +962,12 @@ const openCategory = (props: ReportCategoryProps): void => openSheet('reportCate
  * came to for the detail. Money the report is deliberately not counting is listed under the
  * counted rows rather than hidden.
  */
-function CategoryDetail({ period, rate, household }: { period: PeriodReport; rate: number | null; household: boolean }) {
+function CategoryDetail({ period, excluded, rate, household }: {
+  period: PeriodReport;
+  /** What the report leaves out, so a row opens the rows its own figure counted. */
+  excluded: ReadonlySet<string>;
+  rate: number | null; household: boolean;
+}) {
   // خرج unless there is nothing on that side, counted or held apart.
   const [side, setSide] = useState<Lens>(() =>
     period.spentRial <= 0 && !period.excludedSpending.length && (period.incomeRial > 0 || period.excludedIncome.length > 0)
@@ -935,6 +978,7 @@ function CategoryDetail({ period, rate, household }: { period: PeriodReport; rat
   const heldOut = income ? period.excludedIncome : period.excludedSpending;
   // The window written out, never «این ماه»: a fact about named months.
   const named = period.range.fa;
+  const gate = { countPassThrough: period.countedPassThrough, excluded };
   return (
     <div>
       <div class="rp-row-head">
@@ -946,7 +990,7 @@ function CategoryDetail({ period, rate, household }: { period: PeriodReport; rat
         : list.map(([name, rial]) => (
           <ShareRow key={name} name={name} rial={rial} total={total} tint={income ? INCOME_TINT : undefined} rate={rate}
             lead={<CategoryDisc name={name} size={32} icon={17} stroke={1.5} />}
-            onOpen={() => openCategory({ name, income, range: period.range, sideRial: total, household })} />
+            onOpen={() => openCategory({ name, income, range: period.range, sideRial: total, household, ...gate })} />
         ))}
       {heldOut.length > 0 && (
         <>
@@ -954,7 +998,7 @@ function CategoryDetail({ period, rate, household }: { period: PeriodReport; rat
           {heldOut.map(([name, rial]) => (
             <AsideCategoryRow key={name} name={name} rial={rial} rate={rate}
               // sideRial zero: this category is inside no total, so its sheet claims no share.
-              onOpen={() => openCategory({ name, income, range: period.range, sideRial: 0, household })} />
+              onOpen={() => openCategory({ name, income, range: period.range, sideRial: 0, household, aside: true, ...gate })} />
           ))}
         </>
       )}
@@ -1172,11 +1216,15 @@ function ReportExclusions({ excluded, capsTotal, householdShared }: { excluded: 
  * the transactions it is made of — each a door to its own page, because a share bar is as
  * accountable to «چرا این را می‌بینم؟» as any other number here.
  */
-function ReportCategorySheet({ name, income, range, sideRial, member, countPassThrough = false, excluded, household = false }: ReportCategoryProps) {
+function ReportCategorySheet({
+  name, income, range, sideRial, member, countPassThrough = false, excluded, household = false, aside: heldApart = false, whole = false, day = null,
+}: ReportCategoryProps) {
   const view = useLedger();
-  const win = member
+  const today = useTehranDay();
+  const win: CategoryWindow = member
     ? memberWindow(view.entries, member, income, range, sideRial, countPassThrough, excluded)
-    : categoryWindow(view.entries, name, income, range, sideRial);
+    : whole ? sideWindow(view.entries, income, range, { countPassThrough, excluded, day })
+      : reportCategoryWindow(view.entries, name, income, range, sideRial, { countPassThrough, excluded, aside: heldApart });
   // A person's name through categoryHue would borrow a colour that means «خوراک» elsewhere, so a
   // member's sheet wears the colour their bar already wore.
   const tone = win.face == null ? hue(win.name) : income ? INCOME_TINT : 'var(--primary)';
@@ -1184,25 +1232,40 @@ function ReportCategorySheet({ name, income, range, sideRial, member, countPassT
   const rate = usdFor(range);
   // Its dollars beside its Toman, as the month card sets them; in dollars the figures already are.
   const aside = rate == null ? windowRate(range) : null;
-  // Not on a member's sheet, which is already asking «کجا؟» by category.
-  const byNote = win.face == null ? noteTotals(win.rows) : [];
+  // Not on a member's sheet, which is already asking «کجا؟» by category — nor on a whole side's,
+  // whose notes belong to forty different categories.
+  const byNote = win.face == null && !win.whole ? noteTotals(win.rows) : [];
   // Nor on a member's, which is one person's by construction.
   const byOwner = household && win.face == null ? memberParts(win.rows) : [];
+  // The ledger's own grouping: a day, then that day's rows, newest first.
+  const byDay = new Map<number, LedgerEntry[]>();
+  for (const e of win.rows) {
+    const list = byDay.get(e.txn.day);
+    if (list) list.push(e); else byDay.set(e.txn.day, [e]);
+  }
   return (
-    <Sheet label={win.name}>
+    <Sheet label={win.whole ? `${win.name} ${windowWhenFa(win)}` : win.name}>
       <div class="rp-sheet-head">
         {win.face != null ? <MemberFace name={win.name} avatar={win.face} />
-          : <CategoryDisc name={win.name} size={44} icon={24} fill={18} color={tone} />}
+          : !win.whole && <CategoryDisc name={win.name} size={44} icon={24} fill={18} color={tone} />}
         <div class="grow">
           <h2 class="rp-sheet-name">{win.name}</h2>
-          <p class="muted rp-sheet-range">{win.range.fa}</p>
+          <p class="muted rp-sheet-range">{windowWhenFa(win)}</p>
         </div>
       </div>
-      <div class="rp-fitbox rp-l">
-        <Fit text={bidi(amountOf(win.totalRial, rate))} min={22} max={34} class="figure rp-w900"
-          color={income ? INCOME_TINT : 'var(--on-surface)'} />
-      </div>
-      <UsdAside rial={win.totalRial} rate={aside} />
+      {win.rows.length === 0
+        // Words where there is nothing to add up: a zero at this size is a floating dot, and
+        // «nothing came in» is the answer she opened the sheet for.
+        ? <p class="rp-sheet-empty muted">{windowEmptyFa(win)}</p>
+        : (
+          <>
+            <div class="rp-fitbox rp-l">
+              <Fit text={bidi(amountOf(win.totalRial, rate))} min={22} max={34} class="figure rp-w900"
+                color={income ? INCOME_TINT : 'var(--on-surface)'} />
+            </div>
+            <UsdAside rial={win.totalRial} rate={aside} />
+          </>
+        )}
       {win.share != null && (
         <p class="muted rp-sheet-share"><Said text={`${faShare(win.share)} از ${income ? 'درآمد' : 'خرج'} این بازه`} /></p>
       )}
@@ -1244,22 +1307,28 @@ function ReportCategorySheet({ name, income, range, sideRial, member, countPassT
           <CategoryTrend trend={win.trend} tone={tone} usd={rate != null} />
         </>
       )}
-      {win.rows.length > 0 && (
-        <>
-          <SheetLabel>تراکنش‌های این بازه</SheetLabel>
+      {/* A whole side's sheet is nothing but its rows, so they need no label of their own. */}
+      {win.rows.length > 0 && !win.whole && <SheetLabel>تراکنش‌های این بازه</SheetLabel>}
+      {[...byDay].map(([at, dayRows]) => (
+        <section key={at}>
+          {/* دفتر's own day heading, with the day's figure summed over the rows under it — a row
+              says its hour nowhere, so without it a quarter's list has no dates. One day's sheet
+              already names its day under the title. */}
+          {win.day == null ? <DayHeading day={at} today={today} rows={dayRows} /> : <div class="rp-l" />}
           <div class="band">
-            {/* A category's rows are all the one category, so its disc would be noise; a
-                member's rows are not, and the disc is what says where each one went. On a
+            {/* A category's rows are all the one category, so its disc would be noise; a member's
+                and a whole side's are not, and the disc is what says where each one went. On a
                 category's, the line under the title says her note instead of the category again,
                 so each line of «یادداشت به یادداشت» can be found among them. */}
-            {win.rows.map((e) => (
+            {dayRows.map((e) => (
               // Tapping goes where it always goes; closing the page lands back on this report.
-              <TimelineRow key={e.txn.ref} entry={e} showIcon={win.face != null}
-                line={win.face == null && e.note.trim() ? e.note.trim() : undefined} onClick={() => openFromSheet(e.txn.ref)} />
+              // Ref and category: a member's window can hold two parts of one split row.
+              <TimelineRow key={`${e.txn.ref}:${e.categoryId}`} entry={e} showIcon={win.face != null || win.whole}
+                line={win.face == null && !win.whole && e.note.trim() ? e.note.trim() : undefined} onClick={() => openFromSheet(e.txn.ref)} />
             ))}
           </div>
-        </>
-      )}
+        </section>
+      ))}
     </Sheet>
   );
 }
@@ -1292,7 +1361,7 @@ function CategoryTrend({ trend, tone, usd }: { trend: CategoryWindowTrend; tone:
     </div>
   );
 }
-type CategoryWindowTrend = ReturnType<typeof categoryWindow>['trend'];
+type CategoryWindowTrend = CategoryWindow['trend'];
 
 /**
  * Which categories the report leaves out, chosen live: every tap recomputes the figures behind

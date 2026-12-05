@@ -387,6 +387,17 @@ fun spendableRows(entries: List<LedgerEntry>): List<LedgerEntry> =
     entries.filterNot { it.duplicate || it.transfer || it.txn.amountRial == null }
 
 /**
+ * Whether the report counts [row] in its sums: not under a category she set aside, and not money
+ * that only passes through unless she asked for it to be counted.
+ *
+ * One gate, read by [periodReport] and by every list a figure of it opens ([sideWindow],
+ * [reportCategoryWindow], [memberWindow]) — so a figure and the rows under it are one selection
+ * and cannot be told apart by a rule only one of them remembered.
+ */
+fun counted(row: LedgerEntry, countPassThrough: Boolean, excluded: Set<String>): Boolean =
+    row.categoryId !in excluded && (countPassThrough || row.categoryId !in PASS_THROUGH_CATEGORIES)
+
+/**
  * The window, both sides of it.
  *
  * Income is categorised as well as spending: «درآمد» and «حقوق» and «فروش» are different answers
@@ -448,11 +459,11 @@ fun periodReport(
         if (passes != null) {
             passed += abs(signed)
             passedNames += passes
-            // Measured either way, counted only when she has asked for it. Skipping the rest of
-            // the body is the whole of what the switch does: turning it on puts the قرض back
-            // into خرج, back into the savings rate, and back into the دسته‌ها list below.
-            if (!countPassThrough) continue
         }
+        // Measured either way, counted only when she has asked for it. Skipping the rest of the
+        // body is the whole of what the switch does: turning it on puts the قرض back into خرج,
+        // back into the savings rate, and back into the دسته‌ها list below.
+        if (!counted(entry, countPassThrough, excluded)) continue
         if (signed > 0) {
             income += signed
             earning[entry.categoryFa] = (earning[entry.categoryFa] ?: 0L) + signed
@@ -523,8 +534,7 @@ fun bufferDays(
     val daily = spendable(entries)
         .filter {
             it.txn.day in from..today && (it.txn.signedRial ?: 0) < 0 &&
-                it.categoryId !in excluded &&
-                (countPassThrough || it.categoryId !in PASS_THROUGH_CATEGORIES)
+                counted(it, countPassThrough, excluded)
         }
         .groupBy { it.txn.day }
         .map { (_, rows) -> rows.sumOf { -(it.txn.signedRial ?: 0L) } }
@@ -571,8 +581,24 @@ data class CategoryWindow(
      * header read back.
      */
     val breakdown: List<Pair<String, Long>> = emptyList(),
+    /**
+     * A whole side of the window — the card's «درآمد» or «خرج» — rather than one category of it:
+     * no mark of its own, and rows of every category. See [sideWindow].
+     */
+    val whole: Boolean = false,
+    /** The one day this window is narrowed to, off «خرج روز به روز» — null for the whole [range]. */
+    val day: Long? = null,
 ) {
     val share: Double? get() = if (sideRial > 0) totalRial.toDouble() / sideRial else null
+
+    /** When it covers: the day where it is one, the window's own name otherwise. */
+    val whenFa: String get() = day?.let(::faWeekdayDate) ?: range.fa
+
+    /** What it says in place of a list when nothing is in it — words, never a bare zero. */
+    val emptyFa: String
+        get() = (if (income) "درآمدی" else "خرجی").let { what ->
+            if (day != null) "$whenFa $what ثبت نشده." else "در $whenFa $what ثبت نشده."
+        }
 }
 
 /**
@@ -612,6 +638,57 @@ fun categoryWindow(
         face = face,
     )
 }
+
+/**
+ * A category's row on the report, opened: [categoryWindow] through the gate its figure was summed
+ * through. [aside] is a row under «بیرون از جمع» — the rows [excluded] holds apart, and only those.
+ *
+ * By name alone, a category she remade under the same word with one of the two set aside would
+ * open both, and the sheet would state more than the row she tapped.
+ */
+fun reportCategoryWindow(
+    entries: List<LedgerEntry>,
+    name: String,
+    income: Boolean,
+    range: ReportRange,
+    sideRial: Long,
+    countPassThrough: Boolean = false,
+    excluded: Set<String> = emptySet(),
+    aside: Boolean = false,
+): CategoryWindow = categoryWindow(entries, name, income, range, sideRial) {
+    it.categoryFa == name &&
+        if (aside) it.categoryId in excluded else counted(it, countPassThrough, excluded)
+}
+
+/**
+ * One whole side of the window — «درآمد» or «خرج» as the card states it — in [categoryWindow]'s
+ * shape: the figure and the rows it is the sum of, out of one walk through [counted], so
+ * [CategoryWindow.totalRial] is [PeriodReport.incomeRial] or [PeriodReport.spentRial] and the
+ * rows under it add up to it.
+ *
+ * [day] narrows it to the one day «خرج روز به روز» reads, whose figure is the same sum.
+ *
+ * «مانده» and «کسری» have no such window: they are one of these less the other, and both are a
+ * line above them. The averages are a division, which no list of rows adds up to.
+ */
+fun sideWindow(
+    entries: List<LedgerEntry>,
+    income: Boolean,
+    range: ReportRange,
+    countPassThrough: Boolean = false,
+    excluded: Set<String> = emptySet(),
+    day: Long? = null,
+): CategoryWindow = categoryWindow(
+    entries = entries,
+    name = if (income) "درآمد" else "خرج",
+    income = income,
+    range = range,
+    // Inside no larger figure: it is the side, so it states no share of one.
+    sideRial = 0L,
+    // And its months are the chart already on the page.
+    trendMonths = 0,
+) { counted(it, countPassThrough, excluded) && (day == null || it.txn.day == day) }
+    .copy(whole = true, day = day)
 
 /** One note's slice of a category's window — see [noteTotals]. A blank [note] is the rows with none. */
 data class NoteTotal(val note: String, val rial: Long, val count: Int) {
@@ -675,7 +752,7 @@ fun memberShares(
         var spent = 0L
         for (row in rows) {
             val signed = row.txn.signedRial ?: continue
-            if (!countPassThrough && row.categoryId in PASS_THROUGH_CATEGORIES) continue
+            if (!counted(row, countPassThrough, excluded)) continue
             if (signed > 0) income += signed else spent += -signed
         }
         MemberShare(
@@ -714,8 +791,7 @@ fun memberWindow(
     sideRial = sideRial,
     face = member.avatar,
 ) { row ->
-    row.ownerMemberId == member.id && row.categoryId !in excluded &&
-        (countPassThrough || row.categoryId !in PASS_THROUGH_CATEGORIES)
+    row.ownerMemberId == member.id && counted(row, countPassThrough, excluded)
 }.let { window ->
     // The member's own rows regrouped the way دسته‌ها groups the whole window — from the very
     // rows the sheet lists, so the breakdown, the transactions under it and the figure on the
@@ -1198,7 +1274,7 @@ fun spendRhythm(
     if (to - from + 1 < 28) return null
     val bought = scopedTo(spendableRows(entries), mineId, shared = false).filter {
         it.txn.day in from..to && (it.txn.signedRial ?: 0L) < 0L && it.txn.at > 0L &&
-            it.categoryId !in excluded && (countPassThrough || it.categoryId !in PASS_THROUGH_CATEGORIES)
+            counted(it, countPassThrough, excluded)
     }
     if (bought.size < 30) return null
     val occurs = IntArray(7)
@@ -1246,8 +1322,7 @@ fun runningSpend(
     excluded: Set<String> = emptySet(),
 ): RunningSpend {
     val spent = spendable(entries).filter {
-        (it.txn.signedRial ?: 0L) < 0L && it.categoryId !in excluded &&
-            (countPassThrough || it.categoryId !in PASS_THROUGH_CATEGORIES)
+        (it.txn.signedRial ?: 0L) < 0L && counted(it, countPassThrough, excluded)
     }
     fun running(window: ReportRange, through: Long): List<Long> {
         val daily = LongArray((minOf(window.endDay, through + 1) - window.startDay).coerceAtLeast(0L).toInt())

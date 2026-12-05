@@ -4,15 +4,16 @@
  * and review-queue tests belong to the ledger module.)
  */
 import { describe, expect, it } from 'vitest';
-import { faNumber, faShare, faUsd, ltrFigure, spokenFa, tomanOf, usdOf } from '../src/format';
+import { faNumber, faShare, faUsd, faWeekdayDate, ltrFigure, spokenFa, tomanOf, usdOf } from '../src/format';
+import { scopedTo } from '../src/goals';
 import { jalaliDay, jalaliMonthLength, weekStart } from '../src/jalali';
 import type { LedgerEntry } from '../src/model';
 import {
   REPORT_SPANS, ReportMonth, ReportRange, ReportSpan, availableReportMonths, bufferDays, buildCashFlow, buildStory,
   categoryWindow, chartWindow, incomeInDollars, memberParts, memberShares, memberWindow, monthReport, narrate, noteTotalFa, noteTotals, periodReport,
-  quietWins, runningSpend, spendRhythm, weekRange, wholePercents,
+  quietWins, reportCategoryWindow, runningSpend, sideWindow, spendRhythm, weekRange, wholePercents, windowEmptyFa, windowWhenFa,
 } from '../src/reports';
-import type { PeriodReport } from '../src/reports';
+import type { CategoryWindow, PeriodReport } from '../src/reports';
 import { entry as row } from './plans-fixture';
 import type { EntryOptions } from './plans-fixture';
 
@@ -913,5 +914,181 @@ describe('income in dollars (ReportsTest.kt)', () => {
     const worse = { ...rates, [mehr.startDay + 2]: 125_000 };
     expect(incomeInDollars(rows, mehr, worse)!.text.endsWith('۱۲٪ کمتر از میانگین ۴ ماه قبلش.')).toBe(true);
     expect(incomeInDollars(rows.slice(-2), mehr, rates)).toBeNull();
+  });
+});
+
+describe('every figure opens the rows it is the sum of (ReportsTest.kt)', () => {
+  const ghost = 'cat_food_old';
+  const gift = 'cat_gift';
+  const excluded = set(gift, ghost);
+  const range = new ReportRange(here, here);
+
+  /**
+   * One household month with everything the report has a rule about in it: two members, a split
+   * receipt, a transfer, a duplicate, a balance message, a قرض, a category set aside, a category
+   * remade under an old one's name, and a row either side of both ends of the month.
+   */
+  const household = (): LedgerEntry[] => {
+    const of = (day: number, signed: number | null, category: string, categoryId: string, owner: string, o: EntryOptions = {}) =>
+      entry(day, signed, { category, categoryId, owner, ownerName: owner === 'a' ? 'ندا' : 'امیر', ...o });
+    const last = here.endDay - 1;
+    return [
+      of(first, 100_000_000, 'حقوق', 'cat_salary', 'a'),
+      of(first + 3, 20_000_000, 'فروش', 'cat_sale', 'b'),
+      of(first, -30_000_000, 'خوراک', 'cat_food', 'a'),
+      of(first, -5_000_000, 'خوراک', 'cat_food', 'b'),
+      of(first + 1, -10_000_000, 'سفر', 'cat_travel', 'b'),
+      // One receipt, two things bought: each part under its own category, nowhere twice.
+      { ...of(first + 2, -12_000_000, 'خوراک', 'cat_food', 'a'), split: [
+        { categoryId: 'cat_food', categoryFa: 'خوراک', rial: 8_000_000 }, { categoryId: 'cat_travel', categoryFa: 'سفر', rial: 4_000_000 },
+      ] },
+      of(first + 1, -500_000_000, 'خرید', 'cat_x', 'a', { transfer: true }),
+      of(first + 2, -7_000_000, 'خوراک', 'cat_food', 'a', { duplicate: true }),
+      of(first + 2, null, 'خرید', 'cat_x', 'a'),
+      of(first + 2, -40_000_000, 'قرض', CAT_LOAN, 'b'),
+      // Set aside from the report: counted nowhere, stated apart.
+      of(first + 1, -9_000_000, 'هدیه', gift, 'a'),
+      of(first + 4, 3_000_000, 'هدیه', gift, 'b'),
+      // «خوراک» again, under the id of a category she archived and set aside.
+      of(first + 4, -2_000_000, 'خوراک', ghost, 'a'),
+      // The month's two ends, and the day past each of them.
+      of(last, -6_000_000, 'سفر', 'cat_travel', 'a'),
+      of(first - 1, -1_000_000, 'خوراک', 'cat_food', 'a'),
+      of(here.endDay, -2_000_000, 'خوراک', 'cat_food', 'b'),
+    ];
+  };
+  const sum = (rows: LedgerEntry[]) => rows.reduce((t, e) => t + Math.abs(e.txn.signedRial!), 0);
+  /** The window's figure and its rows are one number, and the rows are the report's own. */
+  const addsUp = (figure: number, window: CategoryWindow, within: ReportRange = range) => {
+    expect(window.totalRial).toBe(figure);
+    expect(sum(window.rows)).toBe(figure);
+    expect(window.rows.some((e) => e.transfer || e.duplicate)).toBe(false);
+    expect(window.rows.every((e) => within.contains(e.txn.day))).toBe(true);
+  };
+
+  it('درآمد and خرج each open the rows they are the sum of', () => {
+    const rows = household();
+    for (const countPassThrough of [false, true]) {
+      const period = periodReport(rows, range, countPassThrough, excluded);
+      const income = sideWindow(rows, true, range, { countPassThrough, excluded });
+      const spent = sideWindow(rows, false, range, { countPassThrough, excluded });
+      addsUp(period.incomeRial, income);
+      addsUp(period.spentRial, spent);
+      // The قرض is in the list exactly when it is in the figure.
+      expect(spent.rows.some((e) => e.categoryId === CAT_LOAN)).toBe(countPassThrough);
+      // Nothing she set aside, and the split receipt as its two parts.
+      expect([...income.rows, ...spent.rows].some((e) => excluded.has(e.categoryId))).toBe(false);
+      expect(spent.rows.filter((e) => e.txn.day === first + 2 && e.categoryId !== CAT_LOAN).map((e) => e.txn.amountRial)).toEqual([8_000_000, 4_000_000]);
+    }
+    // By hand, once: 30 + 5 + 10 + 8 + 4 + 6, and the two incomes.
+    expect(sideWindow(rows, false, range, { excluded }).totalRial).toBe(63_000_000);
+    expect(sideWindow(rows, true, range, { excluded }).totalRial).toBe(120_000_000);
+  });
+
+  it("a month's list stops at the month's own two ends", () => {
+    const rows = household();
+    const days = sideWindow(rows, false, range, { countPassThrough: true }).rows.map((e) => e.txn.day);
+    expect(days.includes(first) && days.includes(here.endDay - 1)).toBe(true);
+    expect(days.includes(first - 1) || days.includes(here.endDay)).toBe(false);
+    // The day before belongs to the month before, and opens there.
+    expect(sideWindow(rows, false, range.before()).rows.map((e) => e.txn.day)).toEqual([first - 1]);
+  });
+
+  it('each category row opens its own counted rows, and a set-aside one only what was set aside', () => {
+    const rows = household();
+    const period = periodReport(rows, range, true, excluded);
+    const gate = { countPassThrough: true, excluded };
+    expect(period.spendingByCategory.length > 0 && period.incomeByCategory.length > 0).toBe(true);
+    for (const [name, rial] of period.spendingByCategory) addsUp(rial, reportCategoryWindow(rows, name, false, range, period.spentRial, gate));
+    for (const [name, rial] of period.incomeByCategory) addsUp(rial, reportCategoryWindow(rows, name, true, range, period.incomeRial, gate));
+    // «خوراک» is on both lists: 43 counted, and the 2 under the archived id held apart. By name
+    // alone the two would open as one sheet of 45.
+    expect(period.excludedSpending).toEqual([['هدیه', 9_000_000], ['خوراک', 2_000_000]]);
+    for (const [name, rial] of period.excludedSpending) {
+      const aside = reportCategoryWindow(rows, name, false, range, 0, { excluded, aside: true });
+      addsUp(rial, aside);
+      expect(aside.rows.every((e) => excluded.has(e.categoryId))).toBe(true);
+    }
+    for (const [name, rial] of period.excludedIncome) addsUp(rial, reportCategoryWindow(rows, name, true, range, 0, { excluded, aside: true }));
+    expect(period.spendingByCategory.find(([name]) => name === 'خوراک')![1]).toBe(43_000_000);
+  });
+
+  it("each member's share opens their own rows, and together they are the household's", () => {
+    const rows = household();
+    const period = periodReport(rows, range, true, excluded);
+    const members = memberShares(rows, range, true, excluded);
+    expect(members).toHaveLength(2);
+    for (const member of members) {
+      const spent = memberWindow(rows, member, false, range, 0, true, excluded);
+      const earned = memberWindow(rows, member, true, range, 0, true, excluded);
+      addsUp(member.spentRial, spent);
+      addsUp(member.incomeRial, earned);
+      expect([...spent.rows, ...earned.rows].every((e) => e.ownerMemberId === member.id)).toBe(true);
+      // Her own ledger read alone is the same figure: own scope is the member's rows.
+      const own = scopedTo(rows, member.id, false);
+      expect(sideWindow(own, false, range, { countPassThrough: true, excluded }).totalRial).toBe(member.spentRial);
+      expect(periodReport(own, range, true, excluded).spentRial).toBe(member.spentRial);
+    }
+    expect(members.reduce((t, m) => t + m.spentRial, 0)).toBe(period.spentRial);
+    expect(members.reduce((t, m) => t + m.incomeRial, 0)).toBe(period.incomeRial);
+  });
+
+  it("a day of خرج روز به روز opens that day's rows", () => {
+    const rows = household();
+    const today = here.endDay - 1;
+    for (const countPassThrough of [false, true]) {
+      const run = runningSpend(rows, range, today, false, countPassThrough, excluded).current;
+      let total = 0;
+      run.forEach((at, i) => {
+        // The figure the chart reads on that day: the running line's own step.
+        const figure = at - (run[i - 1] ?? 0);
+        const day = sideWindow(rows, false, range, { countPassThrough, excluded, day: range.startDay + i });
+        addsUp(figure, day);
+        expect(day.rows.every((e) => e.txn.day === range.startDay + i)).toBe(true);
+        total += day.totalRial;
+      });
+      expect(total).toBe(periodReport(rows, range, countPassThrough, excluded).spentRial);
+    }
+    // And a day nothing was spent on says so, in words.
+    const quiet = sideWindow(rows, false, range, { excluded, day: first + 10 });
+    expect(quiet.rows).toEqual([]);
+    expect(windowEmptyFa(quiet)).toBe(`${faWeekdayDate(first + 10)} خرجی ثبت نشده.`);
+  });
+
+  it('a window with no income says so instead of listing nothing', () => {
+    const window = sideWindow([entry(first, -4_000_000)], true, range);
+    expect(window.totalRial).toBe(0);
+    expect(window.rows).toEqual([]);
+    expect(windowEmptyFa(window)).toBe('در مرداد ۱۴۰۵ درآمدی ثبت نشده.');
+    expect(windowWhenFa(window)).toBe('مرداد ۱۴۰۵');
+    expect(windowEmptyFa(sideWindow([], false, range))).toBe('در مرداد ۱۴۰۵ خرجی ثبت نشده.');
+  });
+
+  it('every length of window, and one she stepped back to, opens what its card states', () => {
+    // Fourteen months of ledger, so «۱ سال» fits both at today and one month back.
+    const rows = Array.from({ length: 14 }, (_, back) => {
+      const month = here.back(back);
+      return [
+        entry(month.startDay, 10_000_000 * (back + 1), { category: 'حقوق', categoryId: 'cat_salary' }),
+        entry(month.startDay + 3, -1_000_000 * (back + 1), { category: 'خوراک', categoryId: 'cat_food' }),
+        entry(month.endDay - 1, -500_000 * (back + 2), { category: 'سفر', categoryId: 'cat_travel' }),
+        entry(month.startDay + 5, -9_000_000, { category: 'هدیه', categoryId: gift }),
+      ];
+    }).flat();
+    const today = first + 12;
+    const out = set(gift);
+    for (const span of REPORT_SPANS) {
+      for (const selected of [here, here.previous()]) {
+        const anchorDay = selected === here ? today : selected.startDay + 12;
+        const cash = buildCashFlow(rows, 0, today, selected, { span, countPassThrough: true, excluded: out, anchorDay });
+        expect(cash.span).toBe(span);
+        const period = cash.period;
+        const gate = { countPassThrough: period.countedPassThrough, excluded: out };
+        addsUp(period.incomeRial, sideWindow(rows, true, cash.range, gate), cash.range);
+        addsUp(period.spentRial, sideWindow(rows, false, cash.range, gate), cash.range);
+        for (const [name, rial] of period.spendingByCategory) addsUp(rial, reportCategoryWindow(rows, name, false, cash.range, period.spentRial, gate), cash.range);
+        for (const [name, rial] of period.excludedSpending) addsUp(rial, reportCategoryWindow(rows, name, false, cash.range, 0, { excluded: out, aside: true }), cash.range);
+      }
+    }
   });
 });

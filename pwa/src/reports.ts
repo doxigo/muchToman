@@ -18,7 +18,7 @@ import { chequeInsight, pressingCheque } from './cheques';
 import type { ChequeAccount } from './cheques';
 import { INSTALLMENT_REMINDER_DEFAULT, inUnit, installmentIndexIn, installmentInsight, installmentsUnpricedFa, isBill, pressingInstallment } from './installments';
 import type { InstallmentProgress } from './installments';
-import { MONTHS, faCompact, faDigits, faNumber, faRate, faShare, moneyUnit, tomanOf } from './format';
+import { MONTHS, faCompact, faDigits, faNumber, faRate, faShare, faWeekdayDate, moneyUnit, tomanOf } from './format';
 import { DAY_MS, TEHRAN_OFFSET_MS, jalaliDay, jalaliMonthLength, jalaliOf, weekStart } from './jalali';
 import type { Goal, LedgerEntry } from './model';
 import { PASS_THROUGH_CATEGORIES, usualSpelling } from './rules';
@@ -300,6 +300,14 @@ export function spendableRows(entries: LedgerEntry[]): LedgerEntry[] {
   return entries.filter((e) => !(e.duplicate || e.transfer || e.txn.amountRial == null));
 }
 
+/**
+ * Whether the report counts [row] in its sums (Reports.kt `counted`): not under a category she set
+ * aside, and not money that only passes through unless she asked for it. One gate, read by
+ * [periodReport] and by every list a figure of it opens, so a figure and its rows are one selection.
+ */
+export const counted = (row: LedgerEntry, countPassThrough: boolean, excluded: ReadonlySet<string>): boolean =>
+  !excluded.has(row.categoryId) && (countPassThrough || !PASS_THROUGH_CATEGORIES.has(row.categoryId));
+
 const add = (map: Map<string, number>, key: string, rial: number): void => { map.set(key, (map.get(key) ?? 0) + rial); };
 const biggestFirst = (map: Map<string, number>): CategoryTotal[] => [...map].sort((a, b) => b[1] - a[1]);
 const NONE: ReadonlySet<string> = new Set();
@@ -342,9 +350,9 @@ export function periodReport(
     if (passes != null) {
       passed += Math.abs(signed);
       passedNames.add(passes);
-      // Measured either way, counted only when she asks: skipping the rest is the whole switch.
-      if (!countPassThrough) continue;
     }
+    // Measured either way, counted only when she asks: skipping the rest is the whole switch.
+    if (!counted(entry, countPassThrough, excluded)) continue;
     if (signed > 0) {
       income += signed;
       add(earning, entry.categoryFa, signed);
@@ -409,8 +417,7 @@ export function bufferDays(
   for (const e of spendable(entries)) {
     const signed = e.txn.signedRial ?? 0;
     if (e.txn.day < from || e.txn.day > today || signed >= 0) continue;
-    if (excluded.has(e.categoryId)) continue;
-    if (!countPassThrough && PASS_THROUGH_CATEGORIES.has(e.categoryId)) continue;
+    if (!counted(e, countPassThrough, excluded)) continue;
     byDay.set(e.txn.day, (byDay.get(e.txn.day) ?? 0) - signed);
   }
   const daily = [...byDay.values()];
@@ -444,6 +451,19 @@ export interface CategoryWindow {
   /** A member window's money by category, biggest first; empty on a category's own window. */
   breakdown: CategoryTotal[];
   share: number | null;
+  /** A whole side of the window — the card's «درآمد» or «خرج» — rather than one category ([sideWindow]). */
+  whole: boolean;
+  /** The one day it is narrowed to, off «خرج روز به روز»; null for the whole [range]. */
+  day: number | null;
+}
+
+/** When a window covers: the day where it is one, the window's own name otherwise. */
+export const windowWhenFa = (w: CategoryWindow): string => (w.day != null ? faWeekdayDate(w.day) : w.range.fa);
+
+/** What a window says in place of a list when nothing is in it — words, never a bare zero. */
+export function windowEmptyFa(w: CategoryWindow): string {
+  const what = w.income ? 'درآمدی' : 'خرجی';
+  return w.day != null ? `${windowWhenFa(w)} ${what} ثبت نشده.` : `در ${windowWhenFa(w)} ${what} ثبت نشده.`;
 }
 
 const absRial = (e: LedgerEntry): number => Math.abs(e.txn.signedRial ?? 0);
@@ -485,7 +505,49 @@ export function categoryWindow(
     face,
     breakdown: [],
     share: sideRial > 0 ? totalRial / sideRial : null,
+    whole: false,
+    day: null,
   };
+}
+
+/**
+ * A category's row on the report, opened: [categoryWindow] through the gate its figure was summed
+ * through (Reports.kt `reportCategoryWindow`). [aside] is a row under «بیرون از جمع» — the rows
+ * [excluded] holds apart, and only those. By name alone, a category remade under the same word with
+ * one of the two set aside would open both, and the sheet would state more than the row she tapped.
+ */
+export function reportCategoryWindow(
+  entries: LedgerEntry[],
+  name: string,
+  income: boolean,
+  range: ReportRange,
+  sideRial: number,
+  { countPassThrough = false, excluded = NONE, aside = false }: ReadingOptions & { aside?: boolean } = {},
+): CategoryWindow {
+  return categoryWindow(entries, name, income, range, sideRial, {
+    matches: (e) => e.categoryFa === name && (aside ? excluded.has(e.categoryId) : counted(e, countPassThrough, excluded)),
+  });
+}
+
+/**
+ * One whole side of the window — «درآمد» or «خرج» as the card states it — in [categoryWindow]'s
+ * shape (Reports.kt `sideWindow`): the figure and the rows it is the sum of, out of one walk through
+ * [counted], so totalRial is the card's incomeRial or spentRial. [day] narrows it to the one day
+ * «خرج روز به روز» reads. «مانده» and «کسری» have no such window: they are one side less the other,
+ * both a line above them; the averages are a division, which no list of rows adds up to.
+ */
+export function sideWindow(
+  entries: LedgerEntry[],
+  income: boolean,
+  range: ReportRange,
+  { countPassThrough = false, excluded = NONE, day = null }: ReadingOptions & { day?: number | null } = {},
+): CategoryWindow {
+  // Inside no larger figure, so it states no share; and its months are the chart already on the page.
+  const window = categoryWindow(entries, income ? 'درآمد' : 'خرج', income, range, 0, {
+    trendMonths: 0,
+    matches: (e) => counted(e, countPassThrough, excluded) && (day == null || e.txn.day === day),
+  });
+  return { ...window, whole: true, day };
 }
 
 /** One note's slice of a category's window (Reports.kt `NoteTotal`). A blank [note] is the rows with none. */
@@ -551,7 +613,7 @@ export function memberShares(
     for (const row of rows) {
       const signed = row.txn.signedRial;
       if (signed == null) continue;
-      if (!countPassThrough && PASS_THROUGH_CATEGORIES.has(row.categoryId)) continue;
+      if (!counted(row, countPassThrough, excluded)) continue;
       if (signed > 0) income += signed; else spent += -signed;
     }
     return {
@@ -580,8 +642,7 @@ export function memberWindow(
 ): CategoryWindow {
   const window = categoryWindow(entries, member.name, income, range, sideRial, {
     face: member.avatar,
-    matches: (row) => row.ownerMemberId === member.id && !excluded.has(row.categoryId) &&
-      (countPassThrough || !PASS_THROUGH_CATEGORIES.has(row.categoryId)),
+    matches: (row) => row.ownerMemberId === member.id && counted(row, countPassThrough, excluded),
   });
   const byCategory = new Map<string, number>();
   for (const row of window.rows) add(byCategory, row.categoryFa, absRial(row));
@@ -950,7 +1011,7 @@ export function spendRhythm(entries: LedgerEntry[], range: ReportRange, today: n
   // goals.ts scopedTo(…, false), inlined: goals.ts imports this module.
   const bought = spendableRows(entries).filter((e) => e.ownerMemberId === mineId
     && e.txn.day >= from && e.txn.day <= to && (e.txn.signedRial ?? 0) < 0 && e.txn.at > 0
-    && !excluded.has(e.categoryId) && (countPassThrough || !PASS_THROUGH_CATEGORIES.has(e.categoryId)));
+    && counted(e, countPassThrough, excluded));
   if (bought.length < 30) return null;
   const occurs = new Array<number>(7).fill(0);
   for (let day = from; day <= to; day++) occurs[weekdayOf(day)]++;
@@ -991,8 +1052,7 @@ export interface RunningSpend {
 
 export function runningSpend(entries: LedgerEntry[], range: ReportRange, today: number, watchedBefore: boolean,
   countPassThrough = false, excluded: ReadonlySet<string> = NONE): RunningSpend {
-  const spent = spendable(entries).filter((e) => (e.txn.signedRial ?? 0) < 0 && !excluded.has(e.categoryId)
-    && (countPassThrough || !PASS_THROUGH_CATEGORIES.has(e.categoryId)));
+  const spent = spendable(entries).filter((e) => (e.txn.signedRial ?? 0) < 0 && counted(e, countPassThrough, excluded));
   const running = (window: ReportRange, through: number): number[] => {
     const daily = new Array<number>(Math.max(Math.min(window.endDay, through + 1) - window.startDay, 0)).fill(0);
     for (const e of spent) {
