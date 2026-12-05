@@ -967,11 +967,13 @@ internal fun FilterCategoryChip(name: String, chosen: Boolean, onToggle: () -> U
  * مریم, or for her ملت, never a figure the rows under it do not add up to.
  */
 @Composable
-private fun DayHeading(
+internal fun DayHeading(
     day: Long,
     today: Long,
     /** The day's visible rows — read for the figure only; they are laid out by the caller. */
     rows: List<LedgerEntry>,
+    /** The gap above it: none under a label that already opens the list (the report's sheet). */
+    top: androidx.compose.ui.unit.Dp = Space.xl,
 ) {
     // Transfers move money between her own accounts. Counting them would show a day that only
     // shuffled funds as a day she earned or spent, which is the whole reason they are struck
@@ -981,7 +983,7 @@ private fun DayHeading(
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(top = Space.xl, bottom = Space.xs, start = Space.xs, end = Space.xs),
+            .padding(top = top, bottom = Space.xs, start = Space.xs, end = Space.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(

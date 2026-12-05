@@ -501,7 +501,7 @@ function EmptyLedger({ startsOn }: { startsOn: number }) {
  * A day's quiet heading, carrying the day's figure — summed over the rows under it so it can never
  * disagree with them, transfers left out, and only when it actually summarises more than one row.
  */
-function DayHeading({ day, today, rows: dayRows }: { day: number; today: number; rows: LedgerEntry[] }) {
+export function DayHeading({ day, today, rows: dayRows }: { day: number; today: number; rows: LedgerEntry[] }) {
   const moved = dayRows.filter((e) => !e.transfer).map((e) => e.txn.signedRial).filter((r): r is number => r != null && r !== 0);
   const net = moved.reduce((a, b) => a + b, 0);
   return (

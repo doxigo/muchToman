@@ -780,6 +780,10 @@ private fun CashFlowReportContent(
         (if (cash.today in r) usdRate else r.usdRate(rateHistory))?.takeIf { it > 0.0 && it.isFinite() }
     }
     val usd = if (inUsd) rateFor(cash.range)?.let { ReportUsd(it, rateFor) } else null
+    // The side of the card she has opened up — درآمد, خرج, or neither — and the one day of
+    // «خرج روز به روز». Each is a figure on this page, opened as the rows it is the sum of.
+    var openedSide by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    var openedDay by rememberSaveable { mutableStateOf<Long?>(null) }
     CompositionLocalProvider(LocalReportUsd provides usd) { Column(modifier) {
         // How long a window, directly under which report — one control group, and the picker is
         // the quieter half of it at 14sp against the mode segment's 15. The anchor handed over
@@ -821,7 +825,7 @@ private fun CashFlowReportContent(
                 EmptyMonth(cash.range)
             }
         } else {
-            MonthSummary(period, cash.current, cash.today, usdRate, rateHistory)
+            MonthSummary(period, cash.current, cash.today, usdRate, rateHistory, onOpenSide = { openedSide = it })
         }
 
         // One month or one week reads as a pace against the one before — two bars side by side
@@ -830,7 +834,7 @@ private fun CashFlowReportContent(
         if (running != null) {
             if ((running.current.lastOrNull() ?: 0L) > 0L) {
                 Spacer(Modifier.height(Space.xxl))
-                RunningChart(cash, running)
+                RunningChart(cash, running, onOpenDay = { openedDay = it })
             }
         } else if (cash.series.count { it.incomeRial > 0 || it.spentRial > 0 } > 1) {
             // Two months *with something in them* is the least a comparison can be made of. One
@@ -846,7 +850,7 @@ private fun CashFlowReportContent(
             Spacer(Modifier.height(Space.xxl))
             // Whose each category is, only where the window is a household's — see [memberShares].
             CategoryDetail(
-                period, entries, onOpenEntry,
+                period, entries, excluded, onOpenEntry,
                 household = cash.members.isNotEmpty(),
                 usdRate = rateFor(period.range),
             )
@@ -893,6 +897,21 @@ private fun CashFlowReportContent(
             InsightGrid(cards)
         }
         Spacer(Modifier.height(bottomInset + Space.xxl))
+
+        // The card's two figures and the chart's days open the sheet the category rows open,
+        // through the gate the figure itself was summed through — see [sideWindow].
+        openedSide?.let { income ->
+            val window = remember(income, entries, period, excluded) {
+                sideWindow(entries, income, period.range, period.countedPassThrough, excluded)
+            }
+            CategorySheet(window, onOpenEntry, onDismiss = { openedSide = null }, usdRate = rateFor(period.range))
+        }
+        openedDay?.let { day ->
+            val window = remember(day, entries, period, excluded) {
+                sideWindow(entries, income = false, period.range, period.countedPassThrough, excluded, day)
+            }
+            CategorySheet(window, onOpenEntry, onDismiss = { openedDay = null }, usdRate = rateFor(period.range))
+        }
     } }
 }
 
@@ -1122,6 +1141,8 @@ private fun MonthSummary(
     today: Long,
     usdRate: Double?,
     rateHistory: Map<Long, Double>,
+    /** Opens the transactions one side is the sum of — true for درآمد. */
+    onOpenSide: (Boolean) -> Unit,
 ) {
     // Today's rate only for the window still being written. One that is over is read at the
     // rates recorded while it ran, so its dollars stop moving the moment it ends — and one
@@ -1142,6 +1163,7 @@ private fun MonthSummary(
                 INCOME_TINT,
                 rate,
                 Modifier.weight(1f),
+                onOpen = { onOpenSide(true) },
             )
             Spacer(Modifier.width(Space.m))
             FlowSide(
@@ -1150,6 +1172,7 @@ private fun MonthSummary(
                 MaterialTheme.colorScheme.onSurface,
                 rate,
                 Modifier.weight(1f),
+                onOpen = { onOpenSide(false) },
             )
         }
         if (month.incomeRial > 0 || month.spentRial > 0) {
@@ -1280,23 +1303,42 @@ private fun FlowSide(
     tone: Color,
     usdRate: Double?,
     modifier: Modifier = Modifier,
+    /** Opens the transactions this figure is the sum of. */
+    onOpen: () -> Unit,
 ) {
-    Column(modifier) {
-        BasicText(
-            text = label,
-            maxLines = 1,
-            // Shrinks rather than ellipsising, which is the rule the figures under it already
-            // follow and matters more here: a third of a 320dp phone renders «قرض و همسر» as
-            // «قرض و ه…», and what the ellipsis takes off is the half of the label saying which
-            // money this column is. 10sp is the floor because the exact figure below sits at 8.
-            //
-            // [LocalTextStyle], not [figureStyle]: these are words, and figureStyle is the
-            // tabular-numeral face the amounts are set in.
-            autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 12.sp),
-            style = LocalTextStyle.current.copy(
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            ),
-        )
+    Column(
+        modifier
+            // Clipped before the click so the ripple wears the screen's own rounding.
+            .clip(RoundedCornerShape(Radius.field))
+            .clickable(role = Role.Button, onClickLabel = "تراکنش‌های $label", onClick = onOpen),
+    ) {
+        // The label and the one mark that says the figure opens — the chevron every row that
+        // opens on this page already ends in, beside the words rather than the amount so the
+        // two figures keep their own edge.
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            BasicText(
+                text = label,
+                maxLines = 1,
+                // Shrinks rather than ellipsising, which is the rule the figures under it already
+                // follow and matters more here: a third of a 320dp phone renders «قرض و همسر» as
+                // «قرض و ه…», and what the ellipsis takes off is the half of the label saying which
+                // money this column is. 10sp is the floor because the exact figure below sits at 8.
+                //
+                // [LocalTextStyle], not [figureStyle]: these are words, and figureStyle is the
+                // tabular-numeral face the amounts are set in.
+                autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 12.sp),
+                style = LocalTextStyle.current.copy(
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                ),
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            Icon(
+                Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(16.dp),
+            )
+        }
         Spacer(Modifier.height(Space.xs))
         BasicText(
             text = bidi(figureOf(rial)),
@@ -1398,7 +1440,12 @@ private fun FlowSplit(parts: List<Pair<Long, Color>>) {
  * older one, so the chart states and she judges.
  */
 @Composable
-private fun RunningChart(cash: CashFlowReport, running: RunningSpend) {
+private fun RunningChart(
+    cash: CashFlowReport,
+    running: RunningSpend,
+    /** Opens the transactions one day's خرج is the sum of. */
+    onOpenDay: (Long) -> Unit,
+) {
     val usd = LocalReportUsd.current
     val before = cash.range.before()
     val weekly = cash.range.week != null
@@ -1481,12 +1528,13 @@ private fun RunningChart(cash: CashFlowReport, running: RunningSpend) {
                             contentDescription = "$nowLabel: ${spoken(now.last())}" +
                                 (sameDay?.let { "، $thenLabel: ${spoken(it)}" } ?: "")
                         }
-                        .pointerInput(last, now.size) {
+                        .pointerInput(last, now.size, cash.range.startDay) {
                             // The lived days only: past today there is no figure of hers to read.
                             fun dayAt(x: Float) = (x / size.width * last).roundToInt().coerceIn(0, now.lastIndex)
                             awaitEachGesture {
                                 val down = awaitFirstDown()
-                                touched = dayAt(down.position.x)
+                                val day = dayAt(down.position.x)
+                                touched = day
                                 // Sideways reads along the line; up or down is the page scrolling,
                                 // which takes the gesture and lets go of the chart.
                                 val drag = awaitHorizontalTouchSlopOrCancellation(down.id) { change, _ ->
@@ -1497,6 +1545,16 @@ private fun RunningChart(cash: CashFlowReport, running: RunningSpend) {
                                     horizontalDrag(drag.id) {
                                         it.consume()
                                         touched = dayAt(it.position.x)
+                                    }
+                                } else {
+                                    // A tap opens the day it landed on. Lifted, not taken by the
+                                    // page's scroll, and soon: holding still is reading the day's
+                                    // figure, and letting go of that must not open anything.
+                                    val up = currentEvent.changes.firstOrNull { it.id == down.id }
+                                    if (up != null && !up.pressed && !up.isConsumed &&
+                                        up.uptimeMillis - down.uptimeMillis < viewConfiguration.longPressTimeoutMillis
+                                    ) {
+                                        onOpenDay(cash.range.startDay + day)
                                     }
                                 }
                                 touched = null
@@ -1816,6 +1874,8 @@ private fun BarKey(label: String, tone: Color) {
 private fun CategoryDetail(
     period: PeriodReport,
     entries: List<LedgerEntry>,
+    /** What the report leaves out, so a row opens the rows its own figure counted. */
+    excluded: Set<String>,
     onOpenEntry: ((LedgerEntry) -> Unit)? = null,
     /** Whether more than one member's rows are in the window, so a category's sheet says whose it is. */
     household: Boolean = false,
@@ -1906,8 +1966,8 @@ private fun CategoryDetail(
     }
 
     opened?.let { name ->
-        val window = remember(name, income, entries, period) {
-            categoryWindow(entries, name, income, period.range, total)
+        val window = remember(name, income, entries, period, excluded) {
+            reportCategoryWindow(entries, name, income, period.range, total, period.countedPassThrough, excluded)
         }
         CategorySheet(
             window = window,
@@ -1921,8 +1981,11 @@ private fun CategoryDetail(
     openedAside?.let { name ->
         // sideRial zero on purpose: this category is inside no total, so the sheet states its
         // figure and its months and claims no share of a side it was held out of.
-        val window = remember(name, income, entries, period) {
-            categoryWindow(entries, name, income, period.range, sideRial = 0L)
+        val window = remember(name, income, entries, period, excluded) {
+            reportCategoryWindow(
+                entries, name, income, period.range, sideRial = 0L,
+                excluded = excluded, aside = true,
+            )
         }
         CategorySheet(
             window = window,
@@ -2317,8 +2380,14 @@ private fun CategorySheet(
         window.income -> INCOME_TINT
         else -> MaterialTheme.colorScheme.primary
     }
-    // Not on a member's sheet, which is already asking «کجا؟» by category.
-    val byNote = remember(window) { if (window.face == null) noteTotals(window.rows) else emptyList() }
+    // Not on a member's sheet, which is already asking «کجا؟» by category — nor on a whole
+    // side's, whose notes belong to forty different categories.
+    val byNote = remember(window) {
+        if (window.face == null && !window.whole) noteTotals(window.rows) else emptyList()
+    }
+    // The ledger's own grouping: a day, then that day's rows, newest first.
+    val byDay = remember(window) { window.rows.groupBy { it.txn.day }.toList() }
+    val today = rememberTehranDay()
     // Its dollars beside its Toman, as the month card sets them; in dollars the figures already are.
     val aside = usdRate.takeIf { LocalReportUsd.current == null }
     // Nor on a member's, which is one person's by construction.
@@ -2340,7 +2409,8 @@ private fun CategorySheet(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (window.face != null) {
                         MemberFace(window.name, window.face)
-                    } else {
+                        Spacer(Modifier.width(Space.m))
+                    } else if (!window.whole) {
                         Box(
                             Modifier
                                 .size(44.dp)
@@ -2348,8 +2418,8 @@ private fun CategorySheet(
                                 .background(hue.copy(alpha = 0.18f)),
                             contentAlignment = Alignment.Center,
                         ) { CategoryIcon(window.name, hue, size = 24.dp) }
+                        Spacer(Modifier.width(Space.m))
                     }
-                    Spacer(Modifier.width(Space.m))
                     Column(Modifier.weight(1f)) {
                         Text(
                             window.name,
@@ -2359,23 +2429,35 @@ private fun CategorySheet(
                             modifier = Modifier.semantics { heading() },
                         )
                         Text(
-                            window.range.fa,
+                            window.whenFa,
                             fontSize = 13.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
                 Spacer(Modifier.height(Space.l))
-                BasicText(
-                    text = bidi(amountOf(window.totalRial)),
-                    maxLines = 1,
-                    autoSize = TextAutoSize.StepBased(minFontSize = 22.sp, maxFontSize = 34.sp),
-                    style = figureStyle(
-                        if (window.income) INCOME_TINT else MaterialTheme.colorScheme.onSurface,
-                        FontWeight.Black,
-                    ),
-                )
-                UsdAside(window.totalRial, aside)
+                if (window.rows.isEmpty()) {
+                    // Words where there is nothing to add up: a zero at this size is a floating
+                    // dot, and «nothing came in» is the answer she opened the sheet for.
+                    Text(
+                        window.emptyFa,
+                        fontSize = 14.sp,
+                        lineHeight = 22.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(bottom = Space.l),
+                    )
+                } else {
+                    BasicText(
+                        text = bidi(amountOf(window.totalRial)),
+                        maxLines = 1,
+                        autoSize = TextAutoSize.StepBased(minFontSize = 22.sp, maxFontSize = 34.sp),
+                        style = figureStyle(
+                            if (window.income) INCOME_TINT else MaterialTheme.colorScheme.onSurface,
+                            FontWeight.Black,
+                        ),
+                    )
+                    UsdAside(window.totalRial, aside)
+                }
                 window.share?.let { share ->
                     Spacer(Modifier.height(Space.xs))
                     val said = "${faShare(share)} از ${if (window.income) "درآمد" else "خرج"} این بازه"
@@ -2452,16 +2534,30 @@ private fun CategorySheet(
                 }
             }
 
-            if (window.rows.isNotEmpty()) {
+            // A whole side's sheet is nothing but its rows, so they need no label of their own.
+            if (window.rows.isNotEmpty() && !window.whole) {
                 item(key = "rows_head") { SheetLabel("تراکنش‌های این بازه") }
+            }
+            byDay.forEachIndexed { at, (day, rows) ->
+                // دفتر's own day heading, with the day's figure summed over the rows under it —
+                // a row says its hour nowhere, so without it a quarter's list has no dates. One
+                // day's sheet already names its day under the title; and under the label that
+                // already opens the list, the first day keeps no gap of its own.
+                item(key = "day-$day") {
+                    if (window.day != null) {
+                        Spacer(Modifier.height(Space.l))
+                    } else {
+                        DayHeading(day, today, rows, top = if (at == 0 && !window.whole) 0.dp else Space.xl)
+                    }
+                }
                 // Ref and category: a member's window can hold two parts of one split row.
-                itemsIndexed(window.rows, key = { _, e -> "${e.txn.ref}:${e.categoryId}" }) { i, e ->
+                itemsIndexed(rows, key = { _, e -> "${e.txn.ref}:${e.categoryId}" }) { i, e ->
                     // The timeline's own row, in the timeline's own band — a transaction looks
                     // the same wherever it is met, and tapping it goes where it always goes.
                     Box(
                         Modifier
                             .fillMaxWidth()
-                            .clip(bandShape(i, window.rows.size))
+                            .clip(bandShape(i, rows.size))
                             .background(MaterialTheme.colorScheme.surfaceVariant),
                     ) {
                         // A category's rows are all the one category, so the repeated disc
@@ -2473,8 +2569,8 @@ private fun CategorySheet(
                         // be found among them.
                         TimelineRow(
                             e,
-                            showIcon = window.face != null,
-                            line = e.note.trim().takeIf { window.face == null && it.isNotEmpty() },
+                            showIcon = window.face != null || window.whole,
+                            line = e.note.trim().takeIf { window.face == null && !window.whole && it.isNotEmpty() },
                         ) {
                             if (onOpenEntry != null) close { onDismiss(); onOpenEntry(e) }
                         }

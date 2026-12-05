@@ -1373,4 +1373,207 @@ class ReportsTest {
         // One earlier month is no mean to compare against.
         assertNull(incomeInDollars(rows.takeLast(2), mehr, rates))
     }
+
+    // ─────────────── every figure opens the rows it is the sum of ───────────────
+
+    private val ghost = "cat_food_old"
+    private val gift = "cat_gift"
+
+    /**
+     * One household month with everything the report has a rule about in it: two members, a split
+     * receipt, a transfer, a duplicate, a balance message, a قرض, a category set aside, a category
+     * remade under an old one's name, and a row either side of both ends of the month.
+     */
+    private fun household(): List<LedgerEntry> {
+        fun of(day: Long, signed: Long?, name: String, id: String, who: String, transfer: Boolean = false, duplicate: Boolean = false) =
+            entry(day, signed, category = name, categoryId = id, transfer = transfer, duplicate = duplicate,
+                ownerId = who, ownerName = if (who == "a") "ندا" else "امیر")
+        val last = here.endDay - 1
+        return listOf(
+            of(first, 100_000_000, "حقوق", "cat_salary", "a"),
+            of(first + 3, 20_000_000, "فروش", "cat_sale", "b"),
+            of(first, -30_000_000, "خوراک", "cat_food", "a"),
+            of(first, -5_000_000, "خوراک", "cat_food", "b"),
+            of(first + 1, -10_000_000, "سفر", "cat_travel", "b"),
+            // One receipt, two things bought: each part under its own category, nowhere twice.
+            of(first + 2, -12_000_000, "خوراک", "cat_food", "a").copy(
+                split = listOf(SplitPart("cat_food", "خوراک", 8_000_000), SplitPart("cat_travel", "سفر", 4_000_000)),
+            ),
+            of(first + 1, -500_000_000, "خرید", "cat_x", "a", transfer = true),
+            of(first + 2, -7_000_000, "خوراک", "cat_food", "a", duplicate = true),
+            of(first + 2, null, "خرید", "cat_x", "a"),
+            of(first + 2, -40_000_000, "قرض", CAT_LOAN, "b"),
+            // Set aside from the report: counted nowhere, stated apart.
+            of(first + 1, -9_000_000, "هدیه", gift, "a"),
+            of(first + 4, 3_000_000, "هدیه", gift, "b"),
+            // «خوراک» again, under the id of a category she archived and set aside.
+            of(first + 4, -2_000_000, "خوراک", ghost, "a"),
+            // The month's two ends, and the day past each of them.
+            of(last, -6_000_000, "سفر", "cat_travel", "a"),
+            of(first - 1, -1_000_000, "خوراک", "cat_food", "a"),
+            of(here.endDay, -2_000_000, "خوراک", "cat_food", "b"),
+        )
+    }
+
+    private fun sum(rows: List<LedgerEntry>) = rows.sumOf { kotlin.math.abs(it.txn.signedRial!!) }
+
+    /** The window's figure and its rows are one number, and the rows are the report's own. */
+    private fun assertAddsUp(figure: Long, window: CategoryWindow, range: ReportRange) {
+        assertEquals(figure, window.totalRial)
+        assertEquals(figure, sum(window.rows))
+        assertTrue(window.rows.none { it.transfer || it.duplicate })
+        assertTrue(window.rows.all { it.txn.day in range })
+    }
+
+    @Test
+    fun `درآمد and خرج each open the rows they are the sum of`() {
+        val rows = household()
+        val range = ReportRange(here, here)
+        val excluded = setOf(gift, ghost)
+        for (pass in listOf(false, true)) {
+            val period = periodReport(rows, range, pass, excluded)
+            val income = sideWindow(rows, income = true, range, pass, excluded)
+            val spent = sideWindow(rows, income = false, range, pass, excluded)
+            assertAddsUp(period.incomeRial, income, range)
+            assertAddsUp(period.spentRial, spent, range)
+            // The قرض is in the list exactly when it is in the figure.
+            assertEquals(pass, spent.rows.any { it.categoryId == CAT_LOAN })
+            // Nothing she set aside, and the split receipt as its two parts.
+            assertTrue((income.rows + spent.rows).none { it.categoryId in excluded })
+            assertEquals(listOf(8_000_000L, 4_000_000L), spent.rows.filter { it.txn.day == first + 2 && it.categoryId != CAT_LOAN }.map { it.txn.amountRial })
+        }
+        // By hand, once: 30 + 5 + 10 + 8 + 4 + 6, and the two incomes.
+        assertEquals(63_000_000L, sideWindow(rows, income = false, range, excluded = excluded).totalRial)
+        assertEquals(120_000_000L, sideWindow(rows, income = true, range, excluded = excluded).totalRial)
+    }
+
+    @Test
+    fun `a month's list stops at the month's own two ends`() {
+        val rows = household()
+        val range = ReportRange(here, here)
+        val days = sideWindow(rows, income = false, range, countPassThrough = true).rows.map { it.txn.day }
+        assertTrue(first in days && here.endDay - 1 in days)
+        assertTrue(first - 1 !in days && here.endDay !in days)
+        // The day before belongs to the month before, and opens there.
+        assertEquals(listOf(first - 1), sideWindow(rows, income = false, range.before()).rows.map { it.txn.day })
+    }
+
+    @Test
+    fun `each category row opens its own counted rows, and a set-aside one only what was set aside`() {
+        val rows = household()
+        val range = ReportRange(here, here)
+        val excluded = setOf(gift, ghost)
+        val period = periodReport(rows, range, countPassThrough = true, excluded = excluded)
+        assertTrue(period.spendingByCategory.isNotEmpty() && period.incomeByCategory.isNotEmpty())
+        for ((name, rial) in period.spendingByCategory) {
+            assertAddsUp(rial, reportCategoryWindow(rows, name, income = false, range, period.spentRial, true, excluded), range)
+        }
+        for ((name, rial) in period.incomeByCategory) {
+            assertAddsUp(rial, reportCategoryWindow(rows, name, income = true, range, period.incomeRial, true, excluded), range)
+        }
+        // «خوراک» is on both lists: 43 counted, and the 2 under the archived id held apart. By name
+        // alone the two would open as one sheet of 45.
+        assertEquals(listOf("هدیه" to 9_000_000L, "خوراک" to 2_000_000L), period.excludedSpending)
+        for ((name, rial) in period.excludedSpending) {
+            val aside = reportCategoryWindow(rows, name, income = false, range, 0L, excluded = excluded, aside = true)
+            assertAddsUp(rial, aside, range)
+            assertTrue(aside.rows.all { it.categoryId in excluded })
+        }
+        for ((name, rial) in period.excludedIncome) {
+            assertAddsUp(rial, reportCategoryWindow(rows, name, income = true, range, 0L, excluded = excluded, aside = true), range)
+        }
+        assertEquals(43_000_000L, period.spendingByCategory.first { it.first == "خوراک" }.second)
+    }
+
+    @Test
+    fun `each member's share opens their own rows, and together they are the household's`() {
+        val rows = household()
+        val range = ReportRange(here, here)
+        val excluded = setOf(gift, ghost)
+        val period = periodReport(rows, range, countPassThrough = true, excluded = excluded)
+        val members = memberShares(rows, range, countPassThrough = true, excluded = excluded)
+        assertEquals(2, members.size)
+        for (member in members) {
+            val spent = memberWindow(rows, member, income = false, range, 0L, true, excluded)
+            val earned = memberWindow(rows, member, income = true, range, 0L, true, excluded)
+            assertAddsUp(member.spentRial, spent, range)
+            assertAddsUp(member.incomeRial, earned, range)
+            assertTrue((spent.rows + earned.rows).all { it.ownerMemberId == member.id })
+            // Her own ledger read alone is the same figure: own scope is the member's rows.
+            val own = scopedTo(rows, member.id, shared = false)
+            assertEquals(member.spentRial, sideWindow(own, income = false, range, true, excluded).totalRial)
+            assertEquals(member.spentRial, periodReport(own, range, true, excluded).spentRial)
+        }
+        assertEquals(period.spentRial, members.sumOf { it.spentRial })
+        assertEquals(period.incomeRial, members.sumOf { it.incomeRial })
+    }
+
+    @Test
+    fun `a day of خرج روز به روز opens that day's rows`() {
+        val rows = household()
+        val range = ReportRange(here, here)
+        val excluded = setOf(gift, ghost)
+        val today = here.endDay - 1
+        for (pass in listOf(false, true)) {
+            val run = runningSpend(rows, range, today, watchedBefore = false, pass, excluded).current
+            var total = 0L
+            for (i in run.indices) {
+                // The figure the chart reads on that day: the running line's own step.
+                val figure = run[i] - (run.getOrNull(i - 1) ?: 0L)
+                val day = sideWindow(rows, income = false, range, pass, excluded, day = range.startDay + i)
+                assertAddsUp(figure, day, range)
+                assertTrue(day.rows.all { it.txn.day == range.startDay + i })
+                total += day.totalRial
+            }
+            assertEquals(periodReport(rows, range, pass, excluded).spentRial, total)
+        }
+        // And a day nothing was spent on says so, in words.
+        val quiet = sideWindow(rows, income = false, range, excluded = excluded, day = first + 10)
+        assertTrue(quiet.rows.isEmpty())
+        assertEquals("${faWeekdayDate(first + 10)} خرجی ثبت نشده.", quiet.emptyFa)
+    }
+
+    @Test
+    fun `a window with no income says so instead of listing nothing`() {
+        val range = ReportRange(here, here)
+        val window = sideWindow(listOf(entry(first, -4_000_000)), income = true, range)
+        assertEquals(0L, window.totalRial)
+        assertTrue(window.rows.isEmpty())
+        assertEquals("در مرداد ۱۴۰۵ درآمدی ثبت نشده.", window.emptyFa)
+        assertEquals("مرداد ۱۴۰۵", window.whenFa)
+        assertEquals("در مرداد ۱۴۰۵ خرجی ثبت نشده.", sideWindow(emptyList(), income = false, range).emptyFa)
+    }
+
+    @Test
+    fun `every length of window, and one she stepped back to, opens what its card states`() {
+        // Fourteen months of ledger, so «۱ سال» fits both at today and one month back.
+        val rows = (0..13).flatMap { back ->
+            val month = here.back(back)
+            listOf(
+                entry(month.startDay, 10_000_000L * (back + 1), category = "حقوق", categoryId = "cat_salary"),
+                entry(month.startDay + 3, -1_000_000L * (back + 1), category = "خوراک", categoryId = "cat_food"),
+                entry(month.endDay - 1, -500_000L * (back + 2), category = "سفر", categoryId = "cat_travel"),
+                entry(month.startDay + 5, -9_000_000, category = "هدیه", categoryId = gift),
+            )
+        }
+        val today = first + 12
+        val excluded = setOf(gift)
+        for (span in ReportSpan.entries) {
+            for (selected in listOf(here, here.previous())) {
+                val anchor = if (selected == here) today else selected.startDay + 12
+                val cash = buildCashFlow(rows, 0L, today, selected, span, countPassThrough = true, excluded = excluded, anchorDay = anchor)
+                assertEquals(span, cash.span)
+                val period = cash.period
+                assertTrue(period.spentRial > 0L || span == ReportSpan.WEEK)
+                assertAddsUp(period.incomeRial, sideWindow(rows, true, cash.range, period.countedPassThrough, excluded), cash.range)
+                assertAddsUp(period.spentRial, sideWindow(rows, false, cash.range, period.countedPassThrough, excluded), cash.range)
+                for ((name, rial) in period.spendingByCategory) {
+                    assertAddsUp(rial, reportCategoryWindow(rows, name, false, cash.range, period.spentRial, true, excluded), cash.range)
+                }
+                for ((name, rial) in period.excludedSpending) {
+                    assertAddsUp(rial, reportCategoryWindow(rows, name, false, cash.range, 0L, excluded = excluded, aside = true), cash.range)
+                }
+            }
+        }
+    }
 }
