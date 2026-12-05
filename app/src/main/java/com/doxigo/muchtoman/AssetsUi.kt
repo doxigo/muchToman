@@ -1757,7 +1757,7 @@ internal fun EditSheet(
                 block = true,
             )
 
-            // Lent out of this very drawer, then the delete in a band of its own: one stray tap must
+            // Lent out of this very drawer, and beside it the delete, a button of its own: one stray tap must
             // not erase a holding, so its first tap only asks.
             SheetActs(
                 listOfNotNull(onLend?.let { lend -> Act("به کسی قرض دادم", ActGlyph.LEND) { close(lend) } }),

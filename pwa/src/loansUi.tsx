@@ -12,7 +12,7 @@ import { TOMAN_ID, resolveType } from './catalog';
 import type { AssetType } from './catalog';
 import { CategoryIcon, hueCss } from './categoryIcon';
 import { currentEffective } from './data';
-import { ActRow, DeleteRow, SheetActs, SheetDelete } from './editsUi';
+import { Acts, SheetActs, SheetDelete } from './editsUi';
 import { useLedger } from './derived';
 import type { LedgerView } from './derived';
 import { faCompact, faDay, faHeld, faNumber, faSignedParts, faWeekdayDate, faWordsToman, fieldNumber, ltrFigure, parseAmount, today as tehranToday, tomanOf, moneyUnit } from './format';
@@ -277,12 +277,9 @@ function LoanPersonPage({ id }: { id: string }) {
       {/* No lone «+ قرار» pill: the foot's «ویرایش اسم و قرار» sets a date; once set, it shows here. */}
       {!settled && person.promise != null && <PromiseRow promise={person.promise} today={today} onClick={edit} />}
       <Trail view={view} today={today} />
-      {/* The transaction page's foot: the person's own acts, and under them, in a band of its own,
-          the delete — on the page, where she looks for it, not inside the edit sheet. */}
-      <div class="acts">
-        <div class="set-band"><ActRow title="ویرایش اسم و قرار" glyph="PENCIL" onClick={edit} /></div>
-        <div class="set-band"><DeleteRow id={id} label="حذف از طلب و بدهی" onConfirmed={remove} /></div>
-      </div>
+      {/* The transaction page's foot: the person's own act, and beside it the delete — on the page,
+          where she looks for it, not inside the edit sheet. */}
+      <Acts id={id} acts={[{ title: 'ویرایش اسم و قرار', glyph: 'PENCIL', onClick: edit }]} deleteLabel="حذف از طلب و بدهی" onDelete={remove} />
     </div>
   );
 }

@@ -7,6 +7,7 @@
  */
 import type { ComponentChildren, JSX } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { ARMED_MS, armedConfirms } from './armed';
 import { closePage, closeSheet, guardSheetBack } from './nav';
 import { faWordsToman, groupDigits, parseAmount, spokenFa, tomanOfShown } from './format';
 import { PlusMark } from './icons';
@@ -90,12 +91,38 @@ export function PillButton({ label, onClick, voice = 'tonal', block, disabled, c
 export function ArmedButton({ label, armedLabel, onConfirmed, voice = 'danger', block, disabled }: {
   label: string; armedLabel: string; onConfirmed: () => void; voice?: Voice; block?: boolean; disabled?: boolean;
 }) {
-  const [armed, setArmed] = useState(false);
+  const two = useArmed();
   return (
-    <PillButton voice={armed ? 'armed' : voice} block={block} disabled={disabled}
-      onClick={() => { if (armed) { setArmed(false); onConfirmed(); } else setArmed(true); }}
-      label={<span aria-live="polite">{armed ? armedLabel : label}</span>} />
+    <button type="button" ref={two.ref} class={`pill${VOICE_CLASS[two.armed ? 'armed' : voice]}${block ? ' block' : ''}`} disabled={disabled}
+      onBlur={two.disarm} onClick={() => two.tap(onConfirmed)}>
+      <span aria-live="polite">{two.armed ? armedLabel : label}</span>
+    </button>
   );
+}
+
+/**
+ * The two-tap's state, for the pill above and the bin (editsUi.tsx BinButton): `tap` arms, then
+ * confirms (armed.ts). The way out is doing anything else: a tap anywhere but the armed button, focus
+ * moving off it, or ARMED_MS going by. `id` is what the delete is of, so a control reused for another
+ * thing never arrives armed.
+ */
+export function useArmed(id: unknown = null) {
+  const [at, setAt] = useState<number | null>(null);
+  const ref = useRef<HTMLButtonElement>(null);
+  const disarm = () => setAt(null);
+  useEffect(disarm, [id]);
+  useEffect(() => {
+    if (at == null) return;
+    const timer = setTimeout(disarm, ARMED_MS);
+    const down = (e: Event) => { if (!ref.current?.contains(e.target as Node)) disarm(); };
+    document.addEventListener('pointerdown', down, true);
+    return () => { clearTimeout(timer); document.removeEventListener('pointerdown', down, true); };
+  }, [at]);
+  const tap = (onConfirmed: () => void) => {
+    const now = Date.now();
+    if (armedConfirms(at, now)) { disarm(); onConfirmed(); } else setAt(now);
+  };
+  return { armed: at != null, tap, disarm, ref };
 }
 
 /** One track, one filled pill: the app's only shape for "pick exactly one of a few". */

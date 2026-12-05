@@ -435,7 +435,7 @@ private fun BankCaption(account: BankAccount, off: Boolean, now: Long, fontSize:
 /**
  * One account's own page, opened from its row: the figure, how fresh it is, and everything that acts
  * on it. Built the way a transaction's page and a person's in طلب و بدهی are — the reading on top, the
- * acts as a band at the foot, and the delete last in a band of its own, two taps, its armed line
+ * acts as a band at the foot, and the delete last as the bin with its name, two taps, its armed line
  * naming what goes. The switch is the settings page's bank row ([SettingCard] with the logo), so the
  * one switch reads the same in both places it lives.
  */
@@ -581,13 +581,14 @@ internal fun BankPage(
             // holding: a balance anchored by hand is a number nothing can rebuild, so the first tap
             // only names what is lost.
             Spacer(Modifier.height(Space.l))
-            DeleteRow(
-                account.key,
-                onForget,
+            BinButton(
+                rememberArmed(account.key),
                 "حذف حساب",
                 // Nothing restarts a bank she keeps by hand; the number she wrote just goes.
                 armedLabel = if (account.manual) "موجودی‌ای که نوشتی پاک می‌شه؛ برای حذف دوباره بزن"
                 else "موجودیش از صفر شروع می‌شه؛ برای حذف دوباره بزن",
+                onConfirmed = onForget,
+                modifier = Modifier.align(Alignment.End),
             )
         }
     }

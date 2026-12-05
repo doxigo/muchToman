@@ -1,6 +1,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { ARMED_MS } from '../src/armed';
 import { BACKUP_KDF_ITERATIONS, BACKUP_MIN_DIGIT_PASSPHRASE, BACKUP_MIN_PASSPHRASE } from '../src/backup';
 import { BUDGET_CLOSE_PERCENT, BUDGET_NEAR_PERCENT } from '../src/budget';
 import { BANK_TYPE, KINDS, KIND_FA, STATIC_CATALOG, TOMAN_ID } from '../src/catalog';
@@ -429,7 +430,7 @@ describe('the tables both sides ship', () => {
 describe('the constants both sides decide by', () => {
   it('are the same numbers', () => {
     const pwa: Record<string, unknown> = {
-      BUDGET_NEAR_PERCENT, BUDGET_CLOSE_PERCENT, QUIET_AFTER_DAYS,
+      BUDGET_NEAR_PERCENT, BUDGET_CLOSE_PERCENT, QUIET_AFTER_DAYS, ARMED_MS,
       TRANSFER_FEE_MAX_RIAL, TRANSFER_WINDOW_MS, SLOW_RAIL_WINDOW_MS,
       DUPLICATE_WINDOW_MS, DUPLICATE_REFNO_WINDOW_MS, DUPLICATE_BALANCE_WINDOW_MS,
       INSTALLMENT_REMINDER_DEFAULT, TEHRAN_OFFSET_MS, DAY_MS,

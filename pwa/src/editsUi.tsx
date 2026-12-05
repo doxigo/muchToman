@@ -18,7 +18,7 @@ import { CAT_TRANSFER, CAT_UNCATEGORISED, categoryChoices } from './rules';
 import { closeSheet, registerSheet } from './nav';
 import { DayStepper } from './manualTxn';
 import { CategoryDisc, MemberFace, glyphsOf, useTehranDay } from './timeline';
-import { AmountField, PillButton, SegmentedChoice, Sheet, SheetLabel, SheetTitle, useChangedSinceOpen } from './ui';
+import { AmountField, PillButton, SegmentedChoice, Sheet, SheetLabel, SheetTitle, useArmed, useChangedSinceOpen } from './ui';
 import { Chevron, PlusMark } from './icons';
 import type { LedgerEntry, SplitPart } from './model';
 
@@ -243,9 +243,9 @@ export function SplitPanel({ split }: { split: SplitPart[] }) {
 /**
  * The foot of a transaction's page (EditsUi.kt `TxnActs`): what can be done to the row, in the
  * band تنظیمات speaks in — grey discs, because each acts on this row rather than leading anywhere.
- * Delete is a band of its own under the others, so the one act that loses something never sits a
- * slip from the two that do not; its two taps are worn by the row itself, the first turning it red
- * and saying — aloud — what the second will do.
+ * Delete is a button of its own under the band (BinButton), so the one act that loses something never
+ * sits a slip from the two that do not; its first tap turns it red and says — aloud — what the second
+ * will do.
  */
 export function TxnActs({ entry, onEdit, onSplit, onDelete }: {
   entry: LedgerEntry; onEdit?: () => void; onSplit?: () => void; onDelete?: () => void;
@@ -266,30 +266,54 @@ export function TxnActs({ entry, onEdit, onSplit, onDelete }: {
 export interface Act { title: string; glyph: ActGlyph; onClick: () => void; value?: string | null; door?: boolean }
 
 /**
- * What else can be done with the thing a page or a sheet is about, after its answer (DESIGN.md
- * § Actions, EditsUi.kt `Acts`): the acts as rows of one band, then the delete in a band of its own,
- * last. Never pills — three full-width pills under each other were one shape saying three different
- * things, the delete told apart by the colour of its words alone.
+ * What else can be done with the thing a page or a sheet is about, after its answer (EditsUi.kt
+ * `Acts`, DESIGN.md § Actions): the acts as rows of one band, and the delete as a button of its own,
+ * the bin. Beside the act row when there is exactly one, at its far end with a gap between them;
+ * under them at the far end, with its name in words, when there is no row to stand beside or a band
+ * of several. Never a pill among pills, never a row among rows: the one act that loses something is
+ * a different shape from everything that does not.
  */
-export function Acts({ acts = [], onDelete, deleteLabel, armedLabel, id = '' }: {
+export function Acts({ acts = [], onDelete, deleteLabel = 'حذف این تراکنش', armedLabel = 'مطمئنی؟ برای حذف دوباره بزن', id = '' }: {
   acts?: Array<Act | false | null | undefined>; onDelete?: () => void; deleteLabel?: string; armedLabel?: string;
-  /** What the delete row is keyed by, so a row reused for another thing never arrives armed. */
+  /** What the delete is of, so a bin reused for another thing never arrives armed. */
   id?: string;
 }) {
+  const two = useArmed(id);
   const live = acts.filter((a): a is Act => !!a);
   if (!live.length && !onDelete) return null;
+  const beside = live.length === 1 && !!onDelete;
   return (
-    <div class="acts">
+    <div class={`acts${beside ? ' beside' : ''}${two.armed ? ' armed' : ''}`}>
       {live.length > 0 && <div class="set-band">{live.map((a) => <ActRow key={a.title} {...a} />)}</div>}
-      {onDelete && <div class="set-band"><DeleteRow id={id} onConfirmed={onDelete} label={deleteLabel} armedLabel={armedLabel} /></div>}
+      {onDelete && <BinButton two={two} words={!beside} label={deleteLabel} armedLabel={armedLabel} onConfirmed={onDelete} />}
     </div>
+  );
+}
+
+/**
+ * The delete (EditsUi.kt `BinButton`): a button of its own on the delete's own ground. Beside an act
+ * row it is the bin alone, named for a screen reader; standing alone it says its name. The first tap
+ * fills it with `error` and turns it into the question, in words — beside a row it takes the row's
+ * place to say it, and the row comes back when she taps anything else or leaves it be (useArmed). One
+ * button throughout, so focus and the second tap stay where the first was.
+ */
+export function BinButton({ two, label, armedLabel = 'مطمئنی؟ برای حذف دوباره بزن', onConfirmed, words = true }: {
+  two: ReturnType<typeof useArmed>; label: string; armedLabel?: string; onConfirmed: () => void; words?: boolean;
+}) {
+  const text = two.armed ? armedLabel : words ? label : null;
+  return (
+    <button type="button" ref={two.ref} class={`bin${two.armed ? ' armed' : ''}`} aria-label={text == null ? label : undefined}
+      onBlur={two.disarm} onClick={() => two.tap(onConfirmed)}>
+      <ActIcon glyph="TRASH" />
+      <span aria-live="polite">{text}</span>
+    </button>
   );
 }
 
 /** A sheet's acts: `Acts` after its commit, on the sheet's ground (settings.css `.sheet .acts`). */
 export const SheetActs = Acts;
 
-/** Delete, inside the sheet and nowhere else, after its save: a band of its own, the last thing there. */
+/** Delete, inside the sheet and nowhere else, well under its save: the bin with its name, the last thing there. */
 export function SheetDelete({ label, onConfirmed }: { label: string; onConfirmed: () => void }) {
   return <Acts deleteLabel={label} onDelete={onConfirmed} />;
 }
@@ -302,28 +326,6 @@ export function ActRow({ title, glyph, value = null, onClick, door = true }: Act
       <span class="set-text"><span class="set-title" style={{ display: 'block' }}>{title}</span></span>
       {value != null && <span class="set-value">{value}</span>}
       {door && <span class="chev"><Chevron size={24} /></span>}
-    </button>
-  );
-}
-
-/**
- * Error ink until the first tap; then the row fills with error and its name becomes the question. A
- * person's page in طلب و بدهی ends on the same row, and so does a bank's, whose `armedLabel` says what
- * the delete loses rather than only asking.
- */
-export function DeleteRow({ id, onConfirmed, label = 'حذف این تراکنش', armedLabel = 'مطمئنی؟ برای حذف دوباره بزن' }: {
-  id: string; onConfirmed: () => void; label?: string; armedLabel?: string;
-}) {
-  const [armed, setArmed] = useState(false);
-  // A row reused for another transaction never arrives armed.
-  useEffect(() => setArmed(false), [id]);
-  return (
-    <button type="button" class={`set-row danger${armed ? ' armed' : ''}`}
-      onClick={() => { if (armed) { setArmed(false); onConfirmed(); } else setArmed(true); }}>
-      <span class="set-disc"><ActIcon glyph="TRASH" /></span>
-      <span class="set-text"><span class="set-title" style={{ display: 'block' }} aria-live="polite">
-        {armed ? armedLabel : label}
-      </span></span>
     </button>
   );
 }

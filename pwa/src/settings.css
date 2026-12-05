@@ -20,17 +20,28 @@ button.set-row:disabled { cursor: default; }
 /* A green disc is a door, a grey disc is a control — the page's one rule. */
 .set-disc { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; flex: none; background: var(--surface-highest); color: var(--on-surface); }
 .set-disc.door { background: var(--primary-container); color: var(--on-primary-container); }
-/* The row that loses something: error ink until armed, then the whole row is the question. */
-.set-row.danger { color: var(--error); transition: background var(--fast) var(--enter), color var(--fast) var(--enter); }
-.set-row.danger .set-disc { background: var(--danger-wash); color: var(--error); transition: background var(--fast) var(--enter), color var(--fast) var(--enter); }
-.set-row.danger.armed { background: var(--error); color: var(--on-error); }
-.set-row.danger.armed .set-disc { background: color-mix(in srgb, var(--on-error) 16%, transparent); color: var(--on-error); }
 /* What can be done with the thing a surface is about (editsUi.tsx Acts): after its answer, a section's
-   air over it; the delete's band a step under the acts' (`.set-band + .set-band`). On a sheet `surface`
-   is all but the sheet's own ground, so the band is a panel's there and the disc a wash of ink on it. */
+   air over it. On a sheet `surface` is all but the sheet's own ground, so the band is a panel's there
+   and the disc a wash of ink on it. */
 .acts { margin-top: var(--xxl); }
 .sheet .acts > .set-band { background: var(--surface-variant); }
-.sheet .acts .set-row:not(.danger) .set-disc { background: var(--wash); }
+.sheet .acts .set-disc { background: var(--wash); }
+/* The delete (editsUi.tsx BinButton): a button of its own on the delete's ground, at the far end.
+   Alone it says its name; armed it is filled with error and is the question. */
+.bin { display: flex; align-items: center; justify-content: center; gap: var(--s); width: fit-content; max-width: 100%; min-width: 64px; min-height: 48px; margin-inline-start: auto; padding: var(--s) var(--l); border: 0; border-radius: var(--r-group); background: var(--danger-wash); color: var(--error); font: inherit; font-size: calc(15px * var(--text)); font-weight: 700; line-height: 1.45; text-align: start; transition: background var(--fast) var(--enter), color var(--fast) var(--enter); }
+.bin > svg { flex: none; }
+.bin > span:empty { display: none; }
+.bin:active { transform: scale(.97); }
+.bin.armed { background: var(--error); color: var(--on-error); }
+.set-band + .bin { margin-top: var(--l); }
+/* Beside the one act row: the row narrows, a gap, then the bin as tall as the row. Armed, the bin
+   takes the row's place to say the question, and the row is back when it stands down. */
+.acts.beside { display: flex; align-items: stretch; gap: var(--m); }
+.acts.beside > .set-band { flex: 1; min-width: 0; }
+.acts.beside > .bin { flex: none; width: 64px; min-height: 76px; margin: 0; padding: 0; }
+.acts.beside.armed > .set-band { display: none; }
+/* The bin stays at the far end, where the first tap found it; the words lead. */
+.acts.beside.armed > .bin { flex: 1; width: auto; flex-direction: row-reverse; justify-content: space-between; gap: var(--m); padding: var(--l); font-size: calc(17px * var(--text)); }
 .set-row[role="switch"] > .switch { pointer-events: none; }
 .set-row[role="switch"]:disabled > .switch { opacity: .38; }
 

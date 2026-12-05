@@ -3,7 +3,10 @@ package com.doxigo.muchtoman
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -14,7 +17,9 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.luminance
@@ -409,7 +414,11 @@ fun AppSheet(
         shape = shape,
         containerColor = containerColor,
     ) {
-        CompositionLocalProvider(LocalOnSheet provides true) { ScaledText { content() } }
+        // Its own window, so its own ground for the two-tap's way out ([armedGround]).
+        val hub = remember { ArmedHub() }
+        CompositionLocalProvider(LocalOnSheet provides true, LocalArmedHub provides hub) {
+            ScaledText { Column(Modifier.armedGround(hub)) { content() } }
+        }
         if (guard != null) SheetGuardHost(guard, dirty, sheetState, onDismissRequest)
     }
 }
@@ -448,6 +457,11 @@ fun MuchTomanTheme(mode: ThemeMode = ThemeMode.SYSTEM, textSize: Int = 100, cont
         MaterialTheme(
             colorScheme = if (dark) DarkColors else LightColors,
             typography = base.persian(),
-        ) { ScaledText(content) }
+        ) {
+            val hub = remember { ArmedHub() }
+            CompositionLocalProvider(LocalArmedHub provides hub) {
+                ScaledText { Box(Modifier.fillMaxSize().armedGround(hub), propagateMinConstraints = true) { content() } }
+            }
+        }
     }
 }

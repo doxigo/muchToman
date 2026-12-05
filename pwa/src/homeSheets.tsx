@@ -21,7 +21,7 @@ import { CAR_ID } from './cars';
 import { CarPicker, CarSection } from './carsUi';
 import { bankCaptionFa, bankStaleDays, bankStaleFa, bankSwitchFa, useLedger } from './derived';
 import type { BankAccountView } from './derived';
-import { ActRow, DeleteRow, SheetActs } from './editsUi';
+import { ActRow, BinButton, SheetActs } from './editsUi';
 import { adjustOutcomeFa, adjustedField, bidi, faAgo, faCompact, faHeld, faNumber, faWords, faWordsToman, fieldNumber, parseAmount, tomanOf, trimNumber, moneyUnit, shownOf, tomanOfShown, showRial, today } from './format';
 import { MinusMark, PlusMark } from './icons';
 import { DAY_MS } from './jalali';
@@ -35,7 +35,7 @@ import { PaidSection, usePaidDraft } from './paidUi';
 import { SettingCard } from './settings';
 import { RateTrend } from './rateTrend';
 import { pref, textSize, useData } from './state';
-import { AmountField, PillButton, Screen, SegmentedChoice, Sheet, SheetLabel, SheetTitle, TextField, useChangedSinceOpen } from './ui';
+import { AmountField, PillButton, Screen, SegmentedChoice, Sheet, SheetLabel, SheetTitle, TextField, useArmed, useChangedSinceOpen } from './ui';
 import './home.css';
 
 // ---- shared row pieces ------------------------------------------------------------------------
@@ -737,7 +737,7 @@ function BankFigure({ toman, struck }: { toman: number; struck: boolean }) {
 
 /**
  * One account's own page (BanksUi.kt BankPage): the figure, how fresh it is, and everything that acts on it —
- * the reading on top, the acts as bands at the foot, the delete last in a band of its own, two taps, its
+ * the reading on top, the acts as bands at the foot, the delete last as the bin with its name, two taps, its
  * armed line naming what goes, as a transaction's page and a person's end. The switch is the settings
  * page's bank row, so the one switch reads the same in both places it lives. No «دیدن پیامک‌ها»: the
  * browser has no inbox to open.
@@ -749,6 +749,7 @@ function BankAccountPage({ accountKey }: { accountKey: string }) {
   const [draft, setDraft] = useState('');
   // Raised by a save tap with nothing typed: the field's own words only speak over a malformed figure.
   const [missingDraft, setMissingDraft] = useState(false);
+  const forgetting = useArmed(accountKey);
   const account = view.bankAccounts.find((a) => a.key === accountKey);
   // Forgotten from its own foot, which closes this page with it.
   if (!account) return null;
@@ -814,10 +815,8 @@ function BankAccountPage({ accountKey }: { accountKey: string }) {
         )}
         {/* On the page, where she looks for it, never a stray tap on a row she is only reading. Nothing
             restarts a bank she keeps by hand; the number she wrote just goes. */}
-        <div class="set-band">
-          <DeleteRow id={account.key} label="حذف حساب" onConfirmed={forget}
-            armedLabel={account.manual ? 'موجودی‌ای که نوشتی پاک می‌شه؛ برای حذف دوباره بزن' : 'موجودیش از صفر شروع می‌شه؛ برای حذف دوباره بزن'} />
-        </div>
+        <BinButton two={forgetting} label="حذف حساب" onConfirmed={forget}
+          armedLabel={account.manual ? 'موجودی‌ای که نوشتی پاک می‌شه؛ برای حذف دوباره بزن' : 'موجودیش از صفر شروع می‌شه؛ برای حذف دوباره بزن'} />
       </div>
     </Screen>
   );

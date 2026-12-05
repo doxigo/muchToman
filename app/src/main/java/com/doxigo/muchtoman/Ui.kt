@@ -1,5 +1,11 @@
 package com.doxigo.muchtoman
 
+import android.os.SystemClock
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 import android.Manifest
@@ -2048,7 +2054,7 @@ internal fun inkWash(): Color =
     }
 
 /**
- * The danger pill's fill, and the delete row's disc: the same wash in error ink, so an act that
+ * The danger pill's fill, and the bin's ground: the same wash in error ink, so an act that
  * loses something differs from its neighbour by its ground as well as by the colour of its words.
  * (`--danger-wash`.)
  */
@@ -2100,15 +2106,92 @@ internal fun ArmedButton(
     block: Boolean = false,
     key: Any? = null,
 ) {
-    var armed by remember(key) { mutableStateOf(false) }
+    val two = rememberArmed(key)
     PillButton(
-        if (armed) armedLabel else label,
-        onClick = { if (armed) { armed = false; onConfirmed() } else armed = true },
-        modifier = modifier.semantics { liveRegion = LiveRegionMode.Polite },
-        voice = if (armed) ButtonVoice.ARMED else voice,
+        if (two.on) armedLabel else label,
+        onClick = { two.tap(onConfirmed) },
+        modifier = modifier.armedTarget().semantics { liveRegion = LiveRegionMode.Polite },
+        voice = if (two.on) ButtonVoice.ARMED else voice,
         enabled = enabled,
         block = block,
     )
+}
+
+/**
+ * The two-tap's state, for the pill above and the bin ([BinButton]): [tap] arms, then confirms
+ * ([armedConfirms]). The way out is doing anything else — a tap anywhere but the armed control
+ * ([armedGround]), or [ARMED_MS] going by.
+ */
+@Stable
+internal class Armed {
+    var at by mutableStateOf<Long?>(null)
+        private set
+    val on: Boolean get() = at != null
+
+    fun tap(onConfirmed: () -> Unit) {
+        val now = SystemClock.elapsedRealtime()
+        if (armedConfirms(at, now)) {
+            at = null
+            onConfirmed()
+        } else {
+            at = now
+        }
+    }
+
+    fun disarm() {
+        at = null
+    }
+}
+
+/** [key] is what the delete is of, so a control reused for another thing never arrives armed. */
+@Composable
+internal fun rememberArmed(key: Any? = null): Armed {
+    val armed = remember(key) { Armed() }
+    val hub = LocalArmedHub.current
+    val at = armed.at
+    if (at != null) {
+        LaunchedEffect(armed, at) {
+            delay(ARMED_MS)
+            armed.disarm()
+        }
+        DisposableEffect(armed, hub) {
+            hub.armed = armed
+            onDispose { if (hub.armed === armed) hub.armed = null }
+        }
+    }
+    return armed
+}
+
+/** What is armed in one window, and whether the tap now landing is on it. */
+internal class ArmedHub {
+    var armed: Armed? = null
+    var touched = false
+}
+
+internal val LocalArmedHub = staticCompositionLocalOf { ArmedHub() }
+
+/**
+ * A window's ground: any finger down that is not on the armed control stands it down. It only
+ * watches, after everything under it has had the touch, so the tap still does whatever it was for.
+ */
+internal fun Modifier.armedGround(hub: ArmedHub): Modifier = pointerInput(hub) {
+    awaitEachGesture {
+        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Final)
+        if (!hub.touched) hub.armed?.disarm()
+        hub.touched = false
+    }
+}
+
+/** On the armed control itself: its own taps are not «elsewhere». */
+@Composable
+internal fun Modifier.armedTarget(): Modifier {
+    val hub = LocalArmedHub.current
+    return pointerInput(hub) {
+        awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false)
+            hub.touched = true
+        }
+    }
 }
 
 /**

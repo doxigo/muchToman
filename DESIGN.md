@@ -274,7 +274,7 @@ by the colour of its words alone (the 2026-12 audit that wrote this section).
 | **Way out** | leaving without it: «انصراف», «فعلاً نه», «بعداً», «برگرد» | `TONAL` pill, `block`, under the commit |
 | **In-place act** | works on one line of the surface: «تغییر نرخ», «اضافه یا کم کردن» | `TONAL` pill, 44dp, ending that line |
 | **Object act** | something else to do with the thing the surface is about: «ویرایش قسط», «به کسی قرض دادم», «خریدمش», «جداش کن» | a row in the act band (`Acts`) |
-| **Delete** | removing that thing | `DeleteRow`, a band of its own, last on the surface |
+| **Delete** | removing that thing | the bin (`BinButton`), a button of its own at the far end, last on the surface |
 | **Door** | leads somewhere else: a tab, a room of تنظیمات, the backup reminder | a card or band row with a chevron, a `primaryContainer` disc where it has one; never a pill |
 | **Dismiss** | putting the surface away | a sheet: its handle (a button, «بستن»), the scrim, Back; a page: «برگشت», a 44dp `TONAL` pill ending the title line |
 
@@ -282,14 +282,25 @@ by the colour of its words alone (the 2026-12 audit that wrote this section).
 pill down there. Whatever else can be done with the thing — and its delete — comes after them as
 `Acts` (`SheetActs` on a sheet, `.acts`), a section's air (`Space.xxl`) under the answer: the acts
 as rows of one band, each a pen mark on a 44dp disc, its name, and a chevron when it opens a sheet
-or a step (`door`; an act that happens here and now, «یکی‌اش کن», has none); then the delete alone
-in a second band `Space.l` under it — trash mark, error ink, its name saying what goes («حذف این
-دارایی»). A name wraps; it never ellipsises. The transaction's, the person's and the bank's pages
-already ended this way; the sheets now do too, so a delete is the same object wherever she meets
-it, and never the shape of the save above it. On a page the band is `surface` with a
-`surfaceContainerHighest` disc; on a sheet, where `surface` is all but the sheet's own ground, it
-is `surfaceVariant` with the tonal wash for its disc (`LocalOnSheet`, `.sheet .acts`). There is no
-overflow menu: an act hidden behind «⋯» costs a tap to find out it exists.
+or a step (`door`; an act that happens here and now, «یکی‌اش کن», has none). A name wraps; it never
+ellipsises. On a page the band is `surface` with a `surfaceContainerHighest` disc; on a sheet,
+where `surface` is all but the sheet's own ground, it is `surfaceVariant` with the tonal wash for
+its disc (`LocalOnSheet`, `.sheet .acts`). There is no overflow menu: an act hidden behind «⋯»
+costs a tap to find out it exists.
+
+**The delete is the bin: a button of its own, never a row among rows or a pill among pills.** Error
+ink on the delete's own wash (`dangerWash()`, `--danger-wash`), the group's corner, always at the far
+end of the foot, so it is the same object in the same place wherever she meets it.
+- **Beside the act row, when there is exactly one** («ویرایش قسط», «به کسی قرض دادم», «خریدمش»,
+  «ویرایش اسم و قرار»): the row narrows, `Space.m` of ground, then the bin, 64dp wide and as tall
+  as the row. Two buttons, two surfaces; the gap is ground, not a hairline inside one band. Here it
+  is the mark alone, and its name («حذف این قسط») is its accessible name.
+- **Alone, with its name in words, everywhere else**: under a save with no act row (budget, goal,
+  cheque, category, a loan's line) it stands `Space.xxl` under the commit, 48dp tall and only as
+  wide as «حذف این بودجه» — a section away from «ذخیره» and nothing like its shape, so a slip from
+  one does not land on the other. Under a band of several rows (a transaction's page) or after a
+  switch (a bank's) it stands `Space.l` under them the same way: there is no one row for it to sit
+  beside, and where it has the room it says what it is.
 
 **Pills share a row only as equal answers to one question** — «آره / لازم بود / نه», «اضافه کن /
 کم کن», a person's two moves — in equal cells, short words. A commit and its way out stack: their
@@ -304,13 +315,21 @@ It is one more answer to the list's question, so it is not a pill under the list
 «+» on one. Under rows that lead with دفتر's disc the «+» takes the disc's slot instead.
 
 **Losing something is two taps, in one of two forms, and both say the consequence.** Deleting the
-thing a surface is about is the row: the first tap fills the band with `error` and turns its name
-into the question («مطمئنی؟ برای حذف دوباره بزن», or what goes: «موجودی‌ای که نوشتی پاک می‌شه؛ برای
-حذف دوباره بزن»). Where losing something *is* the surface's answer — «بستن بدون ذخیره», restoring a
-backup over the ledger, joining another family, removing a member, clearing duplicate budgets from
-inside their card — it is a `DANGER` pill armed by `ArmedButton` the same way. The armed words are
-a live region on both. Red is never the only signal: the trash mark, the row's place apart and the
-words carry it; the colour confirms.
+thing a surface is about is the bin: the first tap fills it with `error` and turns it into the
+question, in words («مطمئنی؟ برای حذف دوباره بزن», or what goes: «موجودی‌ای که نوشتی پاک می‌شه؛ برای
+حذف دوباره بزن»). Beside an act row it takes the row's place to say it — the bin still at the far
+end, where the first tap found it, so the second tap is the same place — and the row is back the
+moment it stands down. Where losing something *is* the surface's answer — «بستن بدون ذخیره»,
+restoring a backup over the ledger, joining another family, removing a member, clearing duplicate
+budgets from inside their card — it is a `DANGER` pill armed by `ArmedButton` the same way. The
+armed words are a live region on both. Red is never the only signal at the step that deletes: the
+words carry it, the colour confirms.
+
+**An armed two-tap stands down by itself** (`rememberArmed`, `useArmed`; `armedConfirms` is the
+rule, tested on both sides): a tap anywhere else, focus leaving it, or eight seconds (`ARMED_MS`)
+going by. A second tap after that arms again and deletes nothing, so a first tap she forgot, or a
+phone picked up later, is never one tap from losing something. The tap that stood it down still
+does whatever it was for.
 
 ## Buttons
 
@@ -323,7 +342,7 @@ coloured text reads as a caption until it is tried. No `TextButton` anywhere. Th
   `surfaceVariant` vanished on cards (1.08:1).
 - `DANGER` — error ink on **its own wash** (error 10% light, 14% dark; `dangerWash()`,
   `--danger-wash`): an act that loses something, quiet until armed, and never the same pill as the
-  tonal one beside it. The delete row's disc is the same wash. 5.2:1 at worst.
+  tonal one beside it. The bin's ground is the same wash. 5.2:1 at worst.
 - `ARMED` — error-filled, set only by `ArmedButton`: the first tap turns the label into the
   consequence and the pill red, announced as a live region. 7.3:1.
 - `HERO` — the tonal pill on the green field.
