@@ -867,6 +867,25 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     }
 
     /**
+     * [repairBalances], once per [PARSER_VERSION]. A repaired figure goes to the family at once:
+     * what she shares is the figure that was wrong, and her next sync could be days away.
+     */
+    private suspend fun repairSavedBalances(durable: DurableDb, extra: Map<String, Bank>) {
+        runCatching {
+            if (balancesRepaired(durable)) return@runCatching
+            val accounts = store.bankAccounts
+            val next = repairBalances(durable, accounts, extra)
+            if (next != accounts) {
+                store.bankAccounts = next
+                _state.update { it.copy(bankAccounts = next) }
+                recordSnapshot()
+                requestFamilySync(silent = true)
+            }
+            markBalancesRepaired(durable)
+        }.onFailure { logFailure("balance repair failed", it) }
+    }
+
+    /**
      * [sweepSources], and the warning it leaves when a backup file she has holds what it took.
      * Called by the launch and by an export alike, so whichever sweeps first raises it.
      */
@@ -897,6 +916,9 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         // Here rather than inside ingest, so it runs without READ_SMS too: the codes an older
         // build stored are in the table whether or not she still grants the permission.
         sweep(durable)
+        // In the scan's slot, like every write to the balances, and without READ_SMS: the
+        // messages it reads again are the stored ones.
+        if (!balancesRepaired(durable)) restartScan { repairSavedBalances(durable, extra) }
         seedBuiltins(durable)
         loadSession(durable)?.let { refreshFamily(it) }
         val added = ingestBankSms(app, durable, extra)

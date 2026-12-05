@@ -992,6 +992,25 @@ suspend fun anchorTyped(db: DurableDb, accountId: String, balanceToman: Double, 
     db.anchors().put(BalanceAnchor(uuid7(at), accountId, at, Math.round(balanceToman * 10.0), "user", at, at))
 }
 
+private const val BALANCES_REPAIRED = "balances_repaired"
+
+/**
+ * Whether [repairBalances] has run under this [PARSER_VERSION]. Keyed to it like [sweepSources]: a
+ * parser change is the one thing that can turn a message the fold already read into one it declines.
+ */
+suspend fun balancesRepaired(db: DurableDb): Boolean =
+    db.meta().get(BALANCES_REPAIRED) == PARSER_VERSION.toString()
+
+/** [repairDeclinedBalances] over every stored message, with her newest typed figure per account. */
+suspend fun repairBalances(db: DurableDb, accounts: List<BankAccount>, extra: Map<String, Bank>): List<BankAccount> {
+    val stored = db.smsSource().allOldestFirst().map { RawSms(it.sender, it.body, it.at) }
+    val typed = db.anchors().all().groupBy { it.accountId }.mapValues { (_, rows) -> rows.maxBy { it.at } }
+    return repairDeclinedBalances(accounts, stored, typed, extra)
+}
+
+suspend fun markBalancesRepaired(db: DurableDb) =
+    db.meta().put(DurableMeta(BALANCES_REPAIRED, PARSER_VERSION.toString()))
+
 private const val SOURCES_SWEPT = "sources_swept"
 
 /**

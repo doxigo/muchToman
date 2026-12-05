@@ -1262,6 +1262,59 @@ fun rebuildBankAccounts(previous: List<BankAccount>, messages: List<BankSms>): L
 }
 
 /**
+ * The saved balances a message the parser now declines had the last word on, read again from the
+ * stored messages it still accepts: a rescan of that one account, with no inbox and no permission.
+ *
+ * A [PARSER_VERSION] bump rebuilds the ledger's rows and never these. Blu's «روی موجودیت ۲ بار حساب
+ * کن» advert anchored the account at two Rial, and that figure — shown, counted and shared with the
+ * family as ۰ تومان — stood until the bank next stated a balance.
+ *
+ * The fold keeps no note of which message set an account, but it stamps the account with that
+ * message's time, and ingest stores the message under the same time. An account whose stamp is a
+ * stored message of its bank that [parseBankSms] now declines was last set by it. Every other
+ * account is left exactly as it is: one stamped by a message still read, by her typing, or by
+ * nothing stored.
+ *
+ * The rebuild is [rebuildBankAccounts] over that bank's accepted messages. A figure she typed before
+ * the declined message stands as it does in a rebuild — messages older than it skipped, newer ones
+ * folded on top. A result that would move any other account, or that no stated balance anchors, is
+ * not used: the account keeps its figure unanchored instead, out of her total and the family's
+ * until a bank states a balance or she types one.
+ *
+ * Twice is once: a repaired account carries an accepted message's stamp, or comes out the same.
+ */
+fun repairDeclinedBalances(
+    accounts: List<BankAccount>,
+    stored: List<RawSms>,
+    typed: Map<String, BalanceAnchor>,
+    extra: Map<String, Bank> = emptyMap(),
+): List<BankAccount> {
+    var out = accounts
+    for (account in accounts) {
+        if (account.manual) continue
+        val bank = runCatching { Bank.valueOf(account.bank) }.getOrNull() ?: continue
+        val ofBank = stored.filter { bankOf(it.from, extra) == bank }
+        val setBy = ofBank.filter { it.at == account.updatedAt }
+        if (setBy.isEmpty() || setBy.any { parseBankSms(it.from, it.body, it.at, extra) != null }) continue
+        val hers = typed[account.key]
+        if (hers != null && hers.at >= account.updatedAt) continue
+        val base = hers?.let {
+            account.copy(balance = it.balanceRial / 10.0, updatedAt = it.at, inferred = false, anchored = true, pending = null, refs = emptyMap())
+        }
+        val others = out.filter { it.key != account.key }
+        val rebuilt = rebuildBankAccounts(
+            others + listOfNotNull(base),
+            ofBank.mapNotNull { parseBankSms(it.from, it.body, it.at, extra) },
+        )
+        val next = rebuilt.firstOrNull { it.key == account.key }
+            ?.takeIf { it.anchored && rebuilt.filter { r -> r.key != account.key }.toSet() == others.toSet() }
+            ?: account.copy(anchored = false, pending = null)
+        out = out.map { if (it.key == account.key) next else it }
+    }
+    return out
+}
+
+/**
  * The one figure she can give us that no message carries: what an account actually holds right
  * now. Anchors it, so everything read afterwards accumulates onto a real balance instead of
  * onto zero.
