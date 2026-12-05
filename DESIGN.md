@@ -89,7 +89,7 @@ Radius scale: field 14 · card 18 · group 22 · sheet 28 · hero 34 · pill ∞
 - **One title line for the root tabs.** دفتر, دارایی, آینده and گزارش‌ها set `ScreenTitle` on
   the same 48dp row 12dp under the status bar (`.title-line` / `.screen-head` on the PWA), so the
   title stays put as she moves between tabs; a room that writes something puts its add pill
-  (`TitleAddButton`: «+ تراکنش», «+ دارایی») on that row. خانه alone opens on her greeting, and
+  (`TitleAddButton`: «+ تراکنش», «+ دارایی», آینده's «+ تازه») on that row. خانه alone opens on her greeting, and
   it writes one thing, on the same terms: «+ تراکنش» at the end of the greeting row, because
   cash paid at the till belongs to no tab. Not in the lite edition, which keeps no ledger.
 - The **hero is a card**, not a field: floats on the paper under خانه's greeting top bar or
@@ -206,7 +206,8 @@ Radius scale: field 14 · card 18 · group 22 · sheet 28 · hero 34 · pill ∞
   leftover points to the largest remainders). While the report reads Toman, the sheet's total
   and each part carry their dollars under them (`UsdAside`, at the window's own rate), and
   nothing at all where no rate is on file.
-- **A member's shared دارایی is read-only, and looks it.** Under her own bands and «می‌خوام بخرم»,
+- **A member's shared دارایی is read-only, and looks it.** Under her own bands (and, in the lite
+  edition, which has no آینده, «می‌خوام بخرم» with its add row),
   each member who shares gets a head — their face (`MemberFace`, 32dp), «دارایی فاطمه» with their
   total, and under it when they sent it («۲ ساعت پیش فرستاده», amber from `QUIET_AFTER_DAYS`) — then
   a band **outlined, not filled**: a hairline `outlineVariant`, the note suggestions' mark for «not a
@@ -216,6 +217,31 @@ Radius scale: field 14 · card 18 · group 22 · sheet 28 · hero 34 · pill ∞
   ringed because the band has no fill (`sharedBankOf`); a catalogue name gives the asset's mark
   (`sharedTypeOf`); a name she chose herself gets the دارایی tab's two coins on `surfaceVariant`.
   Largest first; an empty line last, its mark at 55% and its words muted.
+- **آینده is one page, laid out by what asks for her** (`Future.kt`, `future.ts`). A section is
+  there only while it holds something, in a fixed order, so the page is never a column of headings
+  over nothing:
+  - «سررسیدها»: the plans' opening lines (what leaves each month, what is left and until when, how
+    this month stands), then installments, bills and cheques as **one band**, sorted by the day the
+    oldest thing still owed falls due (`futureDues`) — late first, the furthest behind leading, then
+    the soonest, a plan paid off last. The band's last row is the door to the month, «تقویم
+    سررسیدها» with خانه's sentence under it: rows first, the month after, as on خانه.
+  - «بودجه‌ها», over the cap first, then nearest it (`budgetsByUrgency`); «هدف‌ها», by deadline, one
+    reached last (`goalsByUrgency`).
+  - «می‌خوام بخرم», right under the goals — both are what she is saving towards, one as a sum and one
+    as a thing: the holding rows on the tab's `surfaceVariant` band (`WishlistSection`,
+    `.wish-band`), its sum on the heading's line once two items make one, the missing-rate line under.
+  - «طلب و بدهی», one door, once there is somebody.
+
+  The notifications-off card (`NotifyBlockedCard`) stands above them all: it is why the page would
+  be silent. **One way to add**: the title line's «+ تازه» opens «چی اضافه می‌کنی؟» (`FutureAddSheet`,
+  sheet `futureAdd`) — the six kinds as door rows (`DoorRow`, on the sheet's panel ground), each with
+  one line saying what it is for, each opening that kind's own sheet. A band here has no add row:
+  the page is not a list, and five of them made it a column of buttons. Before anything is added
+  the page is دارایی's empty hint — the tab's glyph on `primaryContainer`, «هنوز چیزی اضافه نکردی»,
+  one sentence that names the pill — and nothing else. A door out of the tab (`FutureDoor`,
+  `.future-door`) is a band row: a 36dp `primaryContainer` disc, its name or figures at 16sp Bold, a
+  quiet line under, the chevron. خانه's rows land where they point: a due at the head of the tab, a
+  cap at «بودجه‌ها» (`FutureLanding`, `openFuture`).
 - **A row on آینده leads with what it is**: a budget with its category's disc, a cheque with
   the logo of the bank it draws on (`BankLogo`, 36dp, the disc's slot). Goals and installments
   have no such mark and lead with their name. A cheque's caution follows the budget's: the
@@ -322,7 +348,8 @@ radios and ticks stand and the words in `primary` — «یه نفر تازه» u
 ثابت تازه با همین پرداخت» under the plans, «نقدی یا از جای دیگه دادم» under the transactions that
 could have paid, where it closes the picker's list whatever that holds, the no-match line included.
 It is one more answer to the list's question, so it is not a pill under the list and not a typed
-«+» on one. Under rows that lead with دفتر's disc the «+» takes the disc's slot instead.
+«+» on one. Under rows that lead with دفتر's disc the «+» takes the disc's slot instead. A root
+tab's bands are not such a list: what آینده holds is added from its title pill alone.
 
 **Losing something is two taps, in one of two forms, and both say the consequence.** Deleting the
 thing a surface is about is the bin: the first tap fills it with `error` and its companion gives

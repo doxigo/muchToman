@@ -330,7 +330,7 @@ internal fun DrawScope.drawLedger(tint: Color) {
  * and an arc and two more line weights inside an 18dp box, for a mark that would then only read as
  * the budget half of what this screen holds.
  */
-private fun DrawScope.drawBudget(tint: Color) {
+internal fun DrawScope.drawBudget(tint: Color) {
     val centre = Offset(size.width / 2f, size.height / 2f)
     val r = size.minDimension / 2f
     drawCircle(tint, radius = r * 0.88f, center = centre, style = pen())

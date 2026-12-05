@@ -133,32 +133,20 @@ export function LoansHeroStrip() {
 
 // ─────────────────────────── on آینده ───────────────────────────
 
-/** The fourth band of آینده: the way in, or the way to start. Wears the tab's own row shapes. */
-export function LoansSection() {
+/** آینده's door to the page: where she stands with everyone, and how many they are. Only once there is someone. */
+export function LoansDoor() {
   const { views, totals } = useLoans();
   return (
-    <>
-      <h2 class="plan-section">طلب و بدهی</h2>
-      {views.length === 0 ? (
-        <>
-          <p class="plan-empty">قرضی که به کسی دادی یا ازش گرفتی، کنار جمع دارایی‌هات نگه داشته می‌شه، نه توش.</p>
-          <button type="button" class="plan-row plan-add" style={{ borderRadius: 'var(--r-group)' }} onClick={openNewPerson}>
-            <span class="figure plan-plus" aria-hidden="true">+</span>
-            <span>یه نفر تازه</span>
-          </button>
-        </>
-      ) : (
-        <button type="button" class="plan-row loan-door" style={{ borderRadius: 'var(--r-group)' }} onClick={() => openPage('loans')}>
-          <span class="grow">
-            {totals.owedPeople > 0 && <span class="loan-door-line">{`${faCompact(totals.owedToman)} ${moneyUnit()} طلب داری`}</span>}
-            {totals.owePeople > 0 && <span class="loan-door-line">{`${faCompact(totals.oweToman)} ${moneyUnit()} بدهکاری`}</span>}
-            {totals.isEmpty && <span class="loan-door-line">حساب همه صافه</span>}
-            <span class="loan-people">{`${faNumber(views.length)} نفر`}</span>
-          </span>
-          <Chevron size={18} />
-        </button>
-      )}
-    </>
+    <button type="button" class="plan-row future-door" style={{ borderRadius: 'var(--r-group)' }} onClick={() => openPage('loans')}>
+      <span class="disc future-disc"><CategoryIcon glyph="LEND" size={20} /></span>
+      <span class="grow">
+        {totals.owedPeople > 0 && <span class="future-door-line">{`${faCompact(totals.owedToman)} ${moneyUnit()} طلب داری`}</span>}
+        {totals.owePeople > 0 && <span class="future-door-line">{`${faCompact(totals.oweToman)} ${moneyUnit()} بدهکاری`}</span>}
+        {totals.isEmpty && <span class="future-door-line">حساب همه صافه</span>}
+        <span class="future-door-sub">{`${faNumber(views.length)} نفر`}</span>
+      </span>
+      <Chevron size={18} />
+    </button>
   );
 }
 

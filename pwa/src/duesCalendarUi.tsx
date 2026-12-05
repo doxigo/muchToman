@@ -8,8 +8,9 @@
  */
 import { useState } from 'preact/hooks';
 import { usePlans } from './budgetUi';
+import { CategoryIcon } from './categoryIcon';
 import {
-  DUES_AHEAD_FA, duesBounds, duesDayFa, duesDoorFa, duesEmptyFa, duesMonth, duesPaidFa, dueStateFa,
+  DUES_AHEAD_FA, duesBounds, duesDayFa, duesEmptyFa, duesHomeFa, duesMonth, duesPaidFa, dueStateFa,
 } from './duesCalendar';
 import type { DueState, DuesMonth, MonthDue } from './duesCalendar';
 import { MONTHS, WEEKDAYS, bidi, faCompact, faNumber, faWeekday, moneyUnit, today as tehranToday, tomanOf } from './format';
@@ -37,25 +38,21 @@ export function toneOf(states: readonly DueState[]): string {
 }
 
 /**
- * The heading and the door on آینده, under the cheques: this month's count and how many are paid
- * (LoansSection's make). No section at all when nothing ever falls due.
+ * The last row of آینده's «سررسیدها»: the month its rows belong to, behind a door — the calendar's
+ * name, and this month's count and how many are paid, in خانه's own sentence.
  */
-export function DuesSection({ plans }: { plans: Plans }) {
-  const cheques = [...plans.cheques, ...plans.passedCheques];
-  if (plans.installments.length === 0 && cheques.length === 0) return null;
+export function DuesDoor({ plans, radius }: { plans: Plans; radius: string }) {
   const today = tehranToday();
-  const now = duesMonth(reportMonthOf(today), plans.installments, cheques, today, soonDays());
+  const now = duesMonth(reportMonthOf(today), plans.installments, [...plans.cheques, ...plans.passedCheques], today, soonDays());
   return (
-    <>
-      <h2 class="plan-section">تقویم سررسیدها</h2>
-      <button type="button" class="plan-row dc-door" style={{ borderRadius: 'var(--r-group)' }} onClick={() => openPage('dues')}>
-        <span class="grow">
-          <span class="dc-door-line">{duesDoorFa(now)}</span>
-          {now.dues.length > 0 && <span class="dc-door-sub">{duesPaidFa(now)}</span>}
-        </span>
-        <Chevron size={18} />
-      </button>
-    </>
+    <button type="button" class="plan-row future-door" style={{ borderRadius: radius }} onClick={() => openPage('dues')}>
+      <span class="disc future-disc"><CategoryIcon glyph="INSTALMENT" size={20} /></span>
+      <span class="grow">
+        <span class="future-door-line">تقویم سررسیدها</span>
+        <span class="future-door-sub">{duesHomeFa(now)}</span>
+      </span>
+      <Chevron size={18} />
+    </button>
   );
 }
 

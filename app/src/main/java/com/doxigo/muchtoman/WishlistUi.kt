@@ -3,6 +3,7 @@ package com.doxigo.muchtoman
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -39,14 +40,72 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 
 /**
- * «می‌خوام بخرم» on دارایی, under what she holds: each item at today's price, the list's sum by the
- * holdings' own rule (only once two items make it a sum), and the add row closing the band. Rows
- * are [HoldingRow]s, so a missing rate reads «نرخش پیدا نشد» exactly as a holding's does.
+ * «می‌خوام بخرم» on آینده, under the goals (BudgetUi.kt): each item at today's price, and the list's
+ * sum by the holdings' own rule, only once two items make it a sum. Rows are [HoldingRow]s on the
+ * tab's own band, so a missing rate reads «نرخش پیدا نشد» exactly as a holding's does. No add row:
+ * the tab's «+ تازه» starts one.
+ */
+@Composable
+internal fun WishlistSection(
+    wanted: List<Wanted>,
+    effective: Map<String, Double>,
+    types: Map<String, AssetType>,
+    top: Dp,
+    onOpen: (Wanted) -> Unit,
+) {
+    val totals = wantedTotals(wanted, effective)
+    val counted = wanted.size - totals.missing.size
+    Row(verticalAlignment = Alignment.Bottom) {
+        Box(Modifier.weight(1f)) { SectionLabel(WISHLIST_FA, top = top) }
+        if (counted > 1) {
+            Text(
+                "${faCompact(totals.toman, 2, pad = true)} $moneyUnit",
+                fontSize = 13.sp,
+                fontFamily = ModamFigures,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                modifier = Modifier.padding(bottom = Space.m, end = Space.xs),
+            )
+        }
+    }
+    wanted.forEachIndexed { i, w ->
+        val type = resolveType(w.typeId, types)
+        HoldingRow(
+            type = type,
+            name = w.nameOr(type.fa),
+            amount = w.amount,
+            rate = effective[w.typeId],
+            excluded = false,
+            onClick = { onOpen(w) },
+            note = w.car?.let { carNoteFa(it, System.currentTimeMillis()) },
+            shape = bandShape(i, wanted.size),
+            divided = i < wanted.size - 1,
+            ground = MaterialTheme.colorScheme.surfaceVariant,
+            inset = PaddingValues(),
+        )
+    }
+    // The sum above left these out: say which, the way the total's own note does.
+    if (counted > 1 && totals.missing.isNotEmpty()) {
+        Text(
+            wantedMissingFa(totals.missing.distinct().joinToString("، ") { resolveType(it, types).fa }),
+            fontSize = 13.sp,
+            lineHeight = 21.sp,
+            color = MaterialTheme.colorScheme.error,
+            modifier = Modifier.padding(top = Space.s, start = Space.xs, end = Space.xs),
+        )
+    }
+}
+
+/**
+ * The same list on دارایی, for the lite edition, which has no آینده: under what she holds, with the
+ * add row closing the band, since that edition's one tab has no «+ تازه» to start one from.
  */
 internal fun LazyListScope.wishlistItems(
     wanted: List<Wanted>,

@@ -10,13 +10,6 @@
 .loan-hero .said { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .loan-hero b { font-size: calc(14px * var(--text)); font-weight: 700; color: var(--hero-strong); }
 
-/* ---- the آینده door ------------------------------------------------------------------------------ */
-.plan-row.loan-door { display: flex; align-items: center; gap: var(--m); }
-.loan-door .grow > span { display: block; }
-.loan-door-line { font-size: calc(16px * var(--text)); font-weight: 700; }
-.loan-people { margin-top: 2px; font-size: calc(13px * var(--text)); color: var(--on-surface-variant); }
-.loan-door > svg { color: var(--on-surface-variant); }
-
 /* ---- the list ------------------------------------------------------------------------------------ */
 .loan-pair { display: grid; grid-template-columns: 1fr 1fr; gap: var(--xl); padding-inline: var(--xs); }
 .loan-pair > div { min-width: 0; }

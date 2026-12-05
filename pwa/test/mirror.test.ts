@@ -645,6 +645,8 @@ const ANDROID_ONLY: Record<string, string> = {
   'تغییر خرج ثابت': TALKBACK,
   // Ui.kt
   'در حال بازخوانی…': SMS,
+  // WishlistUi.kt
+  'یه چیز تازه': `${LITE} — it has no آینده, so «می‌خوام بخرم» stays on دارایی there with its own add row`,
 };
 
 /**
