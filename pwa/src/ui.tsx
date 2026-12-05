@@ -1,8 +1,8 @@
 /**
  * The shared kit — Ui.kt's ScreenTitle, SheetTitle, SheetLabel, Panel, PillButton, ArmedButton,
- * ChipChoice, SegmentedChoice, AmountField, HomeUi.kt's HeroPanel and ActionCircle, BudgetUi.kt's
- * SheetDelete, the band, the switch row and the text fields — so every screen speaks in the same
- * shapes the app does. Styles live in app.css under the same names; a screen that needs a one-off
+ * ChipChoice, SegmentedChoice, AmountField, HomeUi.kt's HeroPanel and ActionCircle, the band, the
+ * switch row and the text fields — so every screen speaks in the same shapes the app does. A
+ * surface's act rows and its delete (Acts, SheetDelete) are editsUi.tsx's. Styles live in app.css under the same names; a screen that needs a one-off
  * reaches for the tokens there, not a new colour.
  */
 import type { ComponentChildren, JSX } from 'preact';
@@ -174,12 +174,17 @@ export function Said({ text }: { text: string }) {
   return <><span aria-hidden="true">{text}</span><span class="sr-only">{spokenFa(text)}</span></>;
 }
 
-/** Delete, inside the sheet and nowhere else, under its save. */
-export function SheetDelete({ label, onConfirmed }: { label: string; onConfirmed: () => void }) {
+/**
+ * A list of answers' last row, the way to one that is not there yet (Ui.kt ListAddRow): the pen's «+»
+ * in the radio's own slot and the words in `primary`, so it reads as one more answer and not as a
+ * button under the list. Never a typed «+» on a pill.
+ */
+export function ListAdd({ label, onClick }: { label: string; onClick: () => void }) {
   return (
-    <div class="sheet-delete">
-      <ArmedButton label={label} armedLabel="مطمئنی؟ برای حذف دوباره بزن" onConfirmed={onConfirmed} block />
-    </div>
+    <button type="button" class="link-row list-add" onClick={onClick}>
+      <span class="slot" aria-hidden="true"><PlusMark size={18} /></span>
+      <span class="grow">{label}</span>
+    </button>
   );
 }
 

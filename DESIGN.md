@@ -249,26 +249,78 @@ Radius scale: field 14 · card 18 · group 22 · sheet 28 · hero 34 · pill ∞
 - Tab bar: full-width floor on `surfaceContainerHigh`, hairline on top, M3-sized soft
   `primaryContainer` indicator pill, CTA-green badge. No shadow, no island.
 
+## Actions
+
+Every act on a surface has one of seven roles, and the role decides its shape. A shape is never
+shared between two roles: three full-width pills under each other — «نقدی یا از جای دیگه دادم»,
+«ویرایش خرج ثابت», «حذف این خرج ثابت» — were one shape saying three things, the delete told apart
+by the colour of its words alone (the 2026-12 audit that wrote this section).
+
+| Role | What it is | Shape |
+|---|---|---|
+| **Commit** | the one answer the surface exists for: every save, «ثبت», «بفرست» | `PRIMARY` pill, `block` |
+| **Way out** | leaving without it: «انصراف», «فعلاً نه», «بعداً», «برگرد» | `TONAL` pill, `block`, under the commit |
+| **In-place act** | works on one line of the surface: «تغییر نرخ», «اضافه یا کم کردن» | `TONAL` pill, 44dp, ending that line |
+| **Object act** | something else to do with the thing the surface is about: «ویرایش قسط», «به کسی قرض دادم», «خریدمش», «جداش کن» | a row in the act band (`Acts`) |
+| **Delete** | removing that thing | `DeleteRow`, a band of its own, last on the surface |
+| **Door** | leads somewhere else: a tab, a room of تنظیمات, the backup reminder | a card or band row with a chevron, a `primaryContainer` disc where it has one; never a pill |
+| **Dismiss** | putting the surface away | a sheet: its handle (a button, «بستن»), the scrim, Back; a page: «برگشت», a 44dp `TONAL` pill ending the title line |
+
+**A surface ends in at most two full-width pills: the commit and its way out.** Nothing else is a
+pill down there. Whatever else can be done with the thing — and its delete — comes after them as
+`Acts` (`SheetActs` on a sheet, `.acts`), a section's air (`Space.xxl`) under the answer: the acts
+as rows of one band, each a pen mark on a 44dp disc, its name, and a chevron when it opens a sheet
+or a step (`door`; an act that happens here and now, «یکی‌اش کن», has none); then the delete alone
+in a second band `Space.l` under it — trash mark, error ink, its name saying what goes («حذف این
+دارایی»). A name wraps; it never ellipsises. The transaction's, the person's and the bank's pages
+already ended this way; the sheets now do too, so a delete is the same object wherever she meets
+it, and never the shape of the save above it. On a page the band is `surface` with a
+`surfaceContainerHighest` disc; on a sheet, where `surface` is all but the sheet's own ground, it
+is `surfaceVariant` with the tonal wash for its disc (`LocalOnSheet`, `.sheet .acts`). There is no
+overflow menu: an act hidden behind «⋯» costs a tap to find out it exists.
+
+**Pills share a row only as equal answers to one question** — «آره / لازم بود / نه», «اضافه کن /
+کم کن», a person's two moves — in equal cells, short words. A commit and its way out stack: their
+labels are sentences («برگردون به همونی که پیامک گفته») and big text must wrap, not cut. A commit
+never shares a row with anything that loses something.
+
+**A list's way to grow is its own last row** (`ListAddRow`, `ListAdd`): the pen's «+» where the
+radios and ticks stand and the words in `primary` — «یه نفر تازه» under the people, «قسط یا خرج
+ثابت تازه با همین پرداخت» under the plans, «نقدی یا از جای دیگه دادم» under the transactions that
+could have paid. It is one more answer to the list's question, so it is not a pill under the list
+and not a typed «+» on one.
+
+**Losing something is two taps, in one of two forms, and both say the consequence.** Deleting the
+thing a surface is about is the row: the first tap fills the band with `error` and turns its name
+into the question («مطمئنی؟ برای حذف دوباره بزن», or what goes: «موجودی‌ای که نوشتی پاک می‌شه؛ برای
+حذف دوباره بزن»). Where losing something *is* the surface's answer — «بستن بدون ذخیره», restoring a
+backup over the ledger, joining another family, removing a member, clearing duplicate budgets from
+inside their card — it is a `DANGER` pill armed by `ArmedButton` the same way. The armed words are
+a live region on both. Red is never the only signal: the trash mark, the row's place apart and the
+words carry it; the colour confirms.
+
 ## Buttons
 
 **Every control that stands on its own is a pill** (`PillButton` / `.pill`); a bare line of
 coloured text reads as a caption until it is tried. No `TextButton` anywhere. The voices:
 
-- `PRIMARY` — `Cta`, the one commit on a surface.
+- `PRIMARY` — `Cta`, the one commit on a surface. 9.4:1.
 - `TONAL` — the ordinary act. Its fill is a **wash of ink** (forest 9% light, on-surface 10%
-  dark), not a fixed surface, so it stands off page, sheet and card alike; `surfaceVariant`
-  vanished on cards (1.08:1).
-- `DANGER` — the tonal wash in error ink: an act that loses something, quiet until armed.
-- `ARMED` — error-filled, set only by `ArmedButton`, the app's one two-tap: the first tap turns
-  the label into the consequence and the pill red, announced as a live region.
+  dark; `inkWash()`, `--wash`), not a fixed surface, so it stands off page, sheet and card alike;
+  `surfaceVariant` vanished on cards (1.08:1).
+- `DANGER` — error ink on **its own wash** (error 10% light, 14% dark; `dangerWash()`,
+  `--danger-wash`): an act that loses something, quiet until armed, and never the same pill as the
+  tonal one beside it. The delete row's disc is the same wash. 5.2:1 at worst.
+- `ARMED` — error-filled, set only by `ArmedButton`: the first tap turns the label into the
+  consequence and the pill red, announced as a live region. 7.3:1.
 - `HERO` — the tonal pill on the green field.
 
 **Two sizes, and only two.** `block` is a sheet's full-width answer (52dp, 16sp); in-place acts
 are 44dp, 14sp (drawn; Compose and the browser give the finger its 48). `PillButton` takes no
 size parameters and no CSS resizes `.pill`: a 2026-10 audit found sheet commits at 52, 56 and
 60dp, a Material `Button` beside a pill under the same sheet, and the day stepper at 40dp/12sp —
-one app speaking in five accents. Answers stack full width and all wear `block` (CTA, then the
-way out, then the delete), so «انصراف» is never a size down from the commit it sits under. The one
+one app speaking in five accents. The commit and its way out both wear `block`, so «انصراف» is
+never a size down from the commit it sits under. The one
 family outside the two sizes is the title line (دفتر, دارایی) — the «+ تراکنش» / «+ دارایی» pill
 (`TitleAddButton`), the paste and search discs,
 «دسته‌ها» and the review pill — a 48dp toolbar on the neutral well, sized as one row; a 44dp pill

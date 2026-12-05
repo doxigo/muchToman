@@ -21,7 +21,7 @@ import { CAR_ID } from './cars';
 import { CarPicker, CarSection } from './carsUi';
 import { bankCaptionFa, bankStaleDays, bankStaleFa, bankSwitchFa, useLedger } from './derived';
 import type { BankAccountView } from './derived';
-import { ActRow, DeleteRow } from './editsUi';
+import { ActRow, DeleteRow, SheetActs } from './editsUi';
 import { adjustOutcomeFa, adjustedField, bidi, faAgo, faCompact, faHeld, faNumber, faWords, faWordsToman, fieldNumber, parseAmount, tomanOf, trimNumber, moneyUnit, shownOf, tomanOfShown, showRial, today } from './format';
 import { MinusMark, PlusMark } from './icons';
 import { DAY_MS } from './jalali';
@@ -35,7 +35,7 @@ import { PaidSection, usePaidDraft } from './paidUi';
 import { SettingCard } from './settings';
 import { RateTrend } from './rateTrend';
 import { pref, textSize, useData } from './state';
-import { AmountField, PillButton, Screen, SegmentedChoice, Sheet, SheetDelete, SheetLabel, SheetTitle, TextField, useChangedSinceOpen } from './ui';
+import { AmountField, PillButton, Screen, SegmentedChoice, Sheet, SheetLabel, SheetTitle, TextField, useChangedSinceOpen } from './ui';
 import './home.css';
 
 // ---- shared row pieces ------------------------------------------------------------------------
@@ -579,15 +579,15 @@ function EditHoldingSheet(props: { typeId: string; holdingKey: string }) {
           <PillButton voice="primary" block disabled={fetching} onClick={save}
             label={fetching ? 'در حال گرفتن موجودی…' : source === 'MANUAL' && linkedWallet ? 'ذخیره مقدار دستی'
               : source === 'MANUAL' ? 'ذخیره' : linkedSelection ? 'گرفتن دوباره موجودی' : 'چک و ذخیره'} />
-          {/* Lent out of this very drawer: the move sheet starts on this asset and asks who (loansUi.tsx).
-              Only what she counts by hand — a wallet's figure is the chain's, not hers to move. */}
-          {holding != null && holding.wallet == null && holding.amount > 0 && (
-            <PillButton block label="به کسی قرض دادم" onClick={() => openSheet('loanMove', { giving: true, typeId })} />
-          )}
         </div>
 
-        {/* One stray tap must not erase a holding: the first only asks. */}
-        {current != null && <SheetDelete label="حذف این دارایی" onConfirmed={remove} />}
+        {/* Lent out of this very drawer: the move sheet starts on this asset and asks who (loansUi.tsx).
+            Only what she counts by hand — a wallet's figure is the chain's, not hers to move.
+            One stray tap must not erase a holding: the delete's first only asks. */}
+        <SheetActs
+          acts={[holding != null && holding.wallet == null && holding.amount > 0
+            && { title: 'به کسی قرض دادم', glyph: 'LEND', onClick: () => openSheet('loanMove', { giving: true, typeId }) }]}
+          deleteLabel="حذف این دارایی" onDelete={current != null ? remove : undefined} />
         <div style={{ height: 'var(--l)' }} />
       </div>
     </Sheet>
@@ -801,7 +801,7 @@ function BankAccountPage({ accountKey }: { accountKey: string }) {
           </div>
         </div>
       )}
-      <div class="txn-acts">
+      <div class="acts">
         {/* While the field is open its own pills are the correction, so the row that opened it steps out. */}
         {!fixing && <div class="set-band"><ActRow title="اصلاح موجودی" glyph="PENCIL" onClick={() => setFixing(true)} /></div>}
         {/* Only for an anchored account: an unanchored one is never counted, and a switch saying

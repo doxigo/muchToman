@@ -12,7 +12,8 @@ import { CategoryIcon, PICKABLE_GLYPHS, categoryGlyph, customGlyphs, glyphOf, hu
 import type { CategoryGlyph } from './categoryIcon';
 import { faLetters } from './catalog';
 import { closeSheet, openSheet, registerPage, registerSheet } from './nav';
-import { PillButton, Screen, SegmentedChoice, Sheet, SheetDelete, SheetLabel, SheetTitle, useChangedSinceOpen } from './ui';
+import { PillButton, Screen, SegmentedChoice, Sheet, SheetLabel, SheetTitle, useChangedSinceOpen } from './ui';
+import { SheetDelete } from './editsUi';
 import { usePageTop } from './timeline';
 import type { Category, CategoryKindId } from './model';
 

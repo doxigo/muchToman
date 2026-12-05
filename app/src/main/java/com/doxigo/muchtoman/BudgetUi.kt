@@ -1601,21 +1601,6 @@ private fun BudgetSheet(
 }
 
 /**
- * Delete, inside the sheet and nowhere else, under its save: one stray tap must not erase a
- * decision, so the first tap only changes the label to a question.
- */
-@Composable
-internal fun SheetDelete(label: String, onConfirmed: () -> Unit) {
-    ArmedButton(
-        label,
-        "مطمئنی؟ برای حذف دوباره بزن",
-        onConfirmed,
-        Modifier.fillMaxWidth().padding(top = Space.s),
-        block = true,
-    )
-}
-
-/**
  * A goal, in three answers: what for, how much, and by when.
  *
  * «تا کِی» is four pills rather than a date picker, and it is the field that turned this card from
@@ -2423,8 +2408,7 @@ internal fun InstallmentPaymentsSheet(
                             PaymentRow(entry, paid = false) { onChange(entry, it) }
                         }
                     }
-                    Spacer(Modifier.height(Space.m))
-                    PillButton(INSTALLMENT_PAY_BY_HAND_FA, { paying = true }, modifier = Modifier.fillMaxWidth(), block = true)
+                    ListAddRow(INSTALLMENT_PAY_BY_HAND_FA, { paying = true })
                 }
             }
             if (atDue) record()
@@ -2451,14 +2435,13 @@ internal fun InstallmentPaymentsSheet(
 
             if (!atDue) record()
 
-            Spacer(Modifier.height(Space.l))
-            PillButton(
-                if (progress.plan.isBill) "ویرایش خرج ثابت" else "ویرایش قسط",
-                { close(onEdit) },
-                Modifier.fillMaxWidth(),
-                block = true,
+            SheetActs(
+                listOf(Act(if (progress.plan.isBill) "ویرایش خرج ثابت" else "ویرایش قسط", ActGlyph.PENCIL) { close(onEdit) }),
+                if (progress.plan.isBill) "حذف این خرج ثابت" else "حذف این قسط",
+                deleteKey = progress.plan.id,
+                onDelete = { close(onDelete) },
             )
-            SheetDelete(if (progress.plan.isBill) "حذف این خرج ثابت" else "حذف این قسط") { close(onDelete) }
+            Spacer(Modifier.height(Space.l))
         }
     }
 }
@@ -2727,20 +2710,14 @@ internal fun InstallmentLinkSheet(
                     }
                 }
             }
-            PillButton(
-                "+ قسط یا خرج ثابت تازه با همین پرداخت",
-                { creating = true },
-                Modifier.fillMaxWidth().padding(top = Space.xl),
-                block = true,
+            ListAddRow("قسط یا خرج ثابت تازه با همین پرداخت", { creating = true })
+            SheetActs(
+                listOfNotNull(
+                    current?.let {
+                        Act("از «${it.plan.nameFa}» جداش کن", ActGlyph.UNLINK, door = false) { close { onLink(null); onDismiss() } }
+                    },
+                ),
             )
-            if (current != null) {
-                PillButton(
-                    "از «${current.plan.nameFa}» جداش کن",
-                    { close { onLink(null); onDismiss() } },
-                    Modifier.fillMaxWidth().padding(top = Space.s),
-                    block = true,
-                )
-            }
         }
     }
 }

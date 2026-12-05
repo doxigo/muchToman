@@ -22,9 +22,15 @@ button.set-row:disabled { cursor: default; }
 .set-disc.door { background: var(--primary-container); color: var(--on-primary-container); }
 /* The row that loses something: error ink until armed, then the whole row is the question. */
 .set-row.danger { color: var(--error); transition: background var(--fast) var(--enter), color var(--fast) var(--enter); }
-.set-row.danger .set-disc { background: var(--error-container); color: var(--error); transition: background var(--fast) var(--enter), color var(--fast) var(--enter); }
+.set-row.danger .set-disc { background: var(--danger-wash); color: var(--error); transition: background var(--fast) var(--enter), color var(--fast) var(--enter); }
 .set-row.danger.armed { background: var(--error); color: var(--on-error); }
 .set-row.danger.armed .set-disc { background: color-mix(in srgb, var(--on-error) 16%, transparent); color: var(--on-error); }
+/* What can be done with the thing a surface is about (editsUi.tsx Acts): after its answer, a section's
+   air over it; the delete's band a step under the acts' (`.set-band + .set-band`). On a sheet `surface`
+   is all but the sheet's own ground, so the band is a panel's there and the disc a wash of ink on it. */
+.acts { margin-top: var(--xxl); }
+.sheet .acts > .set-band { background: var(--surface-variant); }
+.sheet .acts .set-row:not(.danger) .set-disc { background: var(--wash); }
 .set-row[role="switch"] > .switch { pointer-events: none; }
 .set-row[role="switch"]:disabled > .switch { opacity: .38; }
 

@@ -18,7 +18,8 @@ import { PaidSection, usePaidDraft } from './paidUi';
 import { RateTrend } from './rateTrend';
 import { MAX_PLAUSIBLE_RIAL } from './sms';
 import { pref, useData } from './state';
-import { AmountField, PillButton, Sheet, SheetDelete, SheetLabel, TextField, useChangedSinceOpen } from './ui';
+import { AmountField, PillButton, Sheet, SheetLabel, TextField, useChangedSinceOpen } from './ui';
+import { SheetActs } from './editsUi';
 import { buyWanted, removeWanted, setWanted, wantedMovedFa, wantedMovesFa, wantedName } from './wishlist';
 
 const blur = () => (document.activeElement as HTMLElement | null)?.blur();
@@ -118,9 +119,11 @@ function WantedSheet({ typeId, id }: { typeId: string; id: string }) {
 
             <div class="sheet-actions">
               <PillButton voice="primary" block label="ذخیره" onClick={save} />
-              {item && <PillButton block label="خریدمش" onClick={() => ready(() => setBuying(true))} />}
             </div>
-            {item && <SheetDelete label="حذف از فهرست" onConfirmed={remove} />}
+            {item && (
+              <SheetActs acts={[{ title: 'خریدمش', glyph: 'CHECK', onClick: () => ready(() => setBuying(true)) }]}
+                deleteLabel="حذف از فهرست" onDelete={remove} />
+            )}
           </>
         )}
         <div style={{ height: 'var(--l)' }} />

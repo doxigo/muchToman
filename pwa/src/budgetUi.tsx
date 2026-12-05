@@ -70,8 +70,9 @@ import { CAT_TRANSFER, categoryChoices } from './rules';
 import { bankFa } from './sms';
 import { dataVersion, pref } from './state';
 import {
-  AmountField, ArmedButton, Panel, PillButton, Screen, SegmentedChoice, Sheet, SheetDelete, SheetLabel, SheetTitle, SuggestionStrip,
+  AmountField, ArmedButton, ListAdd, Panel, PillButton, Screen, SegmentedChoice, Sheet, SheetLabel, SheetTitle, SuggestionStrip,
   TextField, useChangedSinceOpen } from './ui';
+import { SheetActs, SheetDelete } from './editsUi';
 import './budgetUi.css';
 
 // ─────────────────────────── shared reads ───────────────────────────
@@ -1200,7 +1201,7 @@ function InstallmentPaymentsSheet({ id, atDue = false }: { id: string; atDue?: b
       {progress.candidates.length === 0
         ? <p class="plan-lede">{INSTALLMENT_NO_CANDIDATES_FA}</p>
         : progress.candidates.map((entry) => <PaymentRow key={entry.txn.ref} entry={entry} paid={false} onChange={(v) => change(entry, v)} />)}
-      <div class="mt-m"><PillButton block label={INSTALLMENT_PAY_BY_HAND_FA} onClick={() => setPaying(true)} /></div>
+      <ListAdd label={INSTALLMENT_PAY_BY_HAND_FA} onClick={() => setPaying(true)} />
     </>
   );
   return (
@@ -1222,10 +1223,9 @@ function InstallmentPaymentsSheet({ id, atDue = false }: { id: string; atDue?: b
         </>
       )}
       {!atDue && record}
-      <div class="mt-l">
-        <PillButton block label={isBill(plan) ? 'ویرایش خرج ثابت' : 'ویرایش قسط'} onClick={() => openSheet('installment', { id: plan.id })} />
-        <SheetDelete label={isBill(plan) ? 'حذف این خرج ثابت' : 'حذف این قسط'} onConfirmed={() => close(synced(paired, () => deleteGoal(plan.id)))} />
-      </div>
+      <SheetActs id={plan.id}
+        acts={[{ title: isBill(plan) ? 'ویرایش خرج ثابت' : 'ویرایش قسط', glyph: 'PENCIL', onClick: () => openSheet('installment', { id: plan.id }) }]}
+        deleteLabel={isBill(plan) ? 'حذف این خرج ثابت' : 'حذف این قسط'} onDelete={() => close(synced(paired, () => deleteGoal(plan.id)))} />
     </Sheet>
   );
 }
@@ -1396,10 +1396,8 @@ function InstallmentLinkSheet({ txnRef }: { txnRef: string }) {
               );
             })}
           </div>
-          <div class="sheet-actions">
-            <PillButton block label="+ قسط یا خرج ثابت تازه با همین پرداخت" onClick={() => setCreating(true)} />
-            {current && <PillButton block label={`از «${current.plan.nameFa}» جداش کن`} onClick={() => link(null)} />}
-          </div>
+          <ListAdd label="قسط یا خرج ثابت تازه با همین پرداخت" onClick={() => setCreating(true)} />
+          <SheetActs acts={[current && { title: `از «${current.plan.nameFa}» جداش کن`, glyph: 'UNLINK', door: false, onClick: () => link(null) }]} />
         </>
       )}
     </Sheet>

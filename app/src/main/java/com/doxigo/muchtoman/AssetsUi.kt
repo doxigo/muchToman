@@ -1757,19 +1757,13 @@ internal fun EditSheet(
                 block = true,
             )
 
-            onLend?.let { lend ->
-                PillButton(
-                    "به کسی قرض دادم",
-                    { close(lend) },
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(top = Space.s),
-                    block = true,
-                )
-            }
-
-            // One stray tap must not erase a holding: the first tap only asks.
-            if (current != null) SheetDelete("حذف این دارایی") { close(onDelete) }
+            // Lent out of this very drawer, then the delete in a band of its own: one stray tap must
+            // not erase a holding, so its first tap only asks.
+            SheetActs(
+                listOfNotNull(onLend?.let { lend -> Act("به کسی قرض دادم", ActGlyph.LEND) { close(lend) } }),
+                "حذف این دارایی",
+                onDelete = { close(onDelete) }.takeIf { current != null },
+            )
 
             Spacer(Modifier.height(Space.l))
         }

@@ -456,7 +456,8 @@ internal val LUCIDE: Map<CategoryGlyph, String> = mapOf(
 
 /**
  * What can be done to a transaction — and to the rates under the total — in the categories' own
- * pen: Lucide's `pencil`, `split`, `trash-2` and `rotate-ccw`. An enum of its own rather than more
+ * pen: Lucide's `pencil`, `split`, `trash-2` and `rotate-ccw`, then the marks of a sheet's act rows.
+ * An enum of its own rather than more
  * [CategoryGlyph]s, which would put a bin in the picker she chooses a category's mark from.
  */
 enum class ActGlyph(d: String) {
@@ -468,6 +469,13 @@ enum class ActGlyph(d: String) {
     // Lucide's `mail`, the mark the app's bank messages already wear (CategoryGlyph.ENVELOPE): a
     // bank's page opens its SMS thread. Android only — the browser has no inbox to open.
     MAIL("M22 7l-8.991 5.727a2 2 0 0 1-2.009 0L2 7 M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-16a2 2 0 0 1 -2 -2v-12a2 2 0 0 1 2 -2z"),
+
+    // A sheet's act rows ([Acts]): `check`, `merge`, `unlink`, and [CategoryGlyph.LEND]'s own
+    // `hand-coins` again, since an act's mark is drawn from this enum alone.
+    CHECK("M20 6L9 17l-5-5"),
+    MERGE("M8 6l4-4 4 4 M12 2v10.3a4 4 0 0 1-1.172 2.872L4 22 M20 22l-5-5"),
+    UNLINK("M18.84 12.25l1.72-1.71h-.02a5.004 5.004 0 0 0-.12-7.07 5.006 5.006 0 0 0-6.95 0l-1.72 1.71 M5.17 11.75l-1.71 1.71a5.004 5.004 0 0 0 .12 7.07 5.006 5.006 0 0 0 6.95 0l1.71-1.71 M8 2v3 M2 8h3 M16 19v3 M19 16h3"),
+    LEND("M11 15h2a2 2 0 1 0 0-4h-3c-.6 0-1.1.2-1.4.6L3 17 M7 21l1.6-1.4c.3-.4.8-.6 1.4-.6h4c1.1 0 2.1-.4 2.8-1.2l4.6-4.4a2 2 0 0 0-2.75-2.91l-4.2 3.9 M2 16l6 6 M13.1 9a2.9 2.9 0 1 0 5.8 0a2.9 2.9 0 1 0 -5.8 0 M3 5a3 3 0 1 0 6 0a3 3 0 1 0 -6 0"),
     ;
 
     internal val path: Path by lazy { PathParser().parsePathString(d).toPath() }

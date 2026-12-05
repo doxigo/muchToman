@@ -12,7 +12,7 @@ import { TOMAN_ID, resolveType } from './catalog';
 import type { AssetType } from './catalog';
 import { CategoryIcon, hueCss } from './categoryIcon';
 import { currentEffective } from './data';
-import { ActRow, DeleteRow } from './editsUi';
+import { ActRow, DeleteRow, SheetActs, SheetDelete } from './editsUi';
 import { useLedger } from './derived';
 import type { LedgerView } from './derived';
 import { faCompact, faDay, faHeld, faNumber, faSignedParts, faWeekdayDate, faWordsToman, fieldNumber, ltrFigure, parseAmount, today as tehranToday, tomanOf, moneyUnit } from './format';
@@ -32,7 +32,7 @@ import type { LedgerEntry } from './model';
 import { closePage, closeSheet, openPage, openSheet, registerPage, registerSheet, showNotice } from './nav';
 import { batch, pref, useData } from './state';
 import {
-  AmountField, ChipChoice, EmptyState, PillButton, Screen, ScreenTitle, Section, SegmentedChoice, Sheet, SheetDelete,
+  AmountField, ChipChoice, EmptyState, ListAdd, PillButton, Screen, ScreenTitle, Section, SegmentedChoice, Sheet,
   SheetLabel, SheetTitle, SignedFigure, SwitchRow, TextField, useChangedSinceOpen } from './ui';
 import './loans.css';
 
@@ -279,7 +279,7 @@ function LoanPersonPage({ id }: { id: string }) {
       <Trail view={view} today={today} />
       {/* The transaction page's foot: the person's own acts, and under them, in a band of its own,
           the delete — on the page, where she looks for it, not inside the edit sheet. */}
-      <div class="txn-acts">
+      <div class="acts">
         <div class="set-band"><ActRow title="ویرایش اسم و قرار" glyph="PENCIL" onClick={edit} /></div>
         <div class="set-band"><DeleteRow id={id} label="حذف از طلب و بدهی" onConfirmed={remove} /></div>
       </div>
@@ -757,6 +757,7 @@ function LinkSheet({ txnRef }: { txnRef: string }) {
           })}
         </div>
       )}
+      {!fresh && <ListAdd label="یه نفر تازه" onClick={() => setFresh(true)} />}
       <p role="status" class={tried && !fresh && picked == null ? 'grid-error' : undefined}>{tried && !fresh && picked == null && NO_ONE}</p>
       {fresh && (
         <div style={{ marginTop: 'var(--m)' }}>
@@ -766,9 +767,8 @@ function LinkSheet({ txnRef }: { txnRef: string }) {
       )}
       <div class="sheet-actions">
         <PillButton voice="primary" block label={fresh ? 'ساختن و وصل کردن' : 'ثبت'} onClick={save} />
-        {!fresh && <PillButton block label="+ یه نفر تازه" onClick={() => setFresh(true)} />}
-        {current != null && <PillButton block label="جداش کن" onClick={() => close(() => setLoanLink(entry, null))} />}
       </div>
+      <SheetActs acts={[current != null && { title: 'جداش کن', glyph: 'UNLINK', door: false, onClick: () => close(() => setLoanLink(entry, null)) }]} />
     </Sheet>
   );
 }

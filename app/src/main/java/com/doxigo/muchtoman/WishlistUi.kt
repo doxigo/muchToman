@@ -287,8 +287,11 @@ internal fun WantedSheet(
             }
             PillButton("ذخیره", { ready { close { onSave(it) } } }, Modifier.fillMaxWidth(), voice = ButtonVoice.PRIMARY, block = true)
             if (item != null) {
-                PillButton("خریدمش", { ready { buying = true } }, Modifier.fillMaxWidth().padding(top = Space.s), block = true)
-                SheetDelete("حذف از فهرست") { close(onDelete) }
+                SheetActs(
+                    listOf(Act("خریدمش", ActGlyph.CHECK) { ready { buying = true } }),
+                    "حذف از فهرست",
+                    onDelete = { close(onDelete) },
+                )
             }
             Spacer(Modifier.height(Space.l))
         }

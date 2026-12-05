@@ -378,6 +378,12 @@ fun ScaledText(content: @Composable () -> Unit) {
 }
 
 /**
+ * Whether what is drawn stands on a sheet ([AppSheet] says so). A band of acts reads it: `surface`
+ * is one step off the page and all but the sheet's own ground (EditsUi.kt `Acts`).
+ */
+internal val LocalOnSheet = staticCompositionLocalOf { false }
+
+/**
  * [ModalBottomSheet] in her text size. A sheet is a window of its own, and every window starts
  * again from the phone's density, so the size has to be said again inside it.
  *
@@ -403,7 +409,7 @@ fun AppSheet(
         shape = shape,
         containerColor = containerColor,
     ) {
-        ScaledText { content() }
+        CompositionLocalProvider(LocalOnSheet provides true) { ScaledText { content() } }
         if (guard != null) SheetGuardHost(guard, dirty, sheetState, onDismissRequest)
     }
 }

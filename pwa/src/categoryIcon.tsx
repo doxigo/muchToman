@@ -263,8 +263,8 @@ const heart = (cx: number, cy: number, s: number): string =>
 
 /**
  * What can be done to a transaction — and to the rates under the total — in the categories' own
- * pen: Lucide's `pencil`, `split`, `trash-2` and `rotate-ccw` (CategoryIcon.kt `ActGlyph`). Apart
- * from [LUCIDE], so no category can wear a bin.
+ * pen: Lucide's `pencil`, `split`, `trash-2` and `rotate-ccw` (CategoryIcon.kt `ActGlyph`), then the
+ * marks of a sheet's act rows. Apart from [LUCIDE], so no category can wear a bin.
  */
 export const ACT_GLYPHS = {
   PENCIL: 'M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z M15 5l4 4',
@@ -272,6 +272,12 @@ export const ACT_GLYPHS = {
   TRASH: 'M10 11v6 M14 11v6 M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6 M3 6h18 M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2',
   // Anticlockwise, which is the way every spinner in this app turns.
   REFRESH: 'M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8 M3 3v5h5',
+  // A sheet's act rows (editsUi.tsx Acts): `check`, `merge`, `unlink`, and LEND's own `hand-coins`
+  // again, since an act's mark is drawn from this table alone.
+  CHECK: 'M20 6L9 17l-5-5',
+  MERGE: 'M8 6l4-4 4 4 M12 2v10.3a4 4 0 0 1-1.172 2.872L4 22 M20 22l-5-5',
+  UNLINK: 'M18.84 12.25l1.72-1.71h-.02a5.004 5.004 0 0 0-.12-7.07 5.006 5.006 0 0 0-6.95 0l-1.72 1.71 M5.17 11.75l-1.71 1.71a5.004 5.004 0 0 0 .12 7.07 5.006 5.006 0 0 0 6.95 0l1.71-1.71 M8 2v3 M2 8h3 M16 19v3 M19 16h3',
+  LEND: 'M11 15h2a2 2 0 1 0 0-4h-3c-.6 0-1.1.2-1.4.6L3 17 M7 21l1.6-1.4c.3-.4.8-.6 1.4-.6h4c1.1 0 2.1-.4 2.8-1.2l4.6-4.4a2 2 0 0 0-2.75-2.91l-4.2 3.9 M2 16l6 6 M13.1 9a2.9 2.9 0 1 0 5.8 0a2.9 2.9 0 1 0 -5.8 0 M3 5a3 3 0 1 0 6 0a3 3 0 1 0 -6 0',
 } as const;
 export type ActGlyph = keyof typeof ACT_GLYPHS;
 

@@ -74,8 +74,6 @@
 .txn-words { padding-top: var(--s); font-size: calc(14px * var(--text)); line-height: calc(24px * var(--text)); color: color-mix(in srgb, var(--hero-strong) 93%, transparent); }
 .txn-no-amount { padding-top: var(--s); font-size: calc(18px * var(--text)); font-weight: 700; color: var(--hero-warn); }
 .txn-section { margin-top: var(--xxl); font-size: calc(18px * var(--text)); font-weight: 700; color: var(--on-bg); }
-.txn-acts { margin-top: var(--xxl); }
-.txn-acts > .set-band + .set-band { margin-top: var(--l); }
 
 /* «تقسیم بین دسته‌ها» (EditsUi.kt SplitSheet): each part in the ledger row's anatomy, divided from
    where the text starts so the discs read as one column. */

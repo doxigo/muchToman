@@ -1944,7 +1944,7 @@ internal enum class ButtonVoice {
     /** A tonal act on the green field, where the ordinary surfaces vanish. */
     HERO,
 
-    /** An act that loses something: the tonal pill in error ink, quiet until it is armed. */
+    /** An act that loses something: error ink on its own wash, quiet until it is armed. */
     DANGER,
 
     /** The second tap of an [ArmedButton]: filled error — the one moment a button shouts. */
@@ -1979,18 +1979,10 @@ internal fun PillButton(
     // Two sizes and no others (DESIGN.md § Buttons): every sheet once picked its own height.
     val fontSize = if (block) 16.sp else 14.sp
     val minHeight = if (block) 52.dp else 44.dp
-    // A wash of ink rather than a fixed surface, so the pill stands off whatever it sits on.
-    // surfaceVariant all but vanished on a card (1.08:1 on the light card colour), which is where
-    // most of the in-place acts live. Forest in the light keeps the green whisper; the dark stays
-    // neutral — the room the green only visits.
-    val wash = if (MaterialTheme.colorScheme.background.luminance() < 0.5f) {
-        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)
-    } else {
-        Hero.forest.copy(alpha = 0.09f)
-    }
     val fill = when (voice) {
         ButtonVoice.PRIMARY -> Cta.fill
-        ButtonVoice.TONAL, ButtonVoice.DANGER -> wash
+        ButtonVoice.TONAL -> inkWash()
+        ButtonVoice.DANGER -> dangerWash()
         ButtonVoice.HERO -> Hero.well
         ButtonVoice.ARMED -> MaterialTheme.colorScheme.error
     }
@@ -2038,6 +2030,54 @@ internal fun PillButton(
                 overflow = TextOverflow.Ellipsis,
             )
         }
+    }
+}
+
+/**
+ * The tonal pill's fill: a wash of ink rather than a fixed surface, so it stands off whatever it
+ * sits on. surfaceVariant all but vanished on a card (1.08:1 on the light card colour), which is
+ * where most of the in-place acts live. Forest in the light keeps the green whisper; the dark
+ * stays neutral — the room the green only visits. (`--wash` in the PWA's app.css.)
+ */
+@Composable
+internal fun inkWash(): Color =
+    if (MaterialTheme.colorScheme.background.luminance() < 0.5f) {
+        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)
+    } else {
+        Hero.forest.copy(alpha = 0.09f)
+    }
+
+/**
+ * The danger pill's fill, and the delete row's disc: the same wash in error ink, so an act that
+ * loses something differs from its neighbour by its ground as well as by the colour of its words.
+ * (`--danger-wash`.)
+ */
+@Composable
+internal fun dangerWash(): Color =
+    MaterialTheme.colorScheme.error.copy(alpha = if (MaterialTheme.colorScheme.background.luminance() < 0.5f) 0.14f else 0.10f)
+
+/**
+ * A list of answers' last row, the way to one that is not there yet: the pen's «+» where the
+ * radios and ticks stand and the words in `primary`, so it reads as one more answer and not as a
+ * button under the list. Never a typed «+» on a pill. (`ListAdd` in pwa/src/ui.tsx.)
+ */
+@Composable
+internal fun ListAddRow(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(Radius.field))
+            .clickable(role = Role.Button, onClick = onClick)
+            .heightIn(min = 56.dp)
+            .padding(vertical = Space.xs),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // A radio's and a tick's own 24dp slot, so the words start where the answers' do.
+        Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+            PlusMark(MaterialTheme.colorScheme.primary, size = 18.dp)
+        }
+        Spacer(Modifier.width(Space.s))
+        Text(label, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
     }
 }
 

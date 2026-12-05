@@ -502,10 +502,13 @@ internal fun LoanPersonScreen(
 
             // The transaction page's foot: the person's own acts, and under them, in a band of its
             // own, the delete — on the page, where she looks for it, not inside the edit sheet.
-            Spacer(Modifier.height(Space.xxl))
-            ActRow("ویرایش اسم و قرار", ActGlyph.PENCIL, RoundedCornerShape(Radius.group), divided = false, onClick = onEdit)
-            Spacer(Modifier.height(Space.l))
-            DeleteRow(view.person.id, onDelete, "حذف از طلب و بدهی")
+            Acts(
+                listOf(Act("ویرایش اسم و قرار", ActGlyph.PENCIL, onClick = onEdit)),
+                Modifier.padding(top = Space.xxl),
+                deleteKey = view.person.id,
+                deleteLabel = "حذف از طلب و بدهی",
+                onDelete = onDelete,
+            )
         }
     }
 
@@ -772,12 +775,6 @@ private fun UnitChips(units: List<String>, selected: String, type: (String) -> A
 @Composable
 private fun CommitButton(label: String, onClick: () -> Unit) {
     PillButton(label, onClick, Modifier.fillMaxWidth(), voice = ButtonVoice.PRIMARY, block = true)
-}
-
-/** A quieter full-width answer under the commit. */
-@Composable
-private fun SheetPill(label: String, onClick: () -> Unit) {
-    PillButton(label, onClick, Modifier.fillMaxWidth().padding(top = Space.s), block = true)
 }
 
 /** A blank amount, in the field's own word: Toman is a sum of money, a coin or a gram is not. */
@@ -1198,6 +1195,7 @@ internal fun LoanLinkSheet(
                     }
                 }
             }
+            if (!naming) ListAddRow("یه نفر تازه", { naming = true })
             if (tried && !naming && picked == null) MissingText("یه نفر رو انتخاب کن.")
             if (naming) {
                 Spacer(Modifier.height(Space.s))
@@ -1226,8 +1224,11 @@ internal fun LoanLinkSheet(
                     onDismiss()
                 }
             }
-            if (!naming) SheetPill("+ یه نفر تازه") { naming = true }
-            if (current != null) SheetPill("جداش کن") { close { onLink(null); onDismiss() } }
+            SheetActs(
+                listOfNotNull(
+                    current?.let { Act("جداش کن", ActGlyph.UNLINK, door = false) { close { onLink(null); onDismiss() } } },
+                ),
+            )
         }
     }
 }

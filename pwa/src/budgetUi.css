@@ -126,6 +126,10 @@ button.plan-row:active { background: color-mix(in srgb, var(--on-surface) 6%, va
 .link-row .radio { flex: none; width: 20px; height: 20px; margin: 10px; border-radius: 50%; border: 2px solid var(--on-surface-variant); display: grid; place-items: center; }
 .link-row[aria-checked="true"] .radio { border-color: var(--primary); }
 .link-row[aria-checked="true"] .radio::after { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--primary); }
+/* The list's own way to grow (ui.tsx ListAdd): the plus where the radios stand. */
+.list-add { color: var(--primary); font-weight: 700; }
+.list-add .slot { flex: none; width: 40px; height: 40px; display: grid; place-items: center; }
+.list-add:active { background: color-mix(in srgb, var(--on-surface) 6%, transparent); border-radius: var(--r-field); }
 .link-card { display: flex; align-items: center; gap: var(--s); width: 100%; padding: var(--l); border: 0; border-radius: var(--r-card); background: var(--surface-variant); color: var(--on-surface); text-align: start; }
 .link-verb { flex: none; font-size: calc(13px * var(--text)); font-weight: 700; color: var(--primary); }
 

@@ -95,12 +95,12 @@ function EditTxnSheet({ txnRef }: { txnRef: string }) {
 
       <div class="sheet-actions">
         <PillButton label="ذخیره" voice="primary" block onClick={save} />
-        {entry.edited && (
-          <PillButton label={txn.ref.startsWith('s:') ? 'برگردون به همونی که پیامک گفته' : 'برگردون به همونی که اول نوشتی'} block
-            onClick={() => { revertTxnEdits(entry); closeSheet(); }} />
-        )}
         <PillButton label="انصراف" block onClick={closeSheet} />
       </div>
+      <Acts acts={[entry.edited && {
+        title: txn.ref.startsWith('s:') ? 'برگردون به همونی که پیامک گفته' : 'برگردون به همونی که اول نوشتی', glyph: 'REFRESH', door: false,
+        onClick: () => { revertTxnEdits(entry); closeSheet(); },
+      }]} />
     </Sheet>
   );
 }
@@ -215,9 +215,9 @@ function SplitSheet({ txnRef }: { txnRef: string }) {
 
       <div class="sheet-actions">
         <PillButton label="ذخیره تقسیم" voice="primary" block onClick={save} />
-        {!!entry.split?.length && <PillButton label="یکی‌اش کن" block onClick={() => { splitTxn(entry, []); closeSheet(); }} />}
         <PillButton label="انصراف" block onClick={closeSheet} />
       </div>
+      <Acts acts={[!!entry.split?.length && { title: 'یکی‌اش کن', glyph: 'MERGE', door: false, onClick: () => { splitTxn(entry, []); closeSheet(); } }]} />
     </Sheet>
   );
 }
@@ -252,25 +252,56 @@ export function TxnActs({ entry, onEdit, onSplit, onDelete }: {
 }) {
   const parts = entry.split?.length ?? 0;
   return (
-    <div class="txn-acts">
-      {(onEdit || onSplit) && (
-        <div class="set-band">
-          {onEdit && <ActRow title="ویرایش تراکنش" glyph="PENCIL" value={entry.edited ? 'اصلاح‌شده' : null} onClick={onEdit} />}
-          {onSplit && <ActRow title="تقسیم بین دسته‌ها" glyph="SPLIT" value={parts ? `${faNumber(parts)} دسته` : null} onClick={onSplit} />}
-        </div>
-      )}
-      {onDelete && <div class="set-band"><DeleteRow id={entry.txn.ref} onConfirmed={onDelete} /></div>}
+    <Acts id={entry.txn.ref} onDelete={onDelete} acts={[
+      onEdit && { title: 'ویرایش تراکنش', glyph: 'PENCIL', value: entry.edited ? 'اصلاح‌شده' : null, onClick: onEdit },
+      onSplit && { title: 'تقسیم بین دسته‌ها', glyph: 'SPLIT', value: parts ? `${faNumber(parts)} دسته` : null, onClick: onSplit },
+    ]} />
+  );
+}
+
+/**
+ * One thing that can be done with what a surface is about (EditsUi.kt `Act`). A `door` opens a sheet
+ * or a step and wears the chevron; an act that happens here and now («یکی‌اش کن») does not.
+ */
+export interface Act { title: string; glyph: ActGlyph; onClick: () => void; value?: string | null; door?: boolean }
+
+/**
+ * What else can be done with the thing a page or a sheet is about, after its answer (DESIGN.md
+ * § Actions, EditsUi.kt `Acts`): the acts as rows of one band, then the delete in a band of its own,
+ * last. Never pills — three full-width pills under each other were one shape saying three different
+ * things, the delete told apart by the colour of its words alone.
+ */
+export function Acts({ acts = [], onDelete, deleteLabel, armedLabel, id = '' }: {
+  acts?: Array<Act | false | null | undefined>; onDelete?: () => void; deleteLabel?: string; armedLabel?: string;
+  /** What the delete row is keyed by, so a row reused for another thing never arrives armed. */
+  id?: string;
+}) {
+  const live = acts.filter((a): a is Act => !!a);
+  if (!live.length && !onDelete) return null;
+  return (
+    <div class="acts">
+      {live.length > 0 && <div class="set-band">{live.map((a) => <ActRow key={a.title} {...a} />)}</div>}
+      {onDelete && <div class="set-band"><DeleteRow id={id} onConfirmed={onDelete} label={deleteLabel} armedLabel={armedLabel} /></div>}
     </div>
   );
 }
 
-export function ActRow({ title, glyph, value = null, onClick }: { title: string; glyph: ActGlyph; value?: string | null; onClick: () => void }) {
+/** A sheet's acts: `Acts` after its commit, on the sheet's ground (settings.css `.sheet .acts`). */
+export const SheetActs = Acts;
+
+/** Delete, inside the sheet and nowhere else, after its save: a band of its own, the last thing there. */
+export function SheetDelete({ label, onConfirmed }: { label: string; onConfirmed: () => void }) {
+  return <Acts deleteLabel={label} onDelete={onConfirmed} />;
+}
+
+/** One act in the band. Its name wraps: a sentence cut off at «برگردون به همونی که…» says nothing. */
+export function ActRow({ title, glyph, value = null, onClick, door = true }: Act) {
   return (
     <button type="button" class="set-row" onClick={onClick}>
       <span class="set-disc"><ActIcon glyph={glyph} /></span>
-      <span class="set-text"><span class="set-title one" style={{ display: 'block' }}>{title}</span></span>
+      <span class="set-text"><span class="set-title" style={{ display: 'block' }}>{title}</span></span>
       {value != null && <span class="set-value">{value}</span>}
-      <span class="chev"><Chevron size={24} /></span>
+      {door && <span class="chev"><Chevron size={24} /></span>}
     </button>
   );
 }

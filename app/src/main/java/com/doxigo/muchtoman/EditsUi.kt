@@ -13,6 +13,7 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -215,17 +216,20 @@ fun EditTxnSheet(
                 block = true,
                 modifier = Modifier.fillMaxWidth(),
             )
-            if (onRevert != null) {
-                Spacer(Modifier.height(Space.s))
-                PillButton(
-                    if (txn.ref.startsWith("s:")) "برگردون به همونی که پیامک گفته" else "برگردون به همونی که اول نوشتی",
-                    { close { onRevert(); onDismiss() } },
-                    block = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
             Spacer(Modifier.height(Space.s))
             PillButton("انصراف", { close(onDismiss) }, block = true, modifier = Modifier.fillMaxWidth())
+            // An act on the row, not a third answer to the form: after the two that are.
+            SheetActs(
+                listOfNotNull(
+                    onRevert?.let {
+                        Act(
+                            if (txn.ref.startsWith("s:")) "برگردون به همونی که پیامک گفته" else "برگردون به همونی که اول نوشتی",
+                            ActGlyph.REFRESH,
+                            door = false,
+                        ) { close { it(); onDismiss() } }
+                    },
+                ),
+            )
         }
     }
 }
@@ -400,17 +404,14 @@ fun SplitSheet(
                 block = true,
                 modifier = Modifier.fillMaxWidth(),
             )
-            if (entry.split.isNotEmpty()) {
-                Spacer(Modifier.height(Space.s))
-                PillButton(
-                    "یکی‌اش کن",
-                    { close { onSave(emptyList()); onDismiss() } },
-                    block = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
             Spacer(Modifier.height(Space.s))
             PillButton("انصراف", { close(onDismiss) }, block = true, modifier = Modifier.fillMaxWidth())
+            SheetActs(
+                listOfNotNull(
+                    Act("یکی‌اش کن", ActGlyph.MERGE, door = false) { close { onSave(emptyList()); onDismiss() } }
+                        .takeIf { entry.split.isNotEmpty() },
+                ),
+            )
         }
     }
 }
@@ -553,31 +554,100 @@ internal fun TxnActs(
     onDelete: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
-    val acts = buildList<@Composable (Shape, Boolean) -> Unit> {
-        onEdit?.let {
-            add { shape, divided ->
-                ActRow("ویرایش تراکنش", ActGlyph.PENCIL, shape, divided, it, "اصلاح‌شده".takeIf { entry.edited })
-            }
-        }
-        onSplit?.let {
-            add { shape, divided ->
-                ActRow(
-                    "تقسیم بین دسته‌ها", ActGlyph.SPLIT, shape, divided, it,
+    Acts(
+        listOfNotNull(
+            onEdit?.let { Act("ویرایش تراکنش", ActGlyph.PENCIL, "اصلاح‌شده".takeIf { entry.edited }, onClick = it) },
+            onSplit?.let {
+                Act(
+                    "تقسیم بین دسته‌ها", ActGlyph.SPLIT,
                     entry.split.takeIf { p -> p.isNotEmpty() }?.let { p -> "${faNumber(p.size.toDouble())} دسته" },
+                    onClick = it,
                 )
-            }
-        }
-    }
+            },
+        ),
+        modifier,
+        deleteKey = entry.txn.ref,
+        onDelete = onDelete,
+    )
+}
+
+/**
+ * One thing that can be done with what a surface is about. A [door] opens a sheet or a step and
+ * wears the chevron; an act that happens here and now («یکی‌اش کن») does not.
+ */
+internal class Act(
+    val title: String,
+    val glyph: ActGlyph,
+    val value: String? = null,
+    val door: Boolean = true,
+    val onClick: () -> Unit,
+)
+
+/**
+ * What else can be done with the thing a page or a sheet is about, after its answer (DESIGN.md
+ * § Actions): the acts as rows of one band, then the delete in a band of its own, last. Never
+ * pills — three full-width pills under each other were one shape saying three different things,
+ * the delete told apart by the colour of its words alone. Nothing at all when there is neither.
+ */
+@Composable
+internal fun Acts(
+    acts: List<Act>,
+    modifier: Modifier = Modifier,
+    deleteKey: String = "",
+    deleteLabel: String = "حذف این تراکنش",
+    armedLabel: String = "مطمئنی؟ برای حذف دوباره بزن",
+    onDelete: (() -> Unit)? = null,
+) {
+    if (acts.isEmpty() && onDelete == null) return
     Column(modifier) {
-        acts.forEachIndexed { i, act -> act(bandShape(i, acts.size), i < acts.size - 1) }
+        acts.forEachIndexed { i, act ->
+            ActRow(act.title, act.glyph, bandShape(i, acts.size), i < acts.size - 1, act.onClick, act.value, act.door)
+        }
         if (onDelete != null) {
             if (acts.isNotEmpty()) Spacer(Modifier.height(Space.l))
-            DeleteRow(entry.txn.ref, onDelete)
+            DeleteRow(deleteKey, onDelete, deleteLabel, armedLabel)
         }
     }
 }
 
-/** One act in the band: [IndexRow]'s anatomy with the control's grey disc. */
+/** A sheet's acts: [Acts] after its commit, a section's air over them. */
+@Composable
+internal fun SheetActs(
+    acts: List<Act>,
+    deleteLabel: String = "",
+    deleteKey: String = "",
+    onDelete: (() -> Unit)? = null,
+) {
+    Acts(acts, Modifier.padding(top = Space.xxl), deleteKey, deleteLabel, onDelete = onDelete)
+}
+
+/**
+ * Delete, inside the sheet and nowhere else, after its save: a band of its own, the last thing
+ * there. One stray tap must not erase a decision, so the first tap only turns the row into the
+ * question.
+ */
+@Composable
+internal fun SheetDelete(label: String, onConfirmed: () -> Unit) {
+    SheetActs(emptyList(), label, onDelete = onConfirmed)
+}
+
+/**
+ * A band's ground and the disc on it. On a page the band is `surface`, one step off the paper; on
+ * a sheet `surface` is all but the sheet's own ground, so the band is a panel's there and the disc
+ * a wash of ink on it.
+ */
+@Composable
+private fun actGround(): Color =
+    if (LocalOnSheet.current) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface
+
+@Composable
+private fun actDisc(): Color =
+    if (LocalOnSheet.current) inkWash() else MaterialTheme.colorScheme.surfaceContainerHighest
+
+/**
+ * One act in the band: [IndexRow]'s anatomy with the control's grey disc. Its name wraps: a
+ * sentence cut off at «برگردون به همونی که…» says nothing.
+ */
 @Composable
 internal fun ActRow(
     title: String,
@@ -586,8 +656,9 @@ internal fun ActRow(
     divided: Boolean,
     onClick: () -> Unit,
     value: String? = null,
+    door: Boolean = true,
 ) {
-    Box(Modifier.fillMaxWidth().clip(shape).background(MaterialTheme.colorScheme.surface)) {
+    Box(Modifier.fillMaxWidth().clip(shape).background(actGround())) {
         Row(
             Modifier
                 .clickable(role = Role.Button, onClick = onClick)
@@ -595,15 +666,14 @@ internal fun ActRow(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
-                Modifier.size(44.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                Modifier.size(44.dp).clip(CircleShape).background(actDisc()),
                 contentAlignment = Alignment.Center,
             ) { ActIcon(glyph, MaterialTheme.colorScheme.onSurface) }
             Text(
                 title,
                 fontSize = 17.sp,
+                lineHeight = 24.sp,
                 fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(horizontal = Space.m).weight(1f),
             )
             value?.let {
@@ -616,11 +686,13 @@ internal fun ActRow(
                     modifier = Modifier.padding(start = Space.s),
                 )
             }
-            Icon(
-                Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            if (door) {
+                Icon(
+                    Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
         if (divided) {
             HorizontalDivider(
@@ -648,13 +720,13 @@ internal fun DeleteRow(
     var armed by remember(ref) { mutableStateOf(false) }
     val scheme = MaterialTheme.colorScheme
     val ground by animateColorAsState(
-        if (armed) scheme.error else scheme.surface, tween(Motion.fast, easing = Motion.enter), label = "deleteGround",
+        if (armed) scheme.error else actGround(), tween(Motion.fast, easing = Motion.enter), label = "deleteGround",
     )
     val ink by animateColorAsState(
         if (armed) scheme.onError else scheme.error, tween(Motion.fast, easing = Motion.enter), label = "deleteInk",
     )
     val disc by animateColorAsState(
-        if (armed) scheme.onError.copy(alpha = 0.16f) else scheme.errorContainer,
+        if (armed) scheme.onError.copy(alpha = 0.16f) else dangerWash(),
         tween(Motion.fast, easing = Motion.enter),
         label = "deleteDisc",
     )
@@ -674,6 +746,7 @@ internal fun DeleteRow(
         Text(
             if (armed) armedLabel else label,
             fontSize = 17.sp,
+            lineHeight = 24.sp,
             fontWeight = FontWeight.Bold,
             color = ink,
             modifier = Modifier.padding(horizontal = Space.m).weight(1f),
