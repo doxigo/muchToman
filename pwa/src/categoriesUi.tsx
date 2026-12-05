@@ -13,7 +13,7 @@ import type { CategoryGlyph } from './categoryIcon';
 import { faLetters } from './catalog';
 import { closeSheet, openSheet, registerPage, registerSheet } from './nav';
 import { PillButton, Screen, SegmentedChoice, Sheet, SheetLabel, SheetTitle, useChangedSinceOpen } from './ui';
-import { SheetDelete } from './editsUi';
+import { BinPair } from './editsUi';
 import { usePageTop } from './timeline';
 import type { Category, CategoryKindId } from './model';
 
@@ -136,9 +136,11 @@ function CategorySheet({ id, kind = CategoryKind.EXPENSE, grid = false }: { id?:
 
       <div class="sheet-actions">
         <PillButton label={editing ? 'ذخیره تغییرات' : 'اضافه کن'} voice="primary" block onClick={save} />
-        <PillButton label="انصراف" block onClick={closeSheet} />
+        {/* The bin stands beside the foot's last pill: here the way out, a pill further from the save. */}
+        <BinPair label="حذف این دسته" onDelete={editing ? () => { toggleCategoryArchived(editing); closeSheet(); } : undefined}>
+          <PillButton label="انصراف" block onClick={closeSheet} />
+        </BinPair>
       </div>
-      {editing && <SheetDelete label="حذف این دسته" onConfirmed={() => { toggleCategoryArchived(editing); closeSheet(); }} />}
     </Sheet>
   );
 }

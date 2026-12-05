@@ -2,7 +2,7 @@
  * The shared kit — Ui.kt's ScreenTitle, SheetTitle, SheetLabel, Panel, PillButton, ArmedButton,
  * ChipChoice, SegmentedChoice, AmountField, HomeUi.kt's HeroPanel and ActionCircle, the band, the
  * switch row and the text fields — so every screen speaks in the same shapes the app does. A
- * surface's act rows and its delete (Acts, SheetDelete) are editsUi.tsx's. Styles live in app.css under the same names; a screen that needs a one-off
+ * surface's act rows and its delete (Acts, BinPair) are editsUi.tsx's. Styles live in app.css under the same names; a screen that needs a one-off
  * reaches for the tokens there, not a new colour.
  */
 import type { ComponentChildren, JSX } from 'preact';

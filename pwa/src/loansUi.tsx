@@ -12,7 +12,7 @@ import { TOMAN_ID, resolveType } from './catalog';
 import type { AssetType } from './catalog';
 import { CategoryIcon, hueCss } from './categoryIcon';
 import { currentEffective } from './data';
-import { Acts, SheetActs, SheetDelete } from './editsUi';
+import { Acts, BinPair, SheetActs } from './editsUi';
 import { useLedger } from './derived';
 import type { LedgerView } from './derived';
 import { faCompact, faDay, faHeld, faNumber, faSignedParts, faWeekdayDate, faWordsToman, fieldNumber, ltrFigure, parseAmount, today as tehranToday, tomanOf, moneyUnit } from './format';
@@ -685,12 +685,13 @@ function MoveLineSheet({ moveId }: { moveId: string }) {
           : tried && text.trim() === '' ? noAmountFa(move.typeId) : null} />
       {said.map((line) => <p key={line} class="loan-preview">{line}</p>)}
       <div class="sheet-actions">
-        <PillButton voice="primary" block label="ذخیره" onClick={save} />
+        <BinPair id={move.id} label="حذف این مورد" onDelete={() => close(() => {
+          const gone = deleteLoanMove(move.id);
+          if (gone) showNotice('حذف شد', { label: 'برگردون', run: () => restoreLoanMove(gone) });
+        })}>
+          <PillButton voice="primary" block label="ذخیره" onClick={save} />
+        </BinPair>
       </div>
-      <SheetDelete label="حذف این مورد" onConfirmed={() => close(() => {
-        const gone = deleteLoanMove(move.id);
-        if (gone) showNotice('حذف شد', { label: 'برگردون', run: () => restoreLoanMove(gone) });
-      })} />
     </Sheet>
   );
 }

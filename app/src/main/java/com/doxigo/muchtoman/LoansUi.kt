@@ -714,13 +714,14 @@ private fun MoveLineSheet(
                 }
             }
             Spacer(Modifier.height(Space.l))
-            CommitButton("ذخیره") {
-                focus.clearFocus()
-                tried = true
-                if (edited == null || short) return@CommitButton
-                close { if (changed) onSave(rial ?: 0L, units ?: 0.0) else onDismiss() }
+            BinPair("حذف این مورد", onDelete) {
+                CommitButton("ذخیره") {
+                    focus.clearFocus()
+                    tried = true
+                    if (edited == null || short) return@CommitButton
+                    close { if (changed) onSave(rial ?: 0L, units ?: 0.0) else onDismiss() }
+                }
             }
-            SheetDelete("حذف این مورد", onDelete)
         }
     }
 }

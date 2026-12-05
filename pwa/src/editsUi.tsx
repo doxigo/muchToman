@@ -2,6 +2,7 @@
  * «ویرایش تراکنش» and «تقسیم بین دسته‌ها» (EditsUi.kt) — which way the money went, the figure, the
  * day and whose it was on one of her own rows, and one payment broken into the things it bought.
  */
+import type { ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import './settings.css';
 import { ActIcon, CategoryIcon, glyphOf, hueCss } from './categoryIcon';
@@ -243,9 +244,8 @@ export function SplitPanel({ split }: { split: SplitPart[] }) {
 /**
  * The foot of a transaction's page (EditsUi.kt `TxnActs`): what can be done to the row, in the
  * band تنظیمات speaks in — grey discs, because each acts on this row rather than leading anywhere.
- * Delete is a button of its own under the band (BinButton), so the one act that loses something never
- * sits a slip from the two that do not; its first tap turns it red and says — aloud — what the second
- * will do.
+ * Delete is a button of its own, the bin beside the last row (BinPair), never a row among them; its
+ * first tap fills it red and puts what the second will do in the row's place, in words and aloud.
  */
 export function TxnActs({ entry, onEdit, onSplit, onDelete }: {
   entry: LedgerEntry; onEdit?: () => void; onSplit?: () => void; onDelete?: () => void;
@@ -265,47 +265,74 @@ export function TxnActs({ entry, onEdit, onSplit, onDelete }: {
  */
 export interface Act { title: string; glyph: ActGlyph; onClick: () => void; value?: string | null; door?: boolean }
 
+const ARMED_FA = 'مطمئنی؟ برای حذف دوباره بزن';
+
 /**
  * What else can be done with the thing a page or a sheet is about, after its answer (EditsUi.kt
- * `Acts`, DESIGN.md § Actions): the acts as rows of one band, and the delete as a button of its own,
- * the bin. Beside the act row when there is exactly one, at its far end with a gap between them;
- * under them at the far end, with its name in words, when there is no row to stand beside or a band
- * of several. Never a pill among pills, never a row among rows: the one act that loses something is
- * a different shape from everything that does not.
+ * `Acts`, DESIGN.md § Actions): the acts as rows of one band, and the delete as the bin beside the
+ * last of them (BinPair), which stands out of the band to make the pair. With a delete and no act
+ * to stand beside, the bin says its own name (BinButton); a sheet pairs it with its save instead.
  */
-export function Acts({ acts = [], onDelete, deleteLabel = 'حذف این تراکنش', armedLabel = 'مطمئنی؟ برای حذف دوباره بزن', id = '' }: {
+export function Acts({ acts = [], onDelete, deleteLabel = 'حذف این تراکنش', armedLabel = ARMED_FA, id = '' }: {
   acts?: Array<Act | false | null | undefined>; onDelete?: () => void; deleteLabel?: string; armedLabel?: string;
   /** What the delete is of, so a bin reused for another thing never arrives armed. */
   id?: string;
 }) {
-  const two = useArmed(id);
   const live = acts.filter((a): a is Act => !!a);
   if (!live.length && !onDelete) return null;
-  const beside = live.length === 1 && !!onDelete;
+  const band = (rows: Act[]) => rows.length > 0 && <div class="set-band">{rows.map((a) => <ActRow key={a.title} {...a} />)}</div>;
   return (
-    <div class={`acts${beside ? ' beside' : ''}${two.armed ? ' armed' : ''}`}>
-      {live.length > 0 && <div class="set-band">{live.map((a) => <ActRow key={a.title} {...a} />)}</div>}
-      {onDelete && <BinButton two={two} words={!beside} label={deleteLabel} armedLabel={armedLabel} onConfirmed={onDelete} />}
+    <div class="acts">
+      {!onDelete ? band(live)
+        : !live.length ? <BinButton id={id} label={deleteLabel} armedLabel={armedLabel} onConfirmed={onDelete} />
+        : (
+          <>
+            {band(live.slice(0, -1))}
+            <BinPair id={id} label={deleteLabel} armedLabel={armedLabel} onDelete={onDelete}>{band(live.slice(-1))}</BinPair>
+          </>
+        )}
     </div>
   );
 }
 
 /**
- * The delete (EditsUi.kt `BinButton`): a button of its own on the delete's own ground. Beside an act
- * row it is the bin alone, named for a screen reader; standing alone it says its name. The first tap
- * fills it with `error` and turns it into the question, in words — beside a row it takes the row's
- * place to say it, and the row comes back when she taps anything else or leaves it be (useArmed). One
- * button throughout, so focus and the second tap stay where the first was.
+ * The delete, the same pair on every surface (EditsUi.kt `BinPair`): something wide — the last act
+ * row, or a sheet's last pill — and beside it, across a gap of ground, the bin: a button of its own
+ * on the delete's wash, the mark alone, named for a screen reader. The first tap fills the bin with
+ * `error` and puts the question, in words, where its companion stood. Only the bin confirms, in the
+ * place the first tap found it; a tap on the words, like a tap anywhere else, stands it down
+ * (useArmed), so reaching back for the save a slip missed never deletes. Without `onDelete` it is
+ * just its companion.
  */
-export function BinButton({ two, label, armedLabel = 'مطمئنی؟ برای حذف دوباره بزن', onConfirmed, words = true }: {
-  two: ReturnType<typeof useArmed>; label: string; armedLabel?: string; onConfirmed: () => void; words?: boolean;
+export function BinPair({ id = '', label, armedLabel = ARMED_FA, onDelete, children }: {
+  id?: string; label: string; armedLabel?: string; onDelete?: () => void; children: ComponentChildren;
 }) {
-  const text = two.armed ? armedLabel : words ? label : null;
+  const two = useArmed(id);
+  if (!onDelete) return <>{children}</>;
   return (
-    <button type="button" ref={two.ref} class={`bin${two.armed ? ' armed' : ''}`} aria-label={text == null ? label : undefined}
-      onBlur={two.disarm} onClick={() => two.tap(onConfirmed)}>
-      <ActIcon glyph="TRASH" />
-      <span aria-live="polite">{text}</span>
+    <div class={`pair${two.armed ? ' armed' : ''}`}>
+      <div class="pair-wide">{children}</div>
+      <p class="bin-ask" aria-live="polite">{two.armed ? armedLabel : ''}</p>
+      <button type="button" ref={two.ref} class="bin" aria-label={two.armed ? armedLabel : label}
+        onBlur={two.disarm} onClick={() => two.tap(onDelete)}>
+        <ActIcon glyph="TRASH" size={20} />
+      </button>
+    </div>
+  );
+}
+
+/**
+ * The bin with nothing to stand beside (EditsUi.kt `BinButton`) — a bank's page while its balance is
+ * being corrected: at the far end, saying its own name, and armed, the question.
+ */
+export function BinButton({ id = '', label, armedLabel = ARMED_FA, onConfirmed }: {
+  id?: string; label: string; armedLabel?: string; onConfirmed: () => void;
+}) {
+  const two = useArmed(id);
+  return (
+    <button type="button" ref={two.ref} class={`bin alone${two.armed ? ' armed' : ''}`} onBlur={two.disarm} onClick={() => two.tap(onConfirmed)}>
+      <ActIcon glyph="TRASH" size={20} />
+      <span aria-live="polite">{two.armed ? armedLabel : label}</span>
     </button>
   );
 }
@@ -313,19 +340,17 @@ export function BinButton({ two, label, armedLabel = 'مطمئنی؟ برای ح
 /** A sheet's acts: `Acts` after its commit, on the sheet's ground (settings.css `.sheet .acts`). */
 export const SheetActs = Acts;
 
-/** Delete, inside the sheet and nowhere else, well under its save: the bin with its name, the last thing there. */
-export function SheetDelete({ label, onConfirmed }: { label: string; onConfirmed: () => void }) {
-  return <Acts deleteLabel={label} onDelete={onConfirmed} />;
-}
-
-/** One act in the band. Its name wraps: a sentence cut off at «برگردون به همونی که…» says nothing. */
+/**
+ * One act in the band, the height of the pill above it. Its name wraps: a sentence cut off at
+ * «برگردون به همونی که…» says nothing.
+ */
 export function ActRow({ title, glyph, value = null, onClick, door = true }: Act) {
   return (
-    <button type="button" class="set-row" onClick={onClick}>
-      <span class="set-disc"><ActIcon glyph={glyph} /></span>
+    <button type="button" class="set-row act" onClick={onClick}>
+      <span class="set-disc"><ActIcon glyph={glyph} size={20} /></span>
       <span class="set-text"><span class="set-title" style={{ display: 'block' }}>{title}</span></span>
       {value != null && <span class="set-value">{value}</span>}
-      {door && <span class="chev"><Chevron size={24} /></span>}
+      {door && <span class="chev"><Chevron size={20} /></span>}
     </button>
   );
 }

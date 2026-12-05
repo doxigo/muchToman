@@ -435,8 +435,8 @@ private fun BankCaption(account: BankAccount, off: Boolean, now: Long, fontSize:
 /**
  * One account's own page, opened from its row: the figure, how fresh it is, and everything that acts
  * on it. Built the way a transaction's page and a person's in طلب و بدهی are — the reading on top, the
- * acts as a band at the foot, and the delete last as the bin with its name, two taps, its armed line
- * naming what goes. The switch is the settings page's bank row ([SettingCard] with the logo), so the
+ * acts as a band at the foot, and the delete last as the bin beside the last of them, two taps, its
+ * armed line naming what goes. The switch is the settings page's bank row ([SettingCard] with the logo), so the
  * one switch reads the same in both places it lives.
  */
 @Composable
@@ -553,20 +553,12 @@ internal fun BankPage(
                 }
             }
 
-            // The acts: while the field is open its own pills are the correction, so the row that
-            // opened it steps out rather than offering the same act twice.
-            val acts = buildList<@Composable (Shape, Boolean) -> Unit> {
-                if (!fixing) add { shape, divided -> ActRow("اصلاح موجودی", ActGlyph.PENCIL, shape, divided, { fixing = true }) }
-                onOpenSms?.let { open -> add { shape, divided -> ActRow("دیدن پیامک‌ها", ActGlyph.MAIL, shape, divided, open) } }
-            }
-            if (acts.isNotEmpty()) Spacer(Modifier.height(Space.xxl))
-            acts.forEachIndexed { i, act -> act(bandShape(i, acts.size), i < acts.size - 1) }
-
             // Only for an anchored account: an unanchored one is never in the total, and a switch
             // saying "counted" over the red line saying it is not would be the page contradicting
-            // itself. The same switch, with the same words, as setting an asset aside.
+            // itself. The same switch, with the same words, as setting an asset aside. Over the
+            // acts, so the delete and the row it stands beside stay the page's last word.
+            Spacer(Modifier.height(Space.xxl))
             if (account.anchored) {
-                Spacer(Modifier.height(if (acts.isEmpty()) Space.xxl else Space.l))
                 SettingCard(
                     title = "توی جمع حساب بشه",
                     subtitle = bankSwitchFa(account.manual || BuildConfig.LITE),
@@ -574,21 +566,27 @@ internal fun BankPage(
                     onChange = onToggle,
                     badge = { BankLogo(account.bank, size = 44.dp) },
                 )
+                Spacer(Modifier.height(Space.l))
             }
 
+            // The acts: while the field is open its own pills are the correction, so the row that
+            // opened it steps out rather than offering the same act twice.
+            //
             // Forgetting the account is the last word on a balance read wrong: on the page, where she
             // looks for it, never a stray tap on a row she is only reading. Two taps, as for deleting a
             // holding: a balance anchored by hand is a number nothing can rebuild, so the first tap
             // only names what is lost.
-            Spacer(Modifier.height(Space.l))
-            BinButton(
-                rememberArmed(account.key),
-                "حذف حساب",
+            Acts(
+                listOfNotNull(
+                    Act("اصلاح موجودی", ActGlyph.PENCIL) { fixing = true }.takeIf { !fixing },
+                    onOpenSms?.let { Act("دیدن پیامک‌ها", ActGlyph.MAIL, onClick = it) },
+                ),
+                deleteKey = account.key,
+                deleteLabel = "حذف حساب",
                 // Nothing restarts a bank she keeps by hand; the number she wrote just goes.
                 armedLabel = if (account.manual) "موجودی‌ای که نوشتی پاک می‌شه؛ برای حذف دوباره بزن"
                 else "موجودیش از صفر شروع می‌شه؛ برای حذف دوباره بزن",
-                onConfirmed = onForget,
-                modifier = Modifier.align(Alignment.End),
+                onDelete = onForget,
             )
         }
     }

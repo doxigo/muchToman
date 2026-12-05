@@ -274,38 +274,48 @@ by the colour of its words alone (the 2026-12 audit that wrote this section).
 | **Way out** | leaving without it: «انصراف», «فعلاً نه», «بعداً», «برگرد» | `TONAL` pill, `block`, under the commit |
 | **In-place act** | works on one line of the surface: «تغییر نرخ», «اضافه یا کم کردن» | `TONAL` pill, 44dp, ending that line |
 | **Object act** | something else to do with the thing the surface is about: «ویرایش قسط», «به کسی قرض دادم», «خریدمش», «جداش کن» | a row in the act band (`Acts`) |
-| **Delete** | removing that thing | the bin (`BinButton`), a button of its own at the far end, last on the surface |
+| **Delete** | removing that thing | the bin, a button of its own at the far end of the foot's last wide thing (`BinPair`) |
 | **Door** | leads somewhere else: a tab, a room of تنظیمات, the backup reminder | a card or band row with a chevron, a `primaryContainer` disc where it has one; never a pill |
 | **Dismiss** | putting the surface away | a sheet: its handle (a button, «بستن»), the scrim, Back; a page: «برگشت», a 44dp `TONAL` pill ending the title line |
 
 **A surface ends in at most two full-width pills: the commit and its way out.** Nothing else is a
 pill down there. Whatever else can be done with the thing — and its delete — comes after them as
-`Acts` (`SheetActs` on a sheet, `.acts`), a section's air (`Space.xxl`) under the answer: the acts
-as rows of one band, each a pen mark on a 44dp disc, its name, and a chevron when it opens a sheet
-or a step (`door`; an act that happens here and now, «یکی‌اش کن», has none). A name wraps; it never
-ellipsises. On a page the band is `surface` with a `surfaceContainerHighest` disc; on a sheet,
+`Acts` (`SheetActs` on a sheet, `.acts`) — `Space.m` under a sheet's pills, the same gap the bin
+keeps from its companion, so pills and rows are one foot; a section's air (`Space.xxl`) where they
+follow content instead (a page, a plan's schedule, a picker's list): the acts
+as rows of one band, each a pen mark on a 36dp disc, its name, and a chevron when it opens a sheet
+or a step (`door`; an act that happens here and now, «یکی‌اش کن», has none). A row is exactly as tall as
+the pill that saves, and so is the bin and the armed question — one token, `BlockHeight` /
+`--block` (52dp), with the row's 16sp — so the foot reads as one family and cannot drift apart. A name
+wraps; it never ellipsises. On a page the band is `surface` with a `surfaceContainerHighest` disc; on a sheet,
 where `surface` is all but the sheet's own ground, it is `surfaceVariant` with the tonal wash for
 its disc (`LocalOnSheet`, `.sheet .acts`). There is no overflow menu: an act hidden behind «⋯»
 costs a tap to find out it exists.
 
 **The delete is the bin: a button of its own, never a row among rows or a pill among pills.** Error
-ink on the delete's own wash (`dangerWash()`, `--danger-wash`), the group's corner, always at the far
-end of the foot, so it is the same object in the same place wherever she meets it.
-- **Beside the act row, when there is exactly one** («ویرایش قسط», «به کسی قرض دادم», «خریدمش»,
-  «ویرایش اسم و قرار»): the row narrows, `Space.m` of ground, then the bin, 64dp wide and as tall
-  as the row. Two buttons, two surfaces; the gap is ground, not a hairline inside one band. Here it
-  is the mark alone, and its name («حذف این قسط») is its accessible name.
-- **Alone, with its name in words, everywhere else**: under a save with no act row (budget, goal,
-  cheque, category, a loan's line) it stands `Space.xxl` under the commit, 48dp tall and only as
-  wide as «حذف این بودجه» — a section away from «ذخیره» and nothing like its shape, so a slip from
-  one does not land on the other. Under a band of several rows (a transaction's page) or after a
-  switch (a bank's) it stands `Space.l` under them the same way: there is no one row for it to sit
-  beside, and where it has the room it says what it is.
+ink on the delete's own wash (`dangerWash()`, `--danger-wash`), the group's corner, the mark alone
+with its name («حذف این قسط») as its accessible name. It is the same object in the same place on
+every surface that can delete: **at the far end of the last wide thing in the foot** (`BinPair`),
+which narrows for it — `Space.m` of ground between them, the bin 64dp wide and as tall as its
+companion. Two buttons, two surfaces; the gap is ground, not a hairline inside one band.
+- **An act row, where the surface has one** («ویرایش قسط», «به کسی قرض دادم», «خریدمش», «ویرایش اسم
+  و قرار»). Where it has several (a transaction's page, a bank's) the others keep their band and the
+  last stands `Space.s` under it with the bin, so the band never gets a notch cut out of it.
+- **The way out, where there is no act row but two pills** (a category: beside «انصراف», the further
+  of the two from the one that saves).
+- **The save, where it is the only wide thing** (budget, goal, cheque, a loan's line, a holding that
+  cannot be lent). The commit stays the one green pill; the bin is nothing like its shape or colour,
+  and what guards a slip is the gap and the two taps (below), not distance.
+- **Nothing to stand beside** (a bank's page while its balance field is open and no other row is
+  left): the bin stands alone at the far end and says its name in words. This is the only place it carries words unarmed.
+
+A switch that belongs to the thing (a bank's «توی جمع حساب بشه») sits over the acts, so the bin and
+its companion stay the surface's last line.
 
 **Pills share a row only as equal answers to one question** — «آره / لازم بود / نه», «اضافه کن /
 کم کن», a person's two moves — in equal cells, short words. A commit and its way out stack: their
-labels are sentences («برگردون به همونی که پیامک گفته») and big text must wrap, not cut. A commit
-never shares a row with anything that loses something.
+labels are sentences («برگردون به همونی که پیامک گفته») and big text must wrap, not cut. The one
+thing a commit shares a row with that is not such an answer is the bin, on the terms above.
 
 **A list's way to grow is its own last row** (`ListAddRow`, `ListAdd`): the pen's «+» where the
 radios and ticks stand and the words in `primary` — «یه نفر تازه» under the people, «قسط یا خرج
@@ -315,11 +325,13 @@ It is one more answer to the list's question, so it is not a pill under the list
 «+» on one. Under rows that lead with دفتر's disc the «+» takes the disc's slot instead.
 
 **Losing something is two taps, in one of two forms, and both say the consequence.** Deleting the
-thing a surface is about is the bin: the first tap fills it with `error` and turns it into the
-question, in words («مطمئنی؟ برای حذف دوباره بزن», or what goes: «موجودی‌ای که نوشتی پاک می‌شه؛ برای
-حذف دوباره بزن»). Beside an act row it takes the row's place to say it — the bin still at the far
-end, where the first tap found it, so the second tap is the same place — and the row is back the
-moment it stands down. Where losing something *is* the surface's answer — «بستن بدون ذخیره»,
+thing a surface is about is the bin: the first tap fills it with `error` and its companion gives
+way to the question, in words on the delete's wash («مطمئنی؟ برای حذف دوباره بزن», or what goes:
+«موجودی‌ای که نوشتی پاک می‌شه؛ برای حذف دوباره بزن»). **Only the bin confirms**, where the first tap
+found it. The words are not a button: a thumb that slipped off «ذخیره» onto the bin and reaches
+back for the save lands on them, and that stands the delete down like any other tap elsewhere —
+which is what makes it safe for the bin to sit beside a save. The companion is back the moment it
+stands down. Where losing something *is* the surface's answer — «بستن بدون ذخیره»,
 restoring a backup over the ledger, joining another family, removing a member, clearing duplicate
 budgets from inside their card — it is a `DANGER` pill armed by `ArmedButton` the same way. The
 armed words are a live region on both. Red is never the only signal at the step that deletes: the

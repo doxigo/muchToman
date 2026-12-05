@@ -1543,7 +1543,9 @@ private fun BudgetSheet(
                 support = todayRial?.let {
                     if (unitType == null) faWordsToman(tomanOf(it)).orEmpty() else installmentUnitTodayFa(it)
                 },
-                modifier = Modifier.padding(top = if (offered.isNotEmpty()) Space.s else 0.dp),
+                // Clear of the chips: the field's label rides its top edge, and at a chip's own gap it
+                // read as one more line of them.
+                modifier = Modifier.padding(top = if (offered.isNotEmpty()) Space.xl else 0.dp),
             )
 
             if (hasHousehold) {
@@ -1575,30 +1577,31 @@ private fun BudgetSheet(
                 }
             }
             Spacer(Modifier.height(Space.xl))
-            PillButton(
-                if (editing != null) "ذخیره تغییرات" else "ذخیره بودجه",
-                {
-                    // Never dimmed — a dead button explains nothing — so a tap that cannot save
-                    // raises the words under whatever is missing. Focus lets go first: the
-                    // keyboard was covering them. A clash is already said above, in error ink.
-                    focus.clearFocus()
-                    tried = true
-                    val cap = capRial ?: return@PillButton
-                    if (!chosen || conflicts.isNotEmpty()) return@PillButton
-                    val unitId = unitType?.id.orEmpty()
-                    val inIt = unitAmount ?: 0.0
-                    if (editing != null) {
-                        close { onUpdate(period, cap, shared, unitId, inIt) }
-                    } else {
-                        close { onSave(picked.takeUnless { wantsTotal }, period, cap, shared, unitId, inIt) }
-                    }
-                },
-                Modifier.fillMaxWidth(),
-                voice = ButtonVoice.PRIMARY,
-                block = true,
-            )
-
-            if (editing != null) SheetDelete("حذف این بودجه") { close(onDelete) }
+            // The delete beside the save, a gap between them and two taps of its own ([BinPair]).
+            BinPair("حذف این بودجه", { close(onDelete) }.takeIf { editing != null }) {
+                PillButton(
+                    if (editing != null) "ذخیره تغییرات" else "ذخیره بودجه",
+                    {
+                        // Never dimmed — a dead button explains nothing — so a tap that cannot save
+                        // raises the words under whatever is missing. Focus lets go first: the
+                        // keyboard was covering them. A clash is already said above, in error ink.
+                        focus.clearFocus()
+                        tried = true
+                        val cap = capRial ?: return@PillButton
+                        if (!chosen || conflicts.isNotEmpty()) return@PillButton
+                        val unitId = unitType?.id.orEmpty()
+                        val inIt = unitAmount ?: 0.0
+                        if (editing != null) {
+                            close { onUpdate(period, cap, shared, unitId, inIt) }
+                        } else {
+                            close { onSave(picked.takeUnless { wantsTotal }, period, cap, shared, unitId, inIt) }
+                        }
+                    },
+                    Modifier.fillMaxWidth(),
+                    voice = ButtonVoice.PRIMARY,
+                    block = true,
+                )
+            }
         }
     }
 }
@@ -1702,7 +1705,9 @@ private fun GoalSheet(
                 support = todayRial?.let {
                     if (unitType == null) faWordsToman(tomanOf(it)).orEmpty() else installmentUnitTodayFa(it)
                 },
-                modifier = Modifier.padding(top = if (offered.isNotEmpty()) Space.s else 0.dp),
+                // Clear of the chips: the field's label rides its top edge, and at a chip's own gap it
+                // read as one more line of them.
+                modifier = Modifier.padding(top = if (offered.isNotEmpty()) Space.xl else 0.dp),
             )
 
             SheetLabel("تا کِی؟")
@@ -1750,28 +1755,29 @@ private fun GoalSheet(
             }
 
             Spacer(Modifier.height(Space.xl))
-            PillButton(
-                if (editing != null) "ذخیره تغییرات" else "ذخیره هدف",
-                {
-                    // Never dimmed: a tap that cannot save says why, as [BudgetSheet]'s does.
-                    focus.clearFocus()
-                    tried = true
-                    val target = targetRial ?: return@PillButton
-                    if (name.isBlank()) return@PillButton
-                    val unitId = unitType?.id.orEmpty()
-                    val inIt = unitAmount ?: 0.0
-                    if (editing != null) {
-                        close { onUpdate(name.trim(), target, horizon, shared, unitId, inIt) }
-                    } else {
-                        close { onSave(name.trim(), target, horizon ?: GoalHorizon.HALF, shared, unitId, inIt) }
-                    }
-                },
-                Modifier.fillMaxWidth(),
-                voice = ButtonVoice.PRIMARY,
-                block = true,
-            )
-
-            if (editing != null) SheetDelete("حذف این هدف") { close(onDelete) }
+            // The delete beside the save, a gap between them and two taps of its own ([BinPair]).
+            BinPair("حذف این هدف", { close(onDelete) }.takeIf { editing != null }) {
+                PillButton(
+                    if (editing != null) "ذخیره تغییرات" else "ذخیره هدف",
+                    {
+                        // Never dimmed: a tap that cannot save says why, as [BudgetSheet]'s does.
+                        focus.clearFocus()
+                        tried = true
+                        val target = targetRial ?: return@PillButton
+                        if (name.isBlank()) return@PillButton
+                        val unitId = unitType?.id.orEmpty()
+                        val inIt = unitAmount ?: 0.0
+                        if (editing != null) {
+                            close { onUpdate(name.trim(), target, horizon, shared, unitId, inIt) }
+                        } else {
+                            close { onSave(name.trim(), target, horizon ?: GoalHorizon.HALF, shared, unitId, inIt) }
+                        }
+                    },
+                    Modifier.fillMaxWidth(),
+                    voice = ButtonVoice.PRIMARY,
+                    block = true,
+                )
+            }
         }
     }
 }
@@ -1928,7 +1934,9 @@ internal fun InstallmentSheet(
                 support = todayRial?.let {
                     if (unitType == null) faWordsToman(tomanOf(it)).orEmpty() else installmentUnitTodayFa(it)
                 },
-                modifier = Modifier.padding(top = if (offered.isNotEmpty()) Space.s else 0.dp),
+                // Clear of the chips: the field's label rides its top edge, and at a chip's own gap it
+                // read as one more line of them.
+                modifier = Modifier.padding(top = if (offered.isNotEmpty()) Space.xl else 0.dp),
             )
             // What the edit does to the whole and to what is behind: the amount counts for every due.
             change?.let {
@@ -2303,23 +2311,24 @@ internal fun ChequeSheet(
             )
 
             Spacer(Modifier.height(Space.xl))
-            PillButton(
-                if (editing != null) "ذخیره تغییرات" else "ذخیره چک",
-                {
-                    // Never dimmed: a tap that cannot save says why, as [BudgetSheet]'s does.
-                    focus.clearFocus()
-                    tried = true
-                    val rial = amountRial ?: return@PillButton
-                    val day = due ?: return@PillButton
-                    val from = bank ?: return@PillButton
-                    close { onSave(name.trim(), rial, day, from) }
-                },
-                Modifier.fillMaxWidth(),
-                voice = ButtonVoice.PRIMARY,
-                block = true,
-            )
-
-            if (editing != null) SheetDelete("حذف این چک") { close(onDelete) }
+            // The delete beside the save, a gap between them and two taps of its own ([BinPair]).
+            BinPair("حذف این چک", { close(onDelete) }.takeIf { editing != null }) {
+                PillButton(
+                    if (editing != null) "ذخیره تغییرات" else "ذخیره چک",
+                    {
+                        // Never dimmed: a tap that cannot save says why, as [BudgetSheet]'s does.
+                        focus.clearFocus()
+                        tried = true
+                        val rial = amountRial ?: return@PillButton
+                        val day = due ?: return@PillButton
+                        val from = bank ?: return@PillButton
+                        close { onSave(name.trim(), rial, day, from) }
+                    },
+                    Modifier.fillMaxWidth(),
+                    voice = ButtonVoice.PRIMARY,
+                    block = true,
+                )
+            }
         }
     }
 }
@@ -2444,6 +2453,7 @@ internal fun InstallmentPaymentsSheet(
                 if (progress.plan.isBill) "حذف این خرج ثابت" else "حذف این قسط",
                 deleteKey = progress.plan.id,
                 onDelete = { close(onDelete) },
+                section = true,
             )
             Spacer(Modifier.height(Space.l))
         }
@@ -2858,6 +2868,7 @@ internal fun InstallmentLinkSheet(
                         Act("از «${it.plan.nameFa}» جداش کن", ActGlyph.UNLINK, door = false) { close { onLink(null); onDismiss() } }
                     },
                 ),
+                section = true,
             )
         }
     }

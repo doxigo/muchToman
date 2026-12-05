@@ -1972,6 +1972,9 @@ internal enum class ButtonVoice {
  * [lead] is a pen mark before the label, in the label's ink — the «+» and «−» of a holding's
  * adjust, drawn as every other mark is rather than typed as a «＋» glyph.
  */
+/** The foot's one height: the pill that saves, the act row under it and the bin beside either. */
+internal val BlockHeight = 52.dp
+
 @Composable
 internal fun PillButton(
     label: String,
@@ -1984,7 +1987,7 @@ internal fun PillButton(
 ) {
     // Two sizes and no others (DESIGN.md § Buttons): every sheet once picked its own height.
     val fontSize = if (block) 16.sp else 14.sp
-    val minHeight = if (block) 52.dp else 44.dp
+    val minHeight = if (block) BlockHeight else 44.dp
     val fill = when (voice) {
         ButtonVoice.PRIMARY -> Cta.fill
         ButtonVoice.TONAL -> inkWash()

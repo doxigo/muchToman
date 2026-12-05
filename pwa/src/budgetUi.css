@@ -5,6 +5,9 @@
 .mt-m { margin-top: var(--m); }
 .mt-l { margin-top: var(--l); }
 .mb-m { margin-bottom: var(--m); }
+/* A field under the unit chips: its label rides its top edge, so it stands clear of them by more than
+   a chip's own gap, or the label reads as one more line of chips. */
+.under-chips { margin-top: calc(var(--xl) + var(--s)); }
 
 /* SectionLabel: the band title, with the optical inset that keeps it inside a 22px corner. */
 .plan-section { font-size: calc(15px * var(--text)); font-weight: 800; color: var(--on-bg); padding: var(--xxl) var(--xs) var(--m); }

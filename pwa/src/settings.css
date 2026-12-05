@@ -24,24 +24,34 @@ button.set-row:disabled { cursor: default; }
    air over it. On a sheet `surface` is all but the sheet's own ground, so the band is a panel's there
    and the disc a wash of ink on it. */
 .acts { margin-top: var(--xxl); }
+/* Under a sheet's commit they are one foot with it: as close as the bin stands to its companion. */
+.sheet-actions + .acts { margin-top: var(--m); }
 .sheet .acts > .set-band { background: var(--surface-variant); }
 .sheet .acts .set-disc { background: var(--wash); }
-/* The delete (editsUi.tsx BinButton): a button of its own on the delete's ground, at the far end.
-   Alone it says its name; armed it is filled with error and is the question. */
-.bin { display: flex; align-items: center; justify-content: center; gap: var(--s); width: fit-content; max-width: 100%; min-width: 64px; min-height: 48px; margin-inline-start: auto; padding: var(--s) var(--l); border: 0; border-radius: var(--r-group); background: var(--danger-wash); color: var(--error); font: inherit; font-size: calc(15px * var(--text)); font-weight: 700; line-height: 1.45; text-align: start; transition: background var(--fast) var(--enter), color var(--fast) var(--enter); }
+/* An act's row is the height of the pill above it: a 36px disc, the block pill's type. */
+.set-row.act { min-height: var(--block); padding: var(--s) var(--m); }
+.set-row.act .set-disc { width: 36px; height: 36px; }
+.set-row.act .set-title { font-size: calc(16px * var(--text)); }
+.set-row.act + .set-row.act::before { inset-inline-start: calc(var(--m) + 36px + var(--m)); }
+/* The rest of the acts keep their band; the last stands a step under it, beside the bin. */
+.acts > .set-band + .pair { margin-top: var(--s); }
+/* A page's own band first (a bank's switch), then its acts. */
+.acts > .acts { margin-top: 0; }
+.acts > .set-band + .acts { margin-top: var(--l); }
+/* The delete, the same pair everywhere (editsUi.tsx BinPair): something wide, a gap of ground, the
+   bin. Armed, the words stand where the companion did and only the bin, now filled, confirms. */
+.pair { display: flex; align-items: stretch; gap: var(--m); }
+.pair-wide { flex: 1; min-width: 0; }
+.pair.armed > .pair-wide { display: none; }
+.bin-ask { flex: 1; min-width: 0; min-height: var(--block); margin: 0; padding: var(--s) var(--l); display: flex; align-items: center; border-radius: var(--r-group); background: var(--danger-wash); color: var(--error); font-size: calc(16px * var(--text)); font-weight: 700; line-height: 1.45; }
+.bin-ask:empty { display: none; }
+.bin { flex: none; display: flex; align-items: center; justify-content: center; gap: var(--s); width: 64px; min-height: var(--block); padding: 0; border: 0; border-radius: var(--r-group); background: var(--danger-wash); color: var(--error); font: inherit; font-size: calc(15px * var(--text)); font-weight: 700; line-height: 1.45; text-align: start; transition: background var(--fast) var(--enter), color var(--fast) var(--enter); }
 .bin > svg { flex: none; }
-.bin > span:empty { display: none; }
 .bin:active { transform: scale(.97); }
-.bin.armed { background: var(--error); color: var(--on-error); }
-.set-band + .bin { margin-top: var(--l); }
-/* Beside the one act row: the row narrows, a gap, then the bin as tall as the row. Armed, the bin
-   takes the row's place to say the question, and the row is back when it stands down. */
-.acts.beside { display: flex; align-items: stretch; gap: var(--m); }
-.acts.beside > .set-band { flex: 1; min-width: 0; }
-.acts.beside > .bin { flex: none; width: 64px; min-height: 76px; margin: 0; padding: 0; }
-.acts.beside.armed > .set-band { display: none; }
-/* The bin stays at the far end, where the first tap found it; the words lead. */
-.acts.beside.armed > .bin { flex: 1; width: auto; flex-direction: row-reverse; justify-content: space-between; gap: var(--m); padding: var(--l); font-size: calc(17px * var(--text)); }
+.pair.armed > .bin, .bin.armed { background: var(--error); color: var(--on-error); }
+/* Nothing to stand beside: at the far end, with its name. */
+.bin.alone { width: fit-content; max-width: 100%; margin-inline-start: auto; padding: var(--s) var(--l); }
+.set-band + .bin.alone { margin-top: var(--l); }
 .set-row[role="switch"] > .switch { pointer-events: none; }
 .set-row[role="switch"]:disabled > .switch { opacity: .38; }
 

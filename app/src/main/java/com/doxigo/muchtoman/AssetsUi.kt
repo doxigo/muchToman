@@ -1713,56 +1713,60 @@ internal fun EditSheet(
 
             Spacer(Modifier.height(Space.xl))
             val fetching = source == AmountSource.WALLET && walletBusy
-            PillButton(
-                when {
-                    fetching -> "در حال گرفتن موجودی…"
-                    source == AmountSource.MANUAL && linkedWallet != null -> "ذخیره مقدار دستی"
-                    source == AmountSource.MANUAL -> "ذخیره"
-                    linkedSelection -> "گرفتن دوباره موجودی"
-                    else -> "چک و ذخیره"
-                },
-                {
-                    // Never greyed out for an unfinished form — a dead button explains nothing —
-                    // so a tap that cannot save puts the reason under the field, with the
-                    // keyboard out of its way.
-                    focus.clearFocus()
-                    // After the amount, never before: a name is written onto a row by its key,
-                    // and while adding there is no such row until this save makes one.
-                    val picked = car
-                    val pickedToman = carToman
-                    if (picked != null && pickedToman != null) {
-                        if (paid.ok(today)) close { onSaveCar(picked, pickedToman); nameIt(); paidIt() }
-                    } else if (source == AmountSource.MANUAL) {
-                        manualSubmitted = true
-                        if (manualAmount != null && paid.ok(today)) {
-                            close { onSaveManual(if (inMoney) tomanOfShown(manualAmount) else manualAmount); nameIt(); paidIt() }
+            // The delete is the bin at the far end of the foot's last wide thing ([BinPair]): the lend
+            // row when this drawer can be lent out of, the save otherwise. One stray tap must not
+            // erase a holding, so its first tap only asks.
+            val remove = { close(onDelete) }.takeIf { current != null }
+            BinPair("حذف این دارایی", remove.takeIf { onLend == null }) {
+                PillButton(
+                    when {
+                        fetching -> "در حال گرفتن موجودی…"
+                        source == AmountSource.MANUAL && linkedWallet != null -> "ذخیره مقدار دستی"
+                        source == AmountSource.MANUAL -> "ذخیره"
+                        linkedSelection -> "گرفتن دوباره موجودی"
+                        else -> "چک و ذخیره"
+                    },
+                    {
+                        // Never greyed out for an unfinished form — a dead button explains nothing —
+                        // so a tap that cannot save puts the reason under the field, with the
+                        // keyboard out of its way.
+                        focus.clearFocus()
+                        // After the amount, never before: a name is written onto a row by its key,
+                        // and while adding there is no such row until this save makes one.
+                        val picked = car
+                        val pickedToman = carToman
+                        if (picked != null && pickedToman != null) {
+                            if (paid.ok(today)) close { onSaveCar(picked, pickedToman); nameIt(); paidIt() }
+                        } else if (source == AmountSource.MANUAL) {
+                            manualSubmitted = true
+                            if (manualAmount != null && paid.ok(today)) {
+                                close { onSaveManual(if (inMoney) tomanOfShown(manualAmount) else manualAmount); nameIt(); paidIt() }
+                            }
+                        } else {
+                            // Never null here: the network choice always holds one of its options.
+                            val option = selectedWallet ?: return@PillButton
+                            if (walletAddress.isBlank()) {
+                                localWalletError = "آدرس عمومی کیف پول رو وارد کن."
+                            } else if (!isWalletAddressFormatValid(option.network, walletAddress)) {
+                                localWalletError = "این آدرس با شبکه انتخاب‌شده جور نیست."
+                            } else if (paid.ok(today)) { // otherwise the purchase fields say why, under themselves
+                                onSaveWallet(option, walletAddress.trim()) { nameIt(); paidIt(); close(onDismiss) }
+                            }
                         }
-                    } else {
-                        // Never null here: the network choice always holds one of its options.
-                        val option = selectedWallet ?: return@PillButton
-                        if (walletAddress.isBlank()) {
-                            localWalletError = "آدرس عمومی کیف پول رو وارد کن."
-                        } else if (!isWalletAddressFormatValid(option.network, walletAddress)) {
-                            localWalletError = "این آدرس با شبکه انتخاب‌شده جور نیست."
-                        } else if (paid.ok(today)) { // otherwise the purchase fields say why, under themselves
-                            onSaveWallet(option, walletAddress.trim()) { nameIt(); paidIt(); close(onDismiss) }
-                        }
-                    }
-                },
-                Modifier.fillMaxWidth(),
-                voice = ButtonVoice.PRIMARY,
-                // Only while a balance is being fetched, and the label says so: a second tap
-                // would send the same address again.
-                enabled = !fetching,
-                block = true,
-            )
+                    },
+                    Modifier.fillMaxWidth(),
+                    voice = ButtonVoice.PRIMARY,
+                    // Only while a balance is being fetched, and the label says so: a second tap
+                    // would send the same address again.
+                    enabled = !fetching,
+                    block = true,
+                )
+            }
 
-            // Lent out of this very drawer, and beside it the delete, a button of its own: one stray tap must
-            // not erase a holding, so its first tap only asks.
             SheetActs(
                 listOfNotNull(onLend?.let { lend -> Act("به کسی قرض دادم", ActGlyph.LEND) { close(lend) } }),
                 "حذف این دارایی",
-                onDelete = { close(onDelete) }.takeIf { current != null },
+                onDelete = remove.takeIf { onLend != null },
             )
 
             Spacer(Modifier.height(Space.l))

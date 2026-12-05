@@ -21,7 +21,7 @@ import { CAR_ID } from './cars';
 import { CarPicker, CarSection } from './carsUi';
 import { bankCaptionFa, bankStaleDays, bankStaleFa, bankSwitchFa, useLedger } from './derived';
 import type { BankAccountView } from './derived';
-import { ActRow, BinButton, SheetActs } from './editsUi';
+import { Acts, BinPair, SheetActs } from './editsUi';
 import { adjustOutcomeFa, adjustedField, bidi, faAgo, faCompact, faHeld, faNumber, faWords, faWordsToman, fieldNumber, parseAmount, tomanOf, trimNumber, moneyUnit, shownOf, tomanOfShown, showRial, today } from './format';
 import { MinusMark, PlusMark } from './icons';
 import { DAY_MS } from './jalali';
@@ -35,7 +35,7 @@ import { PaidSection, usePaidDraft } from './paidUi';
 import { SettingCard } from './settings';
 import { RateTrend } from './rateTrend';
 import { pref, textSize, useData } from './state';
-import { AmountField, PillButton, Screen, SegmentedChoice, Sheet, SheetLabel, SheetTitle, TextField, useArmed, useChangedSinceOpen } from './ui';
+import { AmountField, PillButton, Screen, SegmentedChoice, Sheet, SheetLabel, SheetTitle, TextField, useChangedSinceOpen } from './ui';
 import './home.css';
 
 // ---- shared row pieces ------------------------------------------------------------------------
@@ -283,6 +283,8 @@ function EditHoldingSheet(props: { typeId: string; holdingKey: string }) {
   const inMoney = valuedInToman(type);
   const current = holding == null ? null : inMoney ? shownOf(holding.amount) : holding.amount;
   const linkedWallet = holding?.wallet ?? null;
+  // Lent out of this very drawer: only what she counts by hand, a wallet's figure is the chain's.
+  const lend = holding != null && holding.wallet == null && holding.amount > 0;
   const walletOptions: WalletOption[] = [];
   for (const o of [...type.wallets, ...(linkedWallet ? [{ network: linkedWallet.network, networkFa: linkedWallet.networkFa, contract: linkedWallet.contract }] : [])]) {
     if (!walletOptions.some((w) => w.network === o.network)) walletOptions.push(o);
@@ -576,18 +578,19 @@ function EditHoldingSheet(props: { typeId: string; holdingKey: string }) {
         <div class="sheet-actions">
           {/* Disabled only while a balance is being fetched, and the label says so: a second tap
               would send the same address again. */}
-          <PillButton voice="primary" block disabled={fetching} onClick={save}
-            label={fetching ? 'در حال گرفتن موجودی…' : source === 'MANUAL' && linkedWallet ? 'ذخیره مقدار دستی'
-              : source === 'MANUAL' ? 'ذخیره' : linkedSelection ? 'گرفتن دوباره موجودی' : 'چک و ذخیره'} />
+          <BinPair id={key} label="حذف این دارایی" onDelete={current != null && !lend ? remove : undefined}>
+            <PillButton voice="primary" block disabled={fetching} onClick={save}
+              label={fetching ? 'در حال گرفتن موجودی…' : source === 'MANUAL' && linkedWallet ? 'ذخیره مقدار دستی'
+                : source === 'MANUAL' ? 'ذخیره' : linkedSelection ? 'گرفتن دوباره موجودی' : 'چک و ذخیره'} />
+          </BinPair>
         </div>
 
         {/* Lent out of this very drawer: the move sheet starts on this asset and asks who (loansUi.tsx).
             Only what she counts by hand — a wallet's figure is the chain's, not hers to move.
-            One stray tap must not erase a holding: the delete's first only asks. */}
-        <SheetActs
-          acts={[holding != null && holding.wallet == null && holding.amount > 0
-            && { title: 'به کسی قرض دادم', glyph: 'LEND', onClick: () => openSheet('loanMove', { giving: true, typeId }) }]}
-          deleteLabel="حذف این دارایی" onDelete={current != null ? remove : undefined} />
+            One stray tap must not erase a holding: the delete's first only asks. The bin stands beside
+            this row, or beside the save above when there is no such row. */}
+        <SheetActs id={key} acts={[lend && { title: 'به کسی قرض دادم', glyph: 'LEND', onClick: () => openSheet('loanMove', { giving: true, typeId }) }]}
+          deleteLabel="حذف این دارایی" onDelete={current != null && lend ? remove : undefined} />
         <div style={{ height: 'var(--l)' }} />
       </div>
     </Sheet>
@@ -737,8 +740,8 @@ function BankFigure({ toman, struck }: { toman: number; struck: boolean }) {
 
 /**
  * One account's own page (BanksUi.kt BankPage): the figure, how fresh it is, and everything that acts on it —
- * the reading on top, the acts as bands at the foot, the delete last as the bin with its name, two taps, its
- * armed line naming what goes, as a transaction's page and a person's end. The switch is the settings
+ * the reading on top, the acts as bands at the foot, the delete last as the bin beside the last of them, two
+ * taps, its armed line naming what goes, as a transaction's page and a person's end. The switch is the settings
  * page's bank row, so the one switch reads the same in both places it lives. No «دیدن پیامک‌ها»: the
  * browser has no inbox to open.
  */
@@ -749,7 +752,6 @@ function BankAccountPage({ accountKey }: { accountKey: string }) {
   const [draft, setDraft] = useState('');
   // Raised by a save tap with nothing typed: the field's own words only speak over a malformed figure.
   const [missingDraft, setMissingDraft] = useState(false);
-  const forgetting = useArmed(accountKey);
   const account = view.bankAccounts.find((a) => a.key === accountKey);
   // Forgotten from its own foot, which closes this page with it.
   if (!account) return null;
@@ -803,8 +805,6 @@ function BankAccountPage({ accountKey }: { accountKey: string }) {
         </div>
       )}
       <div class="acts">
-        {/* While the field is open its own pills are the correction, so the row that opened it steps out. */}
-        {!fixing && <div class="set-band"><ActRow title="اصلاح موجودی" glyph="PENCIL" onClick={() => setFixing(true)} /></div>}
         {/* Only for an anchored account: an unanchored one is never counted, and a switch saying
             "counted" over the red line saying it is not would be the page contradicting itself. */}
         {account.anchored && (
@@ -813,9 +813,12 @@ function BankAccountPage({ accountKey }: { accountKey: string }) {
               onChange={toggle} badge={<BankLogo bank={account.bank} size={44} />} />
           </div>
         )}
-        {/* On the page, where she looks for it, never a stray tap on a row she is only reading. Nothing
-            restarts a bank she keeps by hand; the number she wrote just goes. */}
-        <BinButton two={forgetting} label="حذف حساب" onConfirmed={forget}
+        {/* The act, and beside it the delete: on the page, where she looks for it, never a stray tap on a
+            row she is only reading. While the field is open its own pills are the correction, so the row
+            that opened it steps out and the bin says its own name. Nothing restarts a bank she keeps by
+            hand; the number she wrote just goes. */}
+        <Acts id={account.key} acts={[!fixing && { title: 'اصلاح موجودی', glyph: 'PENCIL', onClick: () => setFixing(true) }]}
+          deleteLabel="حذف حساب" onDelete={forget}
           armedLabel={account.manual ? 'موجودی‌ای که نوشتی پاک می‌شه؛ برای حذف دوباره بزن' : 'موجودیش از صفر شروع می‌شه؛ برای حذف دوباره بزن'} />
       </div>
     </Screen>

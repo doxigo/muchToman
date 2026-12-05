@@ -78,7 +78,7 @@ import { CategoryDisc, ledgerMarkFa } from './timeline';
 import {
   AmountField, ArmedButton, ListAdd, Panel, PillButton, Screen, SegmentedChoice, Sheet, SheetLabel, SheetTitle, SuggestionStrip,
   SignedFigure, TextField, useChangedSinceOpen } from './ui';
-import { SheetActs, SheetDelete } from './editsUi';
+import { BinPair, SheetActs } from './editsUi';
 import './budgetUi.css';
 
 // ─────────────────────────── shared reads ───────────────────────────
@@ -706,7 +706,7 @@ function BudgetSheet({ id }: { id?: string }) {
 
       <SheetLabel>سقف خرج، به {unitWord}</SheetLabel>
       {offered.length > 0 && <UnitChoice units={offered} selected={unit} onSelect={setUnit} />}
-      <div class={offered.length > 0 ? 'mt-l' : undefined}>
+      <div class={offered.length > 0 ? 'under-chips' : undefined}>
         <AmountField key={unit} label={unitType ? 'مثلاً ۵۰۰' : 'مثلاً ۵ میلیون'} ariaLabel={`سقف خرج به ${unitWord}`} raw={amount}
           onRaw={setAmount} decimals={unitType ? unitType.dec : 1} words={!unitType}
           error={amount.trim() === '' ? (tried ? 'سقفش رو بنویس.' : null) : capRial == null ? UNREADABLE : null} />
@@ -733,9 +733,10 @@ function BudgetSheet({ id }: { id?: string }) {
         </>
       )}
       <div class="sheet-actions">
-        <PillButton voice="primary" block label={editing ? 'ذخیره تغییرات' : 'ذخیره بودجه'} onClick={save} />
+        <BinPair label="حذف این بودجه" onDelete={editing ? () => close(synced(paired, () => deleteGoal(editing.goal.id))) : undefined}>
+          <PillButton voice="primary" block label={editing ? 'ذخیره تغییرات' : 'ذخیره بودجه'} onClick={save} />
+        </BinPair>
       </div>
-      {editing && <SheetDelete label="حذف این بودجه" onConfirmed={() => close(synced(paired, () => deleteGoal(editing.goal.id)))} />}
     </Sheet>
   );
 }
@@ -797,7 +798,7 @@ function GoalSheet({ id }: { id?: string }) {
         error={tried && name.trim() === '' ? 'اسمش رو بنویس.' : null} />
       <SheetLabel>چقدر، به {unitWord}</SheetLabel>
       {offered.length > 0 && <UnitChoice units={offered} selected={unit} onSelect={setUnit} />}
-      <div class={offered.length > 0 ? 'mt-l' : undefined}>
+      <div class={offered.length > 0 ? 'under-chips' : undefined}>
         <AmountField key={unit} label="مبلغ هدف" ariaLabel={`مبلغ هدف به ${unitWord}`} raw={amount} onRaw={setAmount}
           decimals={unitType ? unitType.dec : 1} words={!unitType}
           error={amount.trim() === '' ? (tried ? 'مبلغش رو بنویس.' : null) : targetRial == null ? UNREADABLE : null} />
@@ -814,9 +815,10 @@ function GoalSheet({ id }: { id?: string }) {
       {paired && <WhoseChoice shared={shared} wasShared={editing?.shared === true} onChange={setShared} />}
 
       <div class="sheet-actions">
-        <PillButton voice="primary" block label={editing ? 'ذخیره تغییرات' : 'ذخیره هدف'} onClick={save} />
+        <BinPair label="حذف این هدف" onDelete={editing ? () => close(synced(paired, () => deleteGoal(editing.goal.id))) : undefined}>
+          <PillButton voice="primary" block label={editing ? 'ذخیره تغییرات' : 'ذخیره هدف'} onClick={save} />
+        </BinPair>
       </div>
-      {editing && <SheetDelete label="حذف این هدف" onConfirmed={() => close(synced(paired, () => deleteGoal(editing.goal.id)))} />}
     </Sheet>
   );
 }
@@ -900,9 +902,10 @@ function ChequeSheet({ id }: { id?: string }) {
       <SheetLabel>برای کی یا چی؟</SheetLabel>
       <TextField label="اختیاری؛ مثلاً اجاره" value={name} onInput={(v) => setName(v.slice(0, 40))} maxLength={40} />
       <div class="sheet-actions">
-        <PillButton voice="primary" block label={editing ? 'ذخیره تغییرات' : 'ذخیره چک'} onClick={save} />
+        <BinPair label="حذف این چک" onDelete={editing ? () => close(() => deleteGoal(editing.id)) : undefined}>
+          <PillButton voice="primary" block label={editing ? 'ذخیره تغییرات' : 'ذخیره چک'} onClick={save} />
+        </BinPair>
       </div>
-      {editing && <SheetDelete label="حذف این چک" onConfirmed={() => close(() => deleteGoal(editing.id))} />}
     </Sheet>
   );
 }
@@ -999,7 +1002,7 @@ function InstallmentSheet({ fromPayment, onSave, onDismiss, units = [], rates = 
       {bill && <SuggestionStrip offered={billNameSuggestions(name)} onPick={setName} />}
       <SheetLabel>{bill ? 'هر ماه چقدره' : 'هر قسط چقدره'}، به {unitWord}</SheetLabel>
       {offered.length > 0 && <UnitChoice units={offered} selected={unit} onSelect={setUnit} />}
-      <div class={offered.length > 0 ? 'mt-l' : undefined}>
+      <div class={offered.length > 0 ? 'under-chips' : undefined}>
         <AmountField key={unit} label={bill ? 'مبلغ هر ماه' : 'مبلغ هر قسط'} ariaLabel={`${bill ? 'مبلغ هر ماه' : 'مبلغ هر قسط'} به ${unitWord}`}
           raw={amount} onRaw={setAmount} decimals={unitType ? unitType.dec : 1} words={!unitType}
           error={amount.trim() === '' ? (tried ? 'مبلغش رو بنویس.' : null) : paymentRial == null ? UNREADABLE : null} />

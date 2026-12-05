@@ -1402,7 +1402,9 @@ fun TransactionScreen(
                 // Edge to edge, the keyboard is an inset like any other: without this it covered
                 // the note field and its suggestions instead of the list scrolling them above it.
                 .imePadding(),
-            contentPadding = PaddingValues(bottom = Space.xxl),
+            // The foot every page leaves under its last act (a person's, a bank's): the delete
+            // pair is never the screen's edge.
+            contentPadding = PaddingValues(bottom = Space.huge),
         ) {
             item(key = "hero") {
                 TransactionHero(

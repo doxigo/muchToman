@@ -384,13 +384,15 @@ fun CategorySheet(
                 block = true,
             )
             Spacer(Modifier.height(Space.s))
-            PillButton(
-                "انصراف",
-                { close(onDismiss) },
-                modifier = Modifier.fillMaxWidth(),
-                block = true,
-            )
-            if (editing != null) SheetDelete("حذف این دسته") { close { onDelete(); onDismiss() } }
+            // The delete beside the way out, the further of the two pills from the one that saves.
+            BinPair("حذف این دسته", { close { onDelete(); onDismiss() } }.takeIf { editing != null }) {
+                PillButton(
+                    "انصراف",
+                    { close(onDismiss) },
+                    modifier = Modifier.fillMaxWidth(),
+                    block = true,
+                )
+            }
         }
     }
 }

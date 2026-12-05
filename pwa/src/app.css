@@ -65,6 +65,8 @@
 
   --r-field: 14px; --r-card: 18px; --r-group: 22px; --r-sheet: 28px; --r-hero: 34px; --r-pill: 999px;
   --xs: 4px; --s: 8px; --m: 12px; --l: 16px; --xl: 20px; --xxl: 32px; --huge: 48px;
+  /* The foot's one height: the pill that saves, the act row under it and the bin beside either. */
+  --block: 52px;
   --enter: cubic-bezier(.05, .7, .1, 1);
   --exit: cubic-bezier(.3, 0, .8, .15);
   --fast: 180ms; --medium: 340ms;
@@ -202,7 +204,7 @@ h1, h2, h3 { margin: 0; }
 .pill:active { transform: scale(.97); }
 .pill.primary { background: var(--cta-fill); color: var(--cta-ink); }
 .pill.hero-voice { background: var(--hero-well); color: var(--hero-strong); }
-.pill.block { display: flex; width: 100%; min-height: 52px; font-size: calc(16px * var(--text)); }
+.pill.block { display: flex; width: 100%; min-height: var(--block); font-size: calc(16px * var(--text)); }
 /* An act that loses something: quiet until armed. Armed is the second tap's one loud moment. */
 .pill.danger { background: var(--danger-wash); color: var(--error); }
 .pill.armed { background: var(--error); color: var(--on-error); }

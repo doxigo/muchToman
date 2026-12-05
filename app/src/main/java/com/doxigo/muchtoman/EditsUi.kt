@@ -7,8 +7,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.IntrinsicSize
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -21,6 +21,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.Arrangement
@@ -546,9 +547,9 @@ internal fun SplitPanel(split: List<SplitPart>) {
  * mark on a disc, a name, where it stands, and the chevron to the sheet it opens. Grey discs,
  * because each acts on this row rather than leading anywhere (DESIGN.md: a green disc is a door).
  *
- * Delete is a button of its own under the band, never a row among them: the one act that loses
- * something must not sit a thumb's slip from the two that do not. Its two taps are the app's one
- * two-tap ([BinButton]) — the first turns it red and says what the second will do, and says it aloud.
+ * Delete is a button of its own, the bin beside the last row and never a row among them
+ * ([BinPair]). Its two taps are the app's one two-tap — the first fills it red and puts what the
+ * second will do in the row's place, in words and aloud.
  */
 @Composable
 internal fun TxnActs(
@@ -589,11 +590,11 @@ internal class Act(
 
 /**
  * What else can be done with the thing a page or a sheet is about, after its answer (DESIGN.md
- * § Actions): the acts as rows of one band, and the delete as a button of its own, the bin
- * ([BinButton]). Beside the act row when there is exactly one, at its far end with a gap between
- * them; under them at the far end, with its name in words, when there is no row to stand beside or
- * a band of several. Never a pill among pills, never a row among rows: the one act that loses
- * something is a different shape from everything that does not. Nothing at all when there is neither.
+ * § Actions): the acts as rows of one band, and the delete as a button of its own, the bin, beside
+ * the last of them ([BinPair]) — the others keep their band just over it. With no row to stand
+ * beside it stands alone at the far end and says its name ([BinButton]). Never a pill among pills,
+ * never a row among rows: the one act that loses something is a different shape from everything
+ * that does not. Nothing at all when there is neither.
  */
 @Composable
 internal fun Acts(
@@ -601,59 +602,98 @@ internal fun Acts(
     modifier: Modifier = Modifier,
     deleteKey: String = "",
     deleteLabel: String = "حذف این تراکنش",
-    armedLabel: String = "مطمئنی؟ برای حذف دوباره بزن",
+    armedLabel: String = ARMED_FA,
     onDelete: (() -> Unit)? = null,
 ) {
     if (acts.isEmpty() && onDelete == null) return
-    val two = rememberArmed(deleteKey)
     Column(modifier) {
-        if (onDelete != null && acts.size == 1) {
-            val act = acts.single()
-            // As tall as the row either way, so the foot does not jump when the question takes its place.
-            Row(Modifier.heightIn(min = 76.dp).height(IntrinsicSize.Min)) {
-                if (!two.on) {
-                    Box(Modifier.weight(1f)) {
-                        ActRow(act.title, act.glyph, bandShape(0, 1), false, act.onClick, act.value, act.door)
-                    }
-                    Spacer(Modifier.width(Space.m))
-                }
-                BinButton(
-                    two, deleteLabel, armedLabel, onDelete,
-                    Modifier.fillMaxHeight().then(if (two.on) Modifier.weight(1f) else Modifier.width(64.dp)),
-                    words = false,
-                )
-            }
+        val band = if (onDelete == null) acts else acts.dropLast(1)
+        band.forEachIndexed { i, act ->
+            ActRow(act.title, act.glyph, bandShape(i, band.size), i < band.size - 1, act.onClick, act.value, act.door)
+        }
+        if (onDelete == null) return@Column
+        val last = acts.lastOrNull()
+        if (last == null) {
+            BinButton(rememberArmed(deleteKey), deleteLabel, armedLabel, onDelete, Modifier.align(Alignment.End))
         } else {
-            acts.forEachIndexed { i, act ->
-                ActRow(act.title, act.glyph, bandShape(i, acts.size), i < acts.size - 1, act.onClick, act.value, act.door)
-            }
-            if (onDelete != null) {
-                if (acts.isNotEmpty()) Spacer(Modifier.height(Space.l))
-                BinButton(two, deleteLabel, armedLabel, onDelete, Modifier.align(Alignment.End))
+            if (band.isNotEmpty()) Spacer(Modifier.height(Space.s))
+            BinPair(deleteLabel, onDelete, key = deleteKey, armedLabel = armedLabel) {
+                ActRow(last.title, last.glyph, bandShape(0, 1), false, last.onClick, last.value, last.door)
             }
         }
     }
 }
 
-/** A sheet's acts: [Acts] after its commit, a section's air over them. */
+/**
+ * A sheet's acts: [Acts] under its commit, as close as the bin stands to its companion, so the
+ * pills and the rows read as one foot. A [section]'s air over them instead where they follow the
+ * sheet's content — a schedule, a list — and there is no pill to belong with.
+ */
 @Composable
 internal fun SheetActs(
     acts: List<Act>,
     deleteLabel: String = "",
     deleteKey: String = "",
     onDelete: (() -> Unit)? = null,
+    section: Boolean = false,
 ) {
-    Acts(acts, Modifier.padding(top = Space.xxl), deleteKey, deleteLabel, onDelete = onDelete)
+    Acts(acts, Modifier.padding(top = if (section) Space.xxl else Space.m), deleteKey, deleteLabel, onDelete = onDelete)
 }
 
+internal const val ARMED_FA = "مطمئنی؟ برای حذف دوباره بزن"
+
 /**
- * Delete, inside the sheet and nowhere else, well under its save: the bin with its name, at the
- * far end, the last thing there. One stray tap must not erase a decision, so the first tap only
- * turns it into the question.
+ * The delete's one place on every surface: the bin at the far end of the last wide thing in the
+ * foot — an act row, or the save (or its way out) where there is no row — which narrows for it,
+ * a gap between them. Just the [companion] when there is nothing to delete yet.
+ *
+ * The first tap takes the companion away and puts the question in its place, in words on the
+ * delete's own ground, and fills the bin. Only the bin confirms, where the first tap found it: the
+ * words are not a button, so a thumb that slipped off a save and reaches back for it stands the
+ * delete down instead of confirming it ([rememberArmed]).
  */
 @Composable
-internal fun SheetDelete(label: String, onConfirmed: () -> Unit) {
-    SheetActs(emptyList(), label, onDelete = onConfirmed)
+internal fun BinPair(
+    label: String,
+    onDelete: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+    key: String = "",
+    armedLabel: String = ARMED_FA,
+    companion: @Composable () -> Unit,
+) {
+    if (onDelete == null) {
+        Box(modifier) { companion() }
+        return
+    }
+    val two = rememberArmed(key)
+    Row(modifier.heightIn(min = BlockHeight).height(IntrinsicSize.Min)) {
+        Box(Modifier.weight(1f).fillMaxHeight()) {
+            if (two.on) {
+                // Said by the bin itself (its live region), so not a second time from here.
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .clip(RoundedCornerShape(Radius.group))
+                        .background(dangerWash())
+                        .padding(horizontal = Space.l, vertical = Space.s)
+                        .clearAndSetSemantics {},
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    Text(
+                        armedLabel,
+                        fontSize = 16.sp,
+                        lineHeight = 23.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            } else {
+                companion()
+            }
+        }
+        Spacer(Modifier.width(Space.m))
+        BinButton(two, label, armedLabel, onDelete, Modifier.width(64.dp).fillMaxHeight(), words = false)
+    }
 }
 
 /**
@@ -670,8 +710,9 @@ private fun actDisc(): Color =
     if (LocalOnSheet.current) inkWash() else MaterialTheme.colorScheme.surfaceContainerHighest
 
 /**
- * One act in the band: [IndexRow]'s anatomy with the control's grey disc. Its name wraps: a
- * sentence cut off at «برگردون به همونی که…» says nothing.
+ * One act in the band: [IndexRow]'s anatomy with the control's grey disc, at the height of the pill
+ * that saves so the foot reads as one family. Its name wraps: a sentence cut off at «برگردون به
+ * همونی که…» says nothing.
  */
 @Composable
 internal fun ActRow(
@@ -687,17 +728,18 @@ internal fun ActRow(
         Row(
             Modifier
                 .clickable(role = Role.Button, onClick = onClick)
-                .padding(Space.l),
+                .heightIn(min = BlockHeight)
+                .padding(horizontal = Space.m, vertical = Space.s),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
-                Modifier.size(44.dp).clip(CircleShape).background(actDisc()),
+                Modifier.size(36.dp).clip(CircleShape).background(actDisc()),
                 contentAlignment = Alignment.Center,
-            ) { ActIcon(glyph, MaterialTheme.colorScheme.onSurface) }
+            ) { ActIcon(glyph, MaterialTheme.colorScheme.onSurface, 20.dp) }
             Text(
                 title,
-                fontSize = 17.sp,
-                lineHeight = 24.sp,
+                fontSize = 16.sp,
+                lineHeight = 23.sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(horizontal = Space.m).weight(1f),
             )
@@ -716,25 +758,25 @@ internal fun ActRow(
                     Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
                 )
             }
         }
         if (divided) {
             HorizontalDivider(
                 color = MaterialTheme.colorScheme.outlineVariant,
-                modifier = Modifier.align(Alignment.BottomStart).padding(start = Space.l + 44.dp + Space.m),
+                modifier = Modifier.align(Alignment.BottomStart).padding(start = Space.m + 36.dp + Space.m),
             )
         }
     }
 }
 
 /**
- * The delete: a button of its own on the delete's own ground. Beside an act row it is the bin
- * alone, named for TalkBack; standing alone ([words]) it says its name. The first tap fills it with
- * `error` and turns it into the question, in words and aloud — beside a row it takes the row's
- * place to say it, the bin still where the first tap found it, and the row comes back when she taps
- * anything else or leaves it be ([rememberArmed]). A bank's [armedLabel] says what the delete loses
- * rather than only asking.
+ * The delete: a button of its own on the delete's own ground. Beside its companion ([BinPair]) it
+ * is the bin alone, named for TalkBack; with nothing to stand beside ([words]) it says its name.
+ * The first tap fills it with `error` and makes it the question — said aloud either way, and in
+ * words beside it or inside it — and it stands down when she taps anything else or leaves it be
+ * ([rememberArmed]). A bank's [armedLabel] says what the delete loses rather than only asking.
  */
 @Composable
 internal fun BinButton(
@@ -752,12 +794,10 @@ internal fun BinButton(
     val ink by animateColorAsState(
         if (two.on) scheme.onError else scheme.error, tween(Motion.fast, easing = Motion.enter), label = "binInk",
     )
-    val text = if (two.on) armedLabel else label.takeIf { words }
-    // Beside a row and armed, it is the row: the row's type and air, the bin kept at the far end.
-    val asRow = two.on && !words
+    val saying = if (two.on) armedLabel else label
     Row(
         modifier
-            .heightIn(min = 48.dp)
+            .heightIn(min = BlockHeight)
             .widthIn(min = 64.dp)
             .clip(RoundedCornerShape(Radius.group))
             .background(ground)
@@ -765,23 +805,22 @@ internal fun BinButton(
             .clickable(role = Role.Button) { two.tap(onConfirmed) }
             .semantics {
                 liveRegion = LiveRegionMode.Polite
-                if (text == null) contentDescription = label
+                if (!words) contentDescription = saying
             }
-            .padding(if (asRow) PaddingValues(Space.l) else PaddingValues(horizontal = Space.l, vertical = Space.s)),
+            .padding(horizontal = if (words) Space.l else 0.dp, vertical = Space.s),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = if (text == null) Arrangement.Center else Arrangement.spacedBy(if (asRow) Space.m else Space.s),
+        horizontalArrangement = if (words) Arrangement.spacedBy(Space.s) else Arrangement.Center,
     ) {
-        if (!asRow) ActIcon(ActGlyph.TRASH, ink)
-        text?.let {
+        ActIcon(ActGlyph.TRASH, ink, 20.dp)
+        if (words) {
             Text(
-                it,
-                fontSize = if (asRow) 17.sp else 15.sp,
-                lineHeight = if (asRow) 24.sp else 22.sp,
+                saying,
+                fontSize = 15.sp,
+                lineHeight = 22.sp,
                 fontWeight = FontWeight.Bold,
                 color = ink,
-                modifier = Modifier.weight(1f, fill = asRow),
+                modifier = Modifier.weight(1f, fill = false),
             )
         }
-        if (asRow) ActIcon(ActGlyph.TRASH, ink)
     }
 }

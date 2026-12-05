@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { randomBytes, webcrypto } from 'node:crypto';
@@ -511,6 +511,40 @@ test('a budget counts this month against its cap', async ({ page }) => {
   const card = page.getByRole('button', { name: /^خواربار،/ });
   await expect(card).toContainText('۲۵۰ هزار از ۱ میلیون');
   await expect(card).toContainText('۲۵٪');
+});
+
+test('the bin beside a save asks in words, and reaching back for the save stands it down', async ({ page }) => {
+  await onboard(page);
+  await page.getByRole('tab', { name: 'آینده' }).click();
+  await page.getByRole('button', { name: 'اولین بودجه' }).click();
+  const fresh = page.getByRole('dialog', { name: 'بودجهٔ تازه' });
+  // Nothing to delete yet, so the save has its row to itself.
+  await expect(fresh.locator('.bin')).toHaveCount(0);
+  await fresh.getByRole('button', { name: 'خواربار', exact: true }).click();
+  await fresh.getByRole('textbox', { name: 'سقف خرج به تومان' }).fill('1000000');
+  await fresh.getByRole('button', { name: 'ذخیره بودجه' }).click();
+  const card = page.getByRole('button', { name: /^خواربار،/ });
+  await card.click();
+  const sheet = page.getByRole('dialog', { name: 'ویرایش بودجه' });
+  const save = sheet.getByRole('button', { name: 'ذخیره تغییرات' });
+  // One height for the whole foot: the bin is exactly as tall as the save, and so is the question.
+  const tall = async (l: Locator) => (await l.boundingBox())!.height;
+  const height = await tall(save);
+  expect(await tall(sheet.getByRole('button', { name: 'حذف این بودجه' }))).toBe(height);
+  await sheet.getByRole('button', { name: 'حذف این بودجه' }).click();
+  // The question takes the save's place, in words; only the bin confirms it.
+  const ask = sheet.getByText('مطمئنی؟ برای حذف دوباره بزن');
+  await expect(ask).toBeVisible();
+  await expect(save).toBeHidden();
+  expect(await tall(ask)).toBe(height);
+  // A thumb going back for the save lands on the words: that is a tap elsewhere, and nothing is lost.
+  await ask.click();
+  await expect(save).toBeVisible();
+  await expect(sheet.getByRole('button', { name: 'حذف این بودجه' })).toBeVisible();
+  await sheet.getByRole('button', { name: 'حذف این بودجه' }).click();
+  await sheet.getByRole('button', { name: 'مطمئنی؟ برای حذف دوباره بزن' }).click();
+  await expect(sheet).toHaveCount(0);
+  await expect(card).toHaveCount(0);
 });
 
 test('a budget barely touched says «<۱٪», the mark left of its digit, and in words to a screen reader', async ({ page }) => {
