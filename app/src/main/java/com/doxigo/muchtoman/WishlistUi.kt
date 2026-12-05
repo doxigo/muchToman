@@ -113,6 +113,9 @@ internal fun WantedSheet(
     onBuy: (Wanted, paidRial: Long?, boughtOn: Long?) -> Unit,
     onDelete: () -> Unit,
     onDismiss: () -> Unit,
+    /** The car picker's lists, and the ask for them that only a car's sheet makes. */
+    cars: CarCatalogView = CarCatalogView(),
+    onWantCars: () -> Unit = {},
 ) {
     // A car or a house is wanted at a price she gives, in her unit, as a holding of one is.
     val inMoney = type.valuedInToman
@@ -190,6 +193,8 @@ internal fun WantedSheet(
 
             if (pickingCar) {
                 CarPicker(
+                    cars = cars,
+                    onWant = onWantCars,
                     onPick = { picked, toman -> car = picked; carToman = toman; pickingCar = false },
                     onClose = { pickingCar = false },
                 )
@@ -199,6 +204,7 @@ internal fun WantedSheet(
             if (type.id == CAR_ID) {
                 CarSection(
                     car, carToman,
+                    onWant = onWantCars,
                     onPick = { focus.clearFocus(); pickingCar = true },
                     onTypeOwn = {
                         carToman?.let { text = fieldNumber(shownOf(it)) }

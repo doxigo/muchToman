@@ -393,6 +393,16 @@ a line under it saying what each side makes the amount, and «اضافه کن» 
 pill that opened it reads «بستن». A pill may lead with a pen mark (`lead`, children on the PWA), never
 a typed «＋».
 
+**A car's price is the wallet's choice again.** «قیمتش رو چطور وارد می‌کنی؟» over «خودکار / دستی»
+(`SegmentedChoice`), the same question a coin's sheet asks about its balance, not a door row of its
+own: two ways to fill one figure is a choice, and the sheet already had the control for it. «خودکار»
+with no car picked opens the picker; picked, the market's figure stands in the `primaryContainer`
+card under «ماشینت», whose line ends in «عوضش کن». «دستی» gives the field back, seeded with the price
+just shown. The picker takes the sheet over at one height (60% of the screen) so the search field
+does not move as results narrow: «کدوم ماشین؟» with «برگرد» ending its line, one field that finds a
+brand or a model by any of its names, the brands under it to walk instead, then «مدل چه سالیه؟» with
+one row per year, its trim and its price.
+
 **A commit never greys out.** It is `PRIMARY` from the moment the sheet opens, and a tap on an
 unfinished form saves nothing: it lets go of focus (the keyboard was covering the words) and
 raises a sentence under each field that is in the way — «مبلغش رو بنویس.», «دسته‌اش رو انتخاب

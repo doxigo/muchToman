@@ -67,6 +67,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     private var scanJob: Job? = null
     private var stockJob: Job? = null
     private var carJob: Job? = null
+    private var carCatalogJob: Job? = null
     private val walletSemaphore = Semaphore(MAX_PARALLEL_WALLET_FETCHES)
 
     // Above init, not down with the rest of backup and restore: the ledger pipeline init launches
@@ -341,6 +342,24 @@ class AppVm(app: Application) : AndroidViewModel(app) {
             val s = _state.value
             priceCars(s.holdings, prices).takeIf { it != s.holdings }?.let { persist(it) }
             priceWantedCars(s.wanted, prices).takeIf { it != s.wanted }?.let(::saveWanted)
+        }
+    }
+
+    /**
+     * The picker's lists, asked for by a car's sheet and by nothing else — never from [refresh], so a
+     * phone with no car never fetches them. What is kept shows at once; a week-old list is replaced
+     * behind it, and a fetch that fails leaves it standing ([wantedCarCatalog]).
+     */
+    fun wantCarCatalog() {
+        if (carCatalogJob?.isActive == true) return
+        carCatalogJob = viewModelScope.launch {
+            val kept = withContext(Dispatchers.Default) { store.carCatalog }
+            _state.update { it.copy(cars = CarCatalogView(kept)) }
+            val got = wantedCarCatalog(kept, System.currentTimeMillis()) {
+                fetchCarCatalog(BuildConfig.RATES_URL).onFailure { logFailure("car catalogue failed", it) }
+            }
+            if (got !== kept) withContext(Dispatchers.Default) { store.carCatalog = got }
+            _state.update { it.copy(cars = CarCatalogView(got, failed = got.brands.isEmpty())) }
         }
     }
 
@@ -3177,6 +3196,8 @@ data class UiState(
     val disabledBanks: Set<String> = emptySet(),
     val refreshingWallets: Set<String> = emptySet(),
     val walletErrors: Map<String, String> = emptyMap(),
+    /** The car picker's lists — empty until a car's sheet asks ([AppVm.wantCarCatalog]). */
+    val cars: CarCatalogView = CarCatalogView(),
     val dismissedUpdate: String = "",
     /** Bazaar or Myket installed this copy ([installedByStore]), so the store announces updates. */
     val fromStore: Boolean = false,

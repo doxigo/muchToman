@@ -1,0 +1,605 @@
+{
+ "about": "Car search, pinned for both matchers: Cars.kt (CarsTest) and pwa/src/cars.ts (cars.test.ts) read this file. `want` is the rows in order, a brand as its id and a model as brand/model. `keys` is carKey, input then output.",
+ "brands": [
+  {
+   "id": "irankhodro",
+   "name": "ایران خودرو",
+   "alt": [
+    "ikco"
+   ],
+   "models": [
+    {
+     "id": "peugeot206",
+     "name": "پژو 206"
+    },
+    {
+     "id": "peugeot206sedan",
+     "name": "پژو 206 صندوقدار"
+    },
+    {
+     "id": "samand",
+     "name": "ایرانخودرو سمند"
+    }
+   ]
+  },
+  {
+   "id": "saipa",
+   "name": "سایپا",
+   "alt": [],
+   "models": [
+    {
+     "id": "pride131",
+     "name": "پراید 131"
+    },
+    {
+     "id": "cs35saipa",
+     "name": "چانگان CS35 سایپا"
+    }
+   ]
+  },
+  {
+   "id": "pride",
+   "name": "پراید",
+   "alt": [],
+   "models": [
+    {
+     "id": "pride131",
+     "name": "پراید 131"
+    }
+   ]
+  },
+  {
+   "id": "volkswagen",
+   "name": "فولکس",
+   "alt": [
+    "vw",
+    "فولکس واگن"
+   ],
+   "models": [
+    {
+     "id": "id4",
+     "name": "فولکس ID4"
+    },
+    {
+     "id": "id.unyx",
+     "name": "فولکس ID.UNYX"
+    },
+    {
+     "id": "pasat",
+     "name": "فولکس پاسات"
+    },
+    {
+     "id": "t-roc",
+     "name": "فولکس تی راک"
+    }
+   ]
+  },
+  {
+   "id": "audi",
+   "name": "آئودی",
+   "alt": [
+    "آودی"
+   ],
+   "models": [
+    {
+     "id": "q4e-tron",
+     "name": "آئودی Q4 e-tron"
+    }
+   ]
+  },
+  {
+   "id": "mvm",
+   "name": "ام وی ام",
+   "alt": [],
+   "models": [
+    {
+     "id": "mvmx22",
+     "name": "ام وی ام X22"
+    }
+   ]
+  }
+ ],
+ "cases": [
+  {
+   "q": "ID4",
+   "want": [
+    "volkswagen/id4"
+   ]
+  },
+  {
+   "q": "id4",
+   "want": [
+    "volkswagen/id4"
+   ]
+  },
+  {
+   "q": "id.4",
+   "want": [
+    "volkswagen/id4"
+   ]
+  },
+  {
+   "q": "id 4",
+   "want": [
+    "volkswagen/id4"
+   ]
+  },
+  {
+   "q": "Id-4",
+   "want": [
+    "volkswagen/id4"
+   ]
+  },
+  {
+   "q": "آیدی۴",
+   "want": [
+    "volkswagen/id4"
+   ]
+  },
+  {
+   "q": "آی دی ٤",
+   "want": [
+    "volkswagen/id4"
+   ]
+  },
+  {
+   "q": "آی‌دی 4",
+   "want": [
+    "volkswagen/id4"
+   ]
+  },
+  {
+   "q": "فولکس ID4",
+   "want": [
+    "volkswagen/id4"
+   ]
+  },
+  {
+   "q": "vw id4",
+   "want": [
+    "volkswagen/id4"
+   ]
+  },
+  {
+   "q": "volkswagen id4",
+   "want": [
+    "volkswagen/id4"
+   ]
+  },
+  {
+   "q": "فولکس واگن آیدی ۴",
+   "want": [
+    "volkswagen/id4"
+   ]
+  },
+  {
+   "q": "vw",
+   "want": [
+    "volkswagen"
+   ]
+  },
+  {
+   "q": "VW",
+   "want": [
+    "volkswagen"
+   ]
+  },
+  {
+   "q": "volkswagen",
+   "want": [
+    "volkswagen"
+   ]
+  },
+  {
+   "q": "Volks Wagen",
+   "want": [
+    "volkswagen"
+   ]
+  },
+  {
+   "q": "فولکس‌واگن",
+   "want": [
+    "volkswagen"
+   ]
+  },
+  {
+   "q": "فولکس واگن",
+   "want": [
+    "volkswagen",
+    "volkswagen/id4",
+    "volkswagen/id.unyx",
+    "volkswagen/pasat",
+    "volkswagen/t-roc"
+   ]
+  },
+  {
+   "q": "فولکس",
+   "want": [
+    "volkswagen",
+    "volkswagen/id4",
+    "volkswagen/id.unyx",
+    "volkswagen/pasat",
+    "volkswagen/t-roc"
+   ]
+  },
+  {
+   "q": "فولكس",
+   "want": [
+    "volkswagen",
+    "volkswagen/id4",
+    "volkswagen/id.unyx",
+    "volkswagen/pasat",
+    "volkswagen/t-roc"
+   ]
+  },
+  {
+   "q": "passat",
+   "want": [
+    "volkswagen/pasat"
+   ]
+  },
+  {
+   "q": "pasat",
+   "want": [
+    "volkswagen/pasat"
+   ]
+  },
+  {
+   "q": "پاسات",
+   "want": [
+    "volkswagen/pasat"
+   ]
+  },
+  {
+   "q": "Passat",
+   "want": [
+    "volkswagen/pasat"
+   ]
+  },
+  {
+   "q": "تی‌راک",
+   "want": [
+    "volkswagen/t-roc"
+   ]
+  },
+  {
+   "q": "تی راک",
+   "want": [
+    "volkswagen/t-roc"
+   ]
+  },
+  {
+   "q": "t roc",
+   "want": [
+    "volkswagen/t-roc"
+   ]
+  },
+  {
+   "q": "troc",
+   "want": [
+    "volkswagen/t-roc"
+   ]
+  },
+  {
+   "q": "T-Roc",
+   "want": [
+    "volkswagen/t-roc"
+   ]
+  },
+  {
+   "q": "206",
+   "want": [
+    "irankhodro/peugeot206",
+    "irankhodro/peugeot206sedan"
+   ]
+  },
+  {
+   "q": "۲۰۶",
+   "want": [
+    "irankhodro/peugeot206",
+    "irankhodro/peugeot206sedan"
+   ]
+  },
+  {
+   "q": "٢٠٦",
+   "want": [
+    "irankhodro/peugeot206",
+    "irankhodro/peugeot206sedan"
+   ]
+  },
+  {
+   "q": "peugeot 206",
+   "want": [
+    "irankhodro/peugeot206",
+    "irankhodro/peugeot206sedan"
+   ]
+  },
+  {
+   "q": "پژو ۲۰۶",
+   "want": [
+    "irankhodro/peugeot206",
+    "irankhodro/peugeot206sedan"
+   ]
+  },
+  {
+   "q": "پژو206",
+   "want": [
+    "irankhodro/peugeot206",
+    "irankhodro/peugeot206sedan"
+   ]
+  },
+  {
+   "q": "۲۰۶ پژو",
+   "want": [
+    "irankhodro/peugeot206",
+    "irankhodro/peugeot206sedan"
+   ]
+  },
+  {
+   "q": "peugeot206",
+   "want": [
+    "irankhodro/peugeot206",
+    "irankhodro/peugeot206sedan"
+   ]
+  },
+  {
+   "q": "پژو",
+   "want": [
+    "irankhodro/peugeot206",
+    "irankhodro/peugeot206sedan"
+   ]
+  },
+  {
+   "q": "صندوقدار ۲۰۶",
+   "want": [
+    "irankhodro/peugeot206sedan"
+   ]
+  },
+  {
+   "q": "206 sedan",
+   "want": [
+    "irankhodro/peugeot206sedan"
+   ]
+  },
+  {
+   "q": "پراید",
+   "want": [
+    "pride",
+    "saipa/pride131"
+   ]
+  },
+  {
+   "q": "pride 131",
+   "want": [
+    "saipa/pride131"
+   ]
+  },
+  {
+   "q": "پراید ۱۳۱",
+   "want": [
+    "saipa/pride131"
+   ]
+  },
+  {
+   "q": "131",
+   "want": [
+    "saipa/pride131"
+   ]
+  },
+  {
+   "q": "ikco",
+   "want": [
+    "irankhodro"
+   ]
+  },
+  {
+   "q": "IKCO",
+   "want": [
+    "irankhodro"
+   ]
+  },
+  {
+   "q": "ایران خودرو",
+   "want": [
+    "irankhodro",
+    "irankhodro/samand"
+   ]
+  },
+  {
+   "q": "ایران‌خودرو",
+   "want": [
+    "irankhodro",
+    "irankhodro/samand"
+   ]
+  },
+  {
+   "q": "irankhodro",
+   "want": [
+    "irankhodro"
+   ]
+  },
+  {
+   "q": "اودی",
+   "want": [
+    "audi"
+   ]
+  },
+  {
+   "q": "آودي",
+   "want": [
+    "audi"
+   ]
+  },
+  {
+   "q": "audi",
+   "want": [
+    "audi"
+   ]
+  },
+  {
+   "q": "آئودی",
+   "want": [
+    "audi",
+    "audi/q4e-tron"
+   ]
+  },
+  {
+   "q": "x22",
+   "want": [
+    "mvm/mvmx22"
+   ]
+  },
+  {
+   "q": "X 22",
+   "want": [
+    "mvm/mvmx22"
+   ]
+  },
+  {
+   "q": "ایکس ۲۲",
+   "want": [
+    "mvm/mvmx22"
+   ]
+  },
+  {
+   "q": "ایکس‌۲۲",
+   "want": [
+    "mvm/mvmx22"
+   ]
+  },
+  {
+   "q": "mvm x22",
+   "want": [
+    "mvm/mvmx22"
+   ]
+  },
+  {
+   "q": "ام وی ام ایکس ۲۲",
+   "want": [
+    "mvm/mvmx22"
+   ]
+  },
+  {
+   "q": "سی اس ۳۵",
+   "want": [
+    "saipa/cs35saipa"
+   ]
+  },
+  {
+   "q": "cs35",
+   "want": [
+    "saipa/cs35saipa"
+   ]
+  },
+  {
+   "q": "CS 35",
+   "want": [
+    "saipa/cs35saipa"
+   ]
+  },
+  {
+   "q": "چانگان cs35",
+   "want": [
+    "saipa/cs35saipa"
+   ]
+  },
+  {
+   "q": "",
+   "want": []
+  },
+  {
+   "q": "   ",
+   "want": []
+  },
+  {
+   "q": ".",
+   "want": []
+  },
+  {
+   "q": "‌",
+   "want": []
+  },
+  {
+   "q": "qqqwx",
+   "want": []
+  },
+  {
+   "q": "تراکتور",
+   "want": []
+  },
+  {
+   "q": "131",
+   "want": [
+    "pride/pride131"
+   ],
+   "within": "pride"
+  },
+  {
+   "q": "پراید",
+   "want": [
+    "pride/pride131"
+   ],
+   "within": "pride"
+  },
+  {
+   "q": "id4",
+   "want": [],
+   "within": "saipa"
+  },
+  {
+   "q": "فولکس",
+   "want": [],
+   "within": "saipa"
+  },
+  {
+   "q": "id",
+   "want": [
+    "volkswagen/id4",
+    "volkswagen/id.unyx"
+   ],
+   "within": "volkswagen"
+  }
+ ],
+ "keys": [
+  [
+   "ID.4",
+   "id4"
+  ],
+  [
+   "  Id 4 ",
+   "id4"
+  ],
+  [
+   "آی‌دی ۴",
+   "ایدی4"
+  ],
+  [
+   "آي دي ٤",
+   "ایدی4"
+  ],
+  [
+   "Škoda",
+   "skoda"
+  ],
+  [
+   "آئودی",
+   "ایودی"
+  ],
+  [
+   "Passat",
+   "pasat"
+  ],
+  [
+   "تیـــگو 7 Pro (F7)",
+   "تیگو7prof7"
+  ],
+  [
+   "lynk-&-co",
+   "lynkco"
+  ],
+  [
+   "X22",
+   "x22"
+  ]
+ ]
+}

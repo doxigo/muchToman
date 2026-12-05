@@ -309,7 +309,7 @@ class ExportTest {
         )
         // Refetchable caches and this-phone announcement marks stay off other phones for ever.
         assertEquals(
-            listOf("rates", "stocks", "budgetMarks", "filingMark", "installmentMarks", "quipsSeen", "quietMark", "summaryDay"),
+            listOf("rates", "stocks", "carCatalog", "budgetMarks", "filingMark", "installmentMarks", "quipsSeen", "quietMark", "summaryDay"),
             EXCLUDED_PREFS,
         )
         assertTrue(EXPORTED_PREFS.intersect(EXCLUDED_PREFS.toSet()).isEmpty())

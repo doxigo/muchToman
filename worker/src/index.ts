@@ -43,6 +43,7 @@ import {
   TokenBucket,
   usdBandVerdict,
 } from './checks';
+import CAR_SEED from './carCatalog.json';
 import QUIPS from './quips.json';
 
 const UA =
@@ -801,6 +802,7 @@ const hasPrices = (v: TomanCrypto) => Object.keys(v.prices).length > 0;
  *   GET /cars                   { brands: [{ id, name }] }
  *   GET /cars/<brand>           { brand, models: [{ id, name, from, to }] }
  *   GET /cars/<brand>/<model>   { brand, model, years: [{ year, trim, toman }] }
+ *   GET /cars/catalog           { brands: [{ id, name, alt?, models: [{ id, name }] }] }, no prices
  *
  * The source is hamrah-mechanic.com's /carprice pages, the one public source found (2026-12-04)
  * that prices used cars by year: bama.ir, iranjib and hamrah-mechanic's own front page price only
@@ -874,8 +876,8 @@ const carBrands = (ctx: ExecutionContext) => cachedCars('', ctx, async () => {
 
 // A brand page lists every model sold under that name, some made by another brand (پراید's are
 // سایپا's); the model page answers under either, so the brand asked for is the one fetched.
-async function carModels(brand: string, ctx: ExecutionContext) {
-  const known = (await carBrands(ctx)).brands.find((b) => b.id === brand);
+async function carModels(brand: string, ctx: ExecutionContext, listed?: { id: string; name: string }) {
+  const known = listed ?? (await carBrands(ctx)).brands.find((b) => b.id === brand);
   if (known == null) throw new UnknownCarError();
   return cachedCars(encodeURIComponent(brand), ctx, async () => {
     const page = await carPage(encodeURIComponent(brand));
@@ -907,6 +909,101 @@ async function carYears(brand: string, model: string, ctx: ExecutionContext) {
     if (years.length === 0) throw new Error(`no prices on /carprice/${path}/`);
     return { updatedAt: Date.now(), brand: parent.brand, model: known.name, years };
   });
+}
+
+// The catalogue: every brand with its models, in one answer and with no prices, so a phone keeps
+// the picker's lists and asks only for the years of the car she taps. The pages above are one
+// brand each (~100 of them, a quarter of a megabyte apiece), far too many to walk for a request, so
+// it starts from the list shipped with this Worker (src/carCatalog.json, `pnpm run car-catalog`)
+// and each request that finds a brand a week old has a dozen of the oldest re-read after it
+// answers. A colo's copy lives in its cache; one that lost it starts from the shipped list again.
+const CATALOG_BRAND_AGE_MS = 7 * 86_400_000;
+const CATALOG_SLICE = 12;
+const CATALOG_EDGE_SECONDS = 30 * 86_400;
+// The phones keep it a week themselves (CAR_CATALOG_AGE_MS); a day here is for whatever sits between.
+const CATALOG_CLIENT_SECONDS = 86_400;
+
+type CatalogBrand = { id: string; name: string; at: number; models: { id: string; name: string }[] };
+type Catalog = { updatedAt: number; brands: CatalogBrand[] };
+
+/**
+ * What people type for a brand when it is neither the source's id nor its name. The clients fold
+ * case, digits, spacing and doubled letters before matching (`carKey`), so only names that differ
+ * past that are here. Sent with the catalogue, so a new one needs no app release.
+ */
+const CAR_BRAND_ALIASES: Record<string, string[]> = {
+  volkswagen: ['vw', 'فولکس واگن'],
+  mercedesbenz: ['مرسدس'],
+  bmw: ['ب ام و', 'بی ام دبلیو'],
+  irankhodro: ['ikco'],
+  hyundai: ['hundai'],
+  audi: ['آودی'],
+  opel: ['اوپل'],
+  toyota: ['تیوتا'],
+  peugeot: ['pejo', 'pezho'],
+  renault: ['reno'],
+  porsche: ['porshe'],
+  hongqi: ['hongchi'],
+  gakgono: ['gac', 'gonow'],
+  greatwall: ['gwm'],
+  dongfeng: ['dfm', 'دونگ فنگ'],
+  fownix: ['phoenix'],
+  haval: ['هوال'],
+  bahmangroup: ['bahman motor', 'بهمن موتور'],
+};
+
+const catalogRequest = () => new Request(`${PUBLIC_ORIGIN}/__cache/cars/${CARS_CACHE_VERSION}/__catalog`);
+
+async function carCatalog(ctx: ExecutionContext) {
+  const hit = await caches.default.match(catalogRequest());
+  const stored: Catalog = hit
+    ? await hit.json()
+    : { updatedAt: CAR_SEED.at, brands: CAR_SEED.brands.map((b) => ({ ...b, at: CAR_SEED.at })) };
+  const now = Date.now();
+  if (stored.brands.some((b) => now - b.at > CATALOG_BRAND_AGE_MS)) {
+    ctx.waitUntil(refreshCatalog(stored, now, ctx).catch((error) => {
+      console.error(JSON.stringify({ message: 'car catalogue refresh failed', error: errorMessage(error) }));
+    }));
+  }
+  return {
+    updatedAt: stored.updatedAt,
+    // A brand with nothing under it (the source lists a few it has no page for) has nothing to pick.
+    brands: stored.brands.filter((b) => b.models.length > 0).map(({ id, name, models }) => {
+      const alt = CAR_BRAND_ALIASES[id];
+      return alt == null ? { id, name, models } : { id, name, alt, models };
+    }),
+  };
+}
+
+async function refreshCatalog(stored: Catalog, now: number, ctx: ExecutionContext): Promise<void> {
+  // The source's brand list is the list: a brand it dropped goes, a new one waits its turn empty.
+  const old = new Map(stored.brands.map((b) => [b.id, b]));
+  const brands: CatalogBrand[] = (await carBrands(ctx)).brands.map((b) => ({ at: 0, models: [], ...old.get(b.id), ...b }));
+  const due = brands.filter((b) => now - b.at > CATALOG_BRAND_AGE_MS).sort((a, b) => a.at - b.at).slice(0, CATALOG_SLICE);
+  let failed = 0;
+  for (const b of due) {
+    // Twice running is the source down, not one bad page: leave the rest for the next request.
+    if (failed >= 2) break;
+    try {
+      b.models = (await carModels(b.id, ctx, b)).models.map(({ id, name }) => ({ id, name }));
+      b.at = now;
+      failed = 0;
+    } catch (error) {
+      if (error instanceof UnknownCarError) {
+        b.models = [];
+        b.at = now;
+      } else {
+        // Kept as it was and asked again tomorrow, so one page that never parses (byd, a page with
+        // no models on 2026-12-04) cannot hold the head of the queue.
+        failed++;
+        b.at = now - CATALOG_BRAND_AGE_MS + 86_400_000;
+      }
+    }
+  }
+  await caches.default.put(
+    catalogRequest(),
+    jsonResponse({ updatedAt: now, brands }, 200, `public, max-age=${CATALOG_EDGE_SECONDS}`),
+  );
 }
 
 // ───────────────────────── wallet balances ─────────────────────────
@@ -2174,6 +2271,9 @@ export default {
         const parts = url.pathname.split('/').slice(2).map(decodeURIComponent);
         if (parts.length > 2) throw new UnknownCarError();
         const [brand, model] = parts;
+        if (brand === 'catalog' && model == null) {
+          return jsonResponse(await carCatalog(ctx), 200, `public, max-age=${CATALOG_CLIENT_SECONDS}`);
+        }
         return carsResponse(
           brand == null ? await carBrands(ctx)
             : model == null ? await carModels(brand, ctx)

@@ -5,6 +5,7 @@
     "dev": "wrangler dev",
     "deploy": "sh ../tools/deploy-guard.sh worker && wrangler deploy --message \"$(git rev-parse --short HEAD)\"",
     "tail": "wrangler tail",
+    "car-catalog": "node scripts/car-catalog.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "check": "pnpm run typecheck && pnpm run test && wrangler deploy --dry-run"
