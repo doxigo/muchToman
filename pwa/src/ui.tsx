@@ -5,7 +5,7 @@
  * surface's act rows and its delete (Acts, BinPair) are editsUi.tsx's. Styles live in app.css under the same names; a screen that needs a one-off
  * reaches for the tokens there, not a new colour.
  */
-import type { ComponentChildren, JSX } from 'preact';
+import type { ComponentChildren, HTMLAttributes } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { ARMED_MS, armedConfirms } from './armed';
 import { closePage, closeSheet, guardSheetBack } from './nav';
@@ -375,8 +375,8 @@ export function SuggestionStrip({ offered, onPick }: { offered: string[]; onPick
 
 type FieldProps = {
   label?: string; value: string; onInput: (v: string) => void; placeholder?: string; maxLength?: number;
-  ltr?: boolean; error?: string | null; support?: ComponentChildren; inputMode?: JSX.HTMLAttributes['inputMode'];
-  multiline?: boolean; autoFocus?: boolean; onEnter?: () => void; id?: string; type?: string;
+  ltr?: boolean; error?: string | null; support?: ComponentChildren; inputMode?: HTMLAttributes['inputMode'];
+  multiline?: boolean; autoFocus?: boolean; onEnter?: () => void; id?: string; type?: 'text' | 'password';
   /** What a screen reader hears when it differs from the visible label, or there is none. */
   ariaLabel?: string;
 };
@@ -391,7 +391,10 @@ export function TextField({ label, value, onInput, placeholder, maxLength, ltr, 
   return (
     <div>
       <label class={`field${error ? ' error' : ''}${ltr ? ' ltr' : ''}`}>
-        {multiline ? <textarea {...common} /> : <input {...common} type={type ?? 'text'} dir={ltr ? 'ltr' : undefined} />}
+        {/* Preact 11 types an input by its literal `type`, so the two kinds are written out. */}
+        {multiline ? <textarea {...common} />
+          : type === 'password' ? <input {...common} type="password" dir={ltr ? 'ltr' : undefined} />
+          : <input {...common} type="text" dir={ltr ? 'ltr' : undefined} />}
         {label && <span class="label">{label}</span>}
       </label>
       {/* The error's status is always mounted and only its words change: a status inserted with its
