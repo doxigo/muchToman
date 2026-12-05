@@ -251,6 +251,27 @@ describe('what an account holds', () => {
 });
 
 describe('the accounts sheet', () => {
+  it('reads a stored Blu advert as no balance, leaving no saved figure to repair', () => {
+    // The phone saves the balance its fold reads, so Sms.kt repairDeclinedBalances puts right one
+    // the advert set. Here every balance is worked out from the rows on each derive: the parser fix
+    // is the whole repair, and these are the same four cases.
+    const blu = (at: number, body: string): Txn[] => parseToRows(source('BLU', body, at), 1e12);
+    const advert = blu(2_000_000, 'بلو\nروی موجودیت ۲ بار حساب کن\nهر دقیقه موجودی یک نفر در بلو، دو برابر می‌شود.\n'
+      + 'با افزایش موجودی، می‌توانید مبلغ جایزه خود را بالاتر ببرید.\nhttps://campaign.blubank.com/2x');
+    expect(advert).toEqual([]);
+    const before = blu(1_000_000, 'بلو\nواریز پول\nسیدسهیل عزیز، 1,000,000,000 ریال به حساب شما نشست.\nموجودی: 1,863,578,773 ریال');
+    const after = blu(3_000_000, 'بلو\nبرداشت پول\nسیدسهیل عزیز، 1,000,000 ریال از حساب شما پرید.\nموجودی: 325,804,109 ریال');
+    const blus = (rows: Txn[], anchors: BalanceAnchor[] = []) =>
+      bankAccountsOf(rows, anchors, []).map((a) => [a.key, a.balanceRial, a.anchored]);
+    // The advert was the last Blu message: the one before it says what the account holds.
+    expect(blus([...before, ...advert])).toEqual([['BLU', 1_863_578_773, true]]);
+    // A real message after it, and a figure she typed after it, each have the last word.
+    expect(blus([...before, ...advert, ...after])).toEqual([['BLU', 325_804_109, true]]);
+    expect(blus([...before, ...advert], [anchor(2_500_000, 1_500_000_000, 'BLU')])).toEqual([['BLU', 1_500_000_000, true]]);
+    // Twice is once: read again from the same rows, it comes out the same.
+    expect(blus([...before, ...advert])).toEqual(blus([...before, ...advert]));
+  });
+
   it("keeps a bank's two accounts apart by the «حساب» they name", () => {
     const mellat = (at: number, body: string): Txn => parseToRows(source('MELLAT', body, at), 1e12)[0];
     const rows = assignAccounts([
