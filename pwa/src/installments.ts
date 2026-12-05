@@ -62,9 +62,6 @@ export function tomanFieldToRial(text: string): number | null {
 /** Ten years of monthly payments. Past that it is a mortgage, and a typo is likelier. */
 export const MAX_INSTALLMENTS = 120;
 
-/** How many possible payments the sheet offers at once. */
-const INSTALLMENT_CANDIDATES = 20;
-
 /**
  * The count that makes [newInstallment] a bill: «how many are left?» answered «it never ends» — no
  * field can type it, so a «۰» is still refused. ponytail: a value of the same number, as Installments.kt keeps it, so the two stay one to one.
@@ -327,7 +324,7 @@ export interface InstallmentProgress {
   payments: LedgerEntry[];
   /** What links to forgotten transactions still count for. */
   olderRial: number;
-  /** Her outgoing rows that could pay this plan, nearest [paymentRial] first then newest; newest alone with no price. */
+  /** Every outgoing row of hers that could pay this plan and pays none yet, newest first: what the sheet's search looks through (paymentPicker.ts). */
   candidates: LedgerEntry[];
   /** Her links to this plan by transaction, forgotten ones too — what an edit keeps, may not go below, and re-counts. */
   links: ReadonlyMap<string, InstallmentLink>;
@@ -386,9 +383,7 @@ export function installmentProgress(
     olderRial: Math.min(total ?? Infinity, older),
     candidates: done ? [] : entries
       .filter((e) => installmentPayable(e, mineId) && !links.has(e.txn.ref) && e.txn.day > after)
-      .sort((a, b) => (payment == null ? 0 : Math.abs((a.txn.amountRial ?? 0) - payment) - Math.abs((b.txn.amountRial ?? 0) - payment)) ||
-        b.txn.day - a.txn.day)
-      .slice(0, INSTALLMENT_CANDIDATES),
+      .sort((a, b) => b.txn.day - a.txn.day || b.txn.at - a.txn.at),
     links: mine,
   };
 }

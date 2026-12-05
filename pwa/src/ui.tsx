@@ -179,9 +179,9 @@ export function Said({ text }: { text: string }) {
  * in the radio's own slot and the words in `primary`, so it reads as one more answer and not as a
  * button under the list. Never a typed «+» on a pill.
  */
-export function ListAdd({ label, onClick }: { label: string; onClick: () => void }) {
+export function ListAdd({ label, onClick, underDiscs = false }: { label: string; onClick: () => void; underDiscs?: boolean }) {
   return (
-    <button type="button" class="link-row list-add" onClick={onClick}>
+    <button type="button" class={`link-row list-add${underDiscs ? ' under-discs' : ''}`} onClick={onClick}>
       <span class="slot" aria-hidden="true"><PlusMark size={18} /></span>
       <span class="grow">{label}</span>
     </button>

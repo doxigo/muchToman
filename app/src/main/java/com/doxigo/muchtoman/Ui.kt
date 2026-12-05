@@ -2062,7 +2062,7 @@ internal fun dangerWash(): Color =
  * button under the list. Never a typed «+» on a pill. (`ListAdd` in pwa/src/ui.tsx.)
  */
 @Composable
-internal fun ListAddRow(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+internal fun ListAddRow(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, underDiscs: Boolean = false) {
     Row(
         modifier
             .fillMaxWidth()
@@ -2072,11 +2072,12 @@ internal fun ListAddRow(label: String, onClick: () -> Unit, modifier: Modifier =
             .padding(vertical = Space.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // A radio's and a tick's own 24dp slot, so the words start where the answers' do.
-        Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+        // A radio's and a tick's own 24dp slot, so the words start where the answers' do; under rows
+        // that lead with دفتر's 44dp disc ([underDiscs]), the disc's slot and its gap.
+        Box(Modifier.size(if (underDiscs) 44.dp else 24.dp), contentAlignment = Alignment.Center) {
             PlusMark(MaterialTheme.colorScheme.primary, size = 18.dp)
         }
-        Spacer(Modifier.width(Space.s))
+        Spacer(Modifier.width(if (underDiscs) Space.m else Space.s))
         Text(label, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
     }
 }

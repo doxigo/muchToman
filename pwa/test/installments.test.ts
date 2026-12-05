@@ -13,6 +13,7 @@ import {
   installmentPrincipalShare, installmentSplitFa, rateBpOf, ratePercentFa, rialOfPayments, installmentPayPrefill,
   INSTALLMENT_FIRST_LOCKED_FA, editedFirstDue, editedInstallment, installmentBelowLinkedFa, installmentEditFa,
 } from '../src/installments';
+import { paymentSuggestions } from '../src/paymentPicker';
 import { CAT_INSTALMENT } from '../src/rules';
 import { catalog, resolveType } from '../src/catalog';
 import { dueSoon } from '../src/cheques';
@@ -138,7 +139,7 @@ describe('installments', () => {
     expect(progress.olderRial).toBe(10_000_000);
   });
 
-  it('payments offered are her own outgoing rows since the last due date, its exact amount first', () => {
+  it('payments she can link are her own outgoing rows since the last due date, newest first', () => {
     const p = plan();
     const olderExact = entry(first - 5, 10_000_000);
     const newerOther = entry(first, 3_000_000);
@@ -154,7 +155,9 @@ describe('installments', () => {
       [olderExact, newerOther, newerExact, incoming, lastMonths, his, transfer, paysOther],
       first,
     );
-    expect(progress.candidates.map((e) => e.txn.ref)).toEqual([newerExact, olderExact, newerOther].map((e) => e.txn.ref));
+    expect(progress.candidates.map((e) => e.txn.ref)).toEqual([newerOther, newerExact, olderExact].map((e) => e.txn.ref));
+    // Offered unasked: the plan's amount, the one on the due day first. ۳ میلیون is nowhere near it.
+    expect(paymentSuggestions(progress).map((e) => e.txn.ref)).toEqual([newerExact, olderExact].map((e) => e.txn.ref));
   });
 
   it('only her own outgoing payments can pay a plan, from either end of the link', () => {
@@ -498,18 +501,19 @@ describe('a plan in another unit (InstallmentsTest.kt)', () => {
     expect(dueSoon([], [phone], [], first, 1)[0].units).toBeUndefined();
   });
 
-  it("offers the payments nearest its price today first, then the newest", () => {
+  it("offers the payments nearest its price today first", () => {
     const gpt = inDollars();
     const near = entry(first - 20, 18_450_000); // 50,000 Rial off today's 18,400,000
     const farther = entry(first - 10, 18_200_000); // 200,000 off
     const newest = entry(first, 5_000_000);
     const rows = [near, farther, newest];
-    expect(installmentProgress(gpt, new Map(), rows, first, '', dollars).candidates).toEqual(rows);
-    // With no price there is nothing to be near: newest first.
-    expect(installmentProgress(gpt, new Map(), rows, first).candidates).toEqual([newest, farther, near]);
+    // ۵ میلیون is not a payment of ۱۸٫۴: found by searching, never offered.
+    expect(paymentSuggestions(installmentProgress(gpt, new Map(), rows, first, '', dollars))).toEqual([near, farther]);
+    // With no price there is nothing to be near: the rows nearest the due day.
+    expect(paymentSuggestions(installmentProgress(gpt, new Map(), rows, first))).toEqual([newest, farther, near]);
     // A Toman plan's exact amount still leads.
     const exact = entry(first - 25, 10_000_000);
-    expect(installmentProgress(plan(), new Map(), [...rows, exact], first).candidates[0]).toBe(exact);
+    expect(paymentSuggestions(installmentProgress(plan(), new Map(), [...rows, exact], first))[0]).toBe(exact);
   });
 
   it('a new plan keeps its unit, and a unit with no amount is not a plan', () => {

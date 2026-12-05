@@ -116,10 +116,29 @@ button.plan-row:active { background: color-mix(in srgb, var(--on-surface) 6%, va
 .loan-lines .plan-title { font-weight: 700; }
 .loan-lines .plan-sheet-note + .plan-lede { padding-top: var(--s); }
 
-.pay-row { display: flex; align-items: center; gap: var(--s); min-height: 56px; padding: var(--xs) 0; cursor: pointer; }
-.pay-row input { flex: none; width: 18px; height: 18px; margin: 11px; }
+/* The picker (BudgetUi.kt PaymentPicker). Its row is دفتر's — .txn-disc, .txn-title, .txn-amount
+   from timeline.css — with the tick at the end; the bank's logo sits where دفتر sets a member's face,
+   on the sheet's own surface. */
+/* Its lines stand under the question, on the label's own inset. */
+.pay-head, .pay-note { padding-inline-start: var(--xs); }
+.plan-lede.pay-late { color: var(--error); font-weight: 700; }
+.pay-none { padding-top: var(--s); }
+.field.pay-search { margin: var(--m) 0 var(--xs); }
+.field.pay-search > input { padding-inline: 48px; text-overflow: ellipsis; }
+.field.pay-search > input:focus { padding-inline: 47px; }
+.pay-search-mark { position: absolute; inset-inline-start: 14px; top: 0; bottom: 0; display: grid; place-items: center; color: var(--on-surface-variant); pointer-events: none; }
+.pay-search-clear { position: absolute; inset-inline-end: 4px; top: 4px; width: 48px; height: 48px; border: 0; border-radius: 50%; background: none; color: var(--on-surface-variant); display: grid; place-items: center; }
+.pay-search-clear svg { transform: rotate(45deg); }
+.pay-search-clear:active { background: color-mix(in srgb, var(--on-surface) 6%, transparent); }
+.pay-row { display: flex; align-items: center; min-height: 64px; padding: var(--s) 0; cursor: pointer; }
+.pay-row input { flex: none; width: 20px; height: 20px; margin: 0; margin-inline: var(--m) 2px; }
+.pay-row .grow { min-width: 0; }
+.pay-row .grow > .pay-sub { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin-top: 2px; font-size: calc(13px * var(--text)); line-height: calc(20px * var(--text)); color: var(--on-surface-variant); }
+.pay-bank { background: var(--field-bg, var(--bg)); }
+.pay-figure { flex: none; display: flex; flex-direction: column; align-items: flex-end; margin-inline-start: var(--s); }
+.pay-figure .txn-amount { margin: 0; }
+.pay-exact { font-size: calc(12px * var(--text)); font-weight: 600; color: var(--primary); white-space: nowrap; }
 .plan-title { color: var(--on-surface); }
-.pay-amount { flex: none; font-size: calc(14px * var(--text)); font-weight: 700; color: var(--on-surface); }
 
 /* The radio rows and the payment's link card. */
 .link-row { display: flex; align-items: center; gap: var(--s); width: 100%; min-height: 56px; padding: var(--xs) 0; border: 0; background: none; color: var(--on-surface); text-align: start; }
@@ -129,6 +148,9 @@ button.plan-row:active { background: color-mix(in srgb, var(--on-surface) 6%, va
 /* The list's own way to grow (ui.tsx ListAdd): the plus where the radios stand. */
 .list-add { color: var(--primary); font-weight: 700; }
 .list-add .slot { flex: none; width: 40px; height: 40px; display: grid; place-items: center; }
+/* Under rows that lead with دفتر's 44px disc: its slot and its gap. */
+.list-add.under-discs { gap: 0; }
+.list-add.under-discs .slot { width: 44px; margin-inline-end: var(--m); }
 .list-add:active { background: color-mix(in srgb, var(--on-surface) 6%, transparent); border-radius: var(--r-field); }
 .link-card { display: flex; align-items: center; gap: var(--s); width: 100%; padding: var(--l); border: 0; border-radius: var(--r-card); background: var(--surface-variant); color: var(--on-surface); text-align: start; }
 .link-verb { flex: none; font-size: calc(13px * var(--text)); font-weight: 700; color: var(--primary); }

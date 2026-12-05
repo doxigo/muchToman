@@ -744,6 +744,60 @@ test('a plan\'s card shows the payment due and the next, and the due one opens t
   await expect(page.getByRole('button', { name: /^قسط دوم، / })).toBeVisible();
 });
 
+test('the payment picker offers the likely rows, finds any other by a word or a figure, and keeps cash in reach', async ({ page }) => {
+  await onboard(page);
+  await addManual(page, '1000000', 'فروشگاه', 'خواربار');
+  await addManual(page, '1050000', 'داروخانه', 'خواربار');
+  await addManual(page, '300000', 'کافه', 'خواربار');
+  await addManual(page, '250000', 'تاکسی', 'خواربار');
+  await page.getByRole('tab', { name: 'آینده' }).click();
+  await page.getByRole('button', { name: 'اولین قسط یا خرج ثابت' }).click();
+  const add = page.getByRole('dialog', { name: 'قسط تازه' });
+  await add.getByRole('textbox', { name: 'مثلاً گوشی، یا وام خونه' }).fill('گوشی');
+  await add.getByRole('textbox', { name: 'مبلغ هر قسط به تومان' }).pressSequentially('1000000');
+  await add.getByRole('textbox', { name: 'چند قسط مونده؟' }).fill('3');
+  await add.getByRole('button', { name: 'ذخیره قسط' }).click();
+  await expect(add).toHaveCount(0);
+  await page.getByRole('button', { name: /^گوشی/ }).click();
+  const plan = page.getByRole('dialog', { name: 'گوشی' });
+
+  // Unasked: the row of exactly the amount, said so, then the one within a tenth of it. Not the wall.
+  await expect(plan).toContainText('هر کدوم رو تیک بزنی، مبلغش برای همین قسط حساب می‌شه.');
+  const rows = plan.getByRole('checkbox');
+  await expect(rows).toHaveCount(2);
+  await expect(plan.locator('.pay-row').first()).toContainText('فروشگاه');
+  await expect(plan.locator('.pay-row').first()).toContainText('همین مبلغ');
+  await expect(plan.locator('.pay-row').nth(1)).toContainText('داروخانه');
+  await expect(plan.locator('.pay-row').nth(1)).not.toContainText('همین مبلغ');
+
+  // A word finds the rest, and so does a figure in her own digits.
+  const search = plan.getByRole('textbox', { name: 'جستجوی تراکنش' });
+  await search.fill('کافه');
+  await expect(rows).toHaveCount(1);
+  await expect(plan.locator('.pay-row')).toContainText('کافه');
+  await search.fill('۲۵۰');
+  await expect(plan.locator('.pay-row')).toContainText('تاکسی');
+
+  // Nothing found is said, with the way on right under it.
+  await search.fill('زعفران');
+  await expect(rows).toHaveCount(0);
+  // Her words sit in a bidi isolate, so the sentence is matched around them.
+  await expect(plan).toContainText(/برای «.زعفران.» بین خرج‌هات چیزی پیدا نشد\. اگه نقدی یا از جای دیگه دادی، همین‌جا ثبتش کن\./);
+  await expect(plan.getByRole('button', { name: 'نقدی یا از جای دیگه دادم' })).toBeVisible();
+  await plan.getByRole('button', { name: 'پاک کردن جستجو' }).click();
+  await expect(rows).toHaveCount(2);
+
+  // A found row ticked: the words are done with, the payment is listed as linked, and a part payment
+  // leaves the question on the same due, saying what is left of it.
+  await search.fill('تاکسی');
+  await rows.click();
+  await expect(search).toHaveValue('');
+  await expect(plan.getByRole('heading', { level: 3 }).first()).toHaveText('کدوم تراکنش پرداخت قسط اول بود؟');
+  await expect(plan).toContainText('۲۵۰ هزار تومان از این قسط پرداخت شده، ۷۵۰ هزار تومان مونده.');
+  await expect(plan.getByRole('checkbox', { checked: true })).toHaveCount(1);
+  await expect(plan.locator('.pay-row').filter({ has: page.getByRole('checkbox', { checked: true }) })).toContainText('تاکسی');
+});
+
 test('a payment paid by hand is filed from the plan\'s sheet and counted as paid; backing out writes nothing', async ({ page }) => {
   await onboard(page);
   await page.getByRole('tab', { name: 'آینده' }).click();

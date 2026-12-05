@@ -754,7 +754,7 @@ private fun SearchButton(active: Boolean, onClick: () -> Unit) {
 
 /** The magnifier, drawn with the one pen — same nib as [PlusMark] beside it on the screen. */
 @Composable
-private fun SearchMark(tint: Color, size: androidx.compose.ui.unit.Dp = 20.dp) {
+internal fun SearchMark(tint: Color, size: androidx.compose.ui.unit.Dp = 20.dp) {
     Canvas(Modifier.size(size)) {
         val w = this.size.width
         val h = this.size.height
