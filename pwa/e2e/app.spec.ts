@@ -356,6 +356,75 @@ test('a manual transaction is filed, opened, deleted and brought back', async ({
   await expect(row).toContainText(signed('−۲۵۰', 'هزار'));
 });
 
+test('holding a row in دفتر selects it; the picks are filed, deleted and brought back together', async ({ page }) => {
+  await onboard(page);
+  await addManual(page, '250000', 'میوه‌فروشی', 'خواربار');
+  await addManual(page, '90000', 'تاکسی', 'حمل و نقل');
+  await addManual(page, '40000', 'نانوایی', 'خواربار');
+  await page.getByRole('tab', { name: 'دفتر' }).click();
+  const list = page.locator('.ledger-list');
+  const fruit = list.locator('.txn-row').filter({ hasText: 'میوه‌فروشی' });
+  const taxi = list.locator('.txn-row').filter({ hasText: 'تاکسی' });
+  const bread = list.locator('.txn-row').filter({ hasText: 'نانوایی' });
+  const bar = page.getByRole('region', { name: 'تراکنش‌های انتخاب‌شده' });
+  const count = bar.getByRole('status');
+
+  // Touch-and-hold: the press outlasts the half second, and the lift that follows opens nothing.
+  const box = (await fruit.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await expect(count).toHaveText('۱ تراکنش انتخاب شده');
+  await page.mouse.up();
+  await expect(page.getByRole('heading', { level: 1, name: 'دفتر' })).toBeVisible();
+  await expect(fruit).toHaveAttribute('aria-checked', 'true');
+  // The bar stands where the tabs were.
+  await expect(page.getByRole('tab', { name: 'دفتر' })).toBeHidden();
+
+  // In the mode a tap picks, and the bar counts and sums.
+  await taxi.click();
+  await expect(count).toHaveText('۲ تراکنش انتخاب شده');
+  await expect(bar).toContainText(signed('−۳۴۰', 'هزار'));
+
+  // One category for both: the tile only chooses, the pill files.
+  await bar.getByRole('button', { name: 'تغییر دسته' }).click();
+  const sheet = page.getByRole('dialog', { name: 'این ۲ تراکنش رو چی حساب کنم؟' });
+  await sheet.getByRole('button', { name: 'ثبت برای ۲ تراکنش' }).click();
+  await expect(sheet.getByRole('status')).toHaveText('دسته‌اش رو انتخاب کن.');
+  await sheet.getByRole('button', { name: 'سلامت', exact: true }).click();
+  await sheet.getByRole('button', { name: 'ثبت برای ۲ تراکنش' }).click();
+  await expect(sheet).toHaveCount(0);
+  await expect(bar).toHaveCount(0);
+  await expect(page.getByRole('status')).toContainText('۲ تراکنش رفت توی «سلامت»');
+  await expect(fruit).toContainText('سلامت');
+  await expect(taxi).toContainText('سلامت');
+  await expect(bread).toContainText('خواربار');
+  await expect(page.getByRole('tab', { name: 'دفتر' })).toBeVisible();
+
+  // Without touch: Shift+Enter on a row, then the day's own tick for the rest of it.
+  await bread.focus();
+  await page.keyboard.press('Shift+Enter');
+  await expect(count).toHaveText('۱ تراکنش انتخاب شده');
+  await page.getByRole('checkbox', { name: 'همهٔ امروز' }).click();
+  await expect(count).toHaveText('۳ تراکنش انتخاب شده');
+
+  // The bin asks in words that count; the notice after it is the undo.
+  await bar.getByRole('button', { name: 'حذف ۳ تراکنش' }).click();
+  await bar.getByRole('button', { name: '۳ تراکنش پاک می‌شه. برای حذف دوباره بزن' }).click();
+  await expect(page.getByRole('status')).toContainText('۳ تراکنش پاک شد');
+  await expect(list.locator('.txn-row')).toHaveCount(0);
+  await page.getByRole('button', { name: 'برگردون' }).click();
+  await expect(list.locator('.txn-row')).toHaveCount(3);
+  await expect(fruit).toContainText('سلامت');
+
+  // Back leaves the mode and nothing else: still دفتر, the rows unpicked.
+  await fruit.click({ modifiers: ['Shift'] });
+  await expect(count).toHaveText('۱ تراکنش انتخاب شده');
+  await page.goBack();
+  await expect(bar).toHaveCount(0);
+  await expect(page.getByRole('heading', { level: 1, name: 'دفتر' })).toBeVisible();
+  await expect(fruit).not.toHaveAttribute('aria-checked');
+});
+
 test('a tenth of a Toman is typed, kept and edited, never read as a tenfold amount', async ({ page }) => {
   await onboard(page);
   // A whole-number field dropped the ٫ and filed this as 123,456 Toman.

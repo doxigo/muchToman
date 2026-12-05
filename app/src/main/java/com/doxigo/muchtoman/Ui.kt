@@ -445,6 +445,8 @@ private fun AppScreens(
     // below, so it outlives a process death.
     var bankPage by rememberSaveable { mutableStateOf<String?>(null) }
     var deck by rememberSaveable { mutableStateOf(false) }
+    // دفتر is selecting: its bar stands on the tab bar's floor — see [SelectionBar].
+    var ledgerSelecting by remember { mutableStateOf(false) }
     // The hand-entered transaction sheet, over دفتر — the room where its row will land.
     var addingTxn by remember { mutableStateOf(false) }
     var transactionRef by rememberSaveable { mutableStateOf<String?>(null) }
@@ -1018,7 +1020,9 @@ private fun AppScreens(
             // A full-width «اضافه کردن دارایی» used to sit above this, and the + in the field
             // already opens the same picker on this tab. Two buttons for one action, one of
             // them a green slab against a green slug, and the bar is where she looks anyway.
-            if (tabs.size > 1) {
+            if (tab == Tab.LEDGER && ledgerSelecting) {
+                // The selection's bar has the floor, drawn by the ledger itself.
+            } else if (tabs.size > 1) {
                 TabBar(
                     selected = tab,
                     ledgerBadge = state.ledger.review.size,
@@ -1060,6 +1064,18 @@ private fun AppScreens(
               accounts = state.bankAccounts,
               smsEnabled = state.readsBanks,
               onSmsSettings = { openSettings(SettingsRoom.SMS) },
+              installments = state.ledger.installments,
+              onSelecting = { ledgerSelecting = it },
+              onDeleteMany = { mine, kept ->
+                vm.deleteTxns(mine)
+                // The undo is a second net under the two-tap arming, as on one row's page.
+                val refs = mine.map { it.txn.ref }
+                notices.show(bulkDeletedFa(refs.size, kept), "برگردون") { vm.restoreTxns(refs) }
+              },
+              onCategoriseMany = { rows, category ->
+                vm.categoriseMany(rows, category.id)
+                notices.show(bulkCategorisedFa(rows.size, category.nameFa))
+              },
             )
           }
         }

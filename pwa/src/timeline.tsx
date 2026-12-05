@@ -13,6 +13,9 @@ import type { LedgerView } from './derived';
 import { categoriseAll, categorise, deleteTxn, learnSimilarNow, restoreTxn, setNote } from './ledger';
 import { editable, splitParts, splittable } from './edits';
 import { SplitPanel, TxnActs } from './editsUi';
+import { chosenRows, dayPick, pickSummary, toggleDay, togglePick } from './selection';
+import type { DayPick } from './selection';
+import { SelectBar, setPicked, useHold, usePicked } from './selectionUi';
 import { autoFilePlan } from './filing';
 import { CAT_INSTALMENT, MAX_NOTE_CHARS, categoryChoices, noteSuggestions } from './rules';
 import type { NoteUse } from './rules';
@@ -354,6 +357,21 @@ function TimelineScreen() {
   }, [visible]);
   const waiting = view.review.length;
 
+  // The rows she is holding on to (selectionUi.tsx). Read off every row, so no search or filter
+  // unpicks one; the mode is nothing more than there being a pick.
+  const picks = usePicked();
+  const chosen = useMemo(() => chosenRows(everything, picks), [everything, picks]);
+  const selecting = chosen.length > 0;
+  // A pick whose row has gone — deleted on another phone, set aside by a new start — goes with it.
+  useEffect(() => { if (chosen.length !== picks.size) setPicked(new Set(chosen.map((e) => e.txn.ref))); }, [chosen, picks]);
+  const summary = useMemo(() => {
+    if (!selecting) return null;
+    const plans = readPlans(view.allEntries, view.entries).installments;
+    return pickSummary(chosen, new Set(visible.map((e) => e.txn.ref)),
+      (ref) => view.loanLinks.has(ref) || installmentPaidBy(ref, plans) != null);
+  }, [chosen, visible, view, selecting, dataVersion()]);
+  const toggle = (ref: string): void => setPicked(togglePick(picks, ref));
+
   // The newest of what she just asked for, not wherever the old offset landed — but only once she
   // actually narrowed something; the first pass is the tab coming back with its place kept.
   const narrowed = useRef(false);
@@ -413,19 +431,27 @@ function TimelineScreen() {
               ? <Answer title={filterEmptyFa(member?.label ?? null, account?.label ?? null)} action="پاک کردن فیلتر" onAction={clearFilter} />
               : <Answer title={LENS_EMPTY_FA[lens]} action="همه رو نشون بده" onAction={() => setLens('ALL')} />
         ) : (
-          <div class="ledger-list">
-            {grouped.map(([day, entries]) => (
-              <section key={day}>
-                <DayHeading day={day} today={today} rows={entries} />
-                {/* Ref and category: the parts of a split row share the ref. */}
-                {entries.map((e) => <TimelineRow key={`${e.txn.ref}:${e.categoryId}`} entry={e} onClick={() => openTxn(e.txn.ref)} />)}
-              </section>
-            ))}
+          <div class={`ledger-list${selecting ? ' selecting' : ''}`}>
+            {grouped.map(([day, entries]) => {
+              const refs = entries.map((e) => e.txn.ref);
+              return (
+                <section key={day}>
+                  <DayHeading day={day} today={today} rows={entries}
+                    pick={selecting ? { state: dayPick(picks, refs), toggle: () => setPicked(toggleDay(picks, refs)) } : undefined} />
+                  {/* Ref and category: the parts of a split row share the ref — and the pick, so they light together. */}
+                  {entries.map((e) => (
+                    <TimelineRow key={`${e.txn.ref}:${e.categoryId}`} entry={e} picked={selecting ? picks.has(e.txn.ref) : undefined}
+                      onHold={() => toggle(e.txn.ref)} onClick={() => (selecting ? toggle(e.txn.ref) : openTxn(e.txn.ref))} />
+                  ))}
+                </section>
+              );
+            })}
             {/* Where the list stops because she chose where it starts — a ledger that simply
                 ends reads as money gone missing. */}
             {view.health.startsOn > 0 && <p class="ledger-aside">{setAsideFa(view.health.startsOn)}</p>}
           </div>
         )}
+      {summary && <SelectBar summary={summary} />}
     </Screen>
   );
 }
@@ -501,11 +527,22 @@ function EmptyLedger({ startsOn }: { startsOn: number }) {
  * A day's quiet heading, carrying the day's figure — summed over the rows under it so it can never
  * disagree with them, transfers left out, and only when it actually summarises more than one row.
  */
-export function DayHeading({ day, today, rows: dayRows }: { day: number; today: number; rows: LedgerEntry[] }) {
+export function DayHeading({ day, today, rows: dayRows, pick }: {
+  day: number; today: number; rows: LedgerEntry[];
+  /** While دفتر is selecting: how much of this day is picked, and the tick that takes or lets go of all of it. */
+  pick?: { state: DayPick; toggle: () => void };
+}) {
   const moved = dayRows.filter((e) => !e.transfer).map((e) => e.txn.signedRial).filter((r): r is number => r != null && r !== 0);
   const net = moved.reduce((a, b) => a + b, 0);
   return (
     <div class="day-heading">
+      {/* In the discs' own column, so the day's tick stands over the ticks it sets. */}
+      {pick && (
+        <button type="button" class="day-tick" role="checkbox" aria-checked={pick.state === 'all' ? 'true' : pick.state === 'some' ? 'mixed' : 'false'}
+          aria-label={`همهٔ ${faDay(day, today)}`} onClick={pick.toggle}>
+          <span class="ring">{pick.state === 'all' ? <CheckMark size={14} stroke={3} /> : pick.state === 'some' ? <span class="dash" /> : null}</span>
+        </button>
+      )}
       <h2 class="grow">{faDay(day, today)}</h2>
       {net !== 0 && moved.length > 1 && (
         <span class={`figure${net > 0 ? ' gain' : ' muted'}`}><SignedFigure parts={faSignedParts(tomanOf(net), net > 0)} /></span>
@@ -532,12 +569,20 @@ export function MemberFace({ name, avatar, size = 44 }: { name: string; avatar: 
  * grey, which is the distinction the disc is for — whose it is on the disc's edge, the amount in
  * the ledger's in/out colours, and a transfer leg struck through because it is in no total.
  */
-export function TimelineRow({ entry, showIcon = true, line, onClick }: {
+export function TimelineRow({ entry, showIcon = true, line, onClick, picked, onHold }: {
   entry: LedgerEntry; showIcon?: boolean;
   /** What the line under the title says instead of the category — her note, on that sheet. */
   line?: string;
   onClick: () => void;
+  /** While دفتر is selecting: whether this row is one of the picks. Then the row is a tick, not a door. */
+  picked?: boolean;
+  /**
+   * دفتر only: touch-and-hold picks the row and starts selecting. Shift, Ctrl or ⌘ with a click — or
+   * with Enter on the row — is the same act without a finger to hold down.
+   */
+  onHold?: () => void;
 }) {
+  const hold = useHold(onHold);
   const txn = entry.txn;
   const incoming = txn.direction === 'in';
   const categoryFa = ledgerCategoryFa(entry);
@@ -550,9 +595,18 @@ export function TimelineRow({ entry, showIcon = true, line, onClick }: {
       rial != null ? `${faSignedCompact(tomanOf(rial), incoming)} ${moneyUnit()}` : 'مانده', 'در انتظار دسته‌بندی'].join('، ')
     : undefined;
   return (
-    <button type="button" class="txn-row" onClick={onClick} aria-label={pendingWords}>
+    <button type="button" class={`txn-row${hold ? ' holds' : ''}${picked ? ' picked' : ''}`} aria-label={pendingWords}
+      role={picked != null ? 'checkbox' : undefined} aria-checked={picked} aria-keyshortcuts={hold && picked == null ? 'Shift+Enter' : undefined}
+      onPointerDown={hold?.onPointerDown} onPointerMove={hold?.onPointerMove} onPointerUp={hold?.onPointerUp}
+      onPointerCancel={hold?.onPointerCancel} onPointerLeave={hold?.onPointerLeave} onContextMenu={hold?.onContextMenu}
+      onClick={(e) => {
+        // The click a lifted hold makes has already been answered by the hold.
+        if (hold?.swallow()) return;
+        if (onHold && picked == null && (e.shiftKey || e.ctrlKey || e.metaKey)) onHold(); else onClick();
+      }}>
       {showIcon && (
-        <CategoryDisc markFa={ledgerMarkFa(entry)}>
+        // Picked, the disc is the tick: a mark, not a tint, so the state is not colour alone.
+        <CategoryDisc markFa={ledgerMarkFa(entry)} ticked={picked}>
           {owner && <span class="owner-badge" aria-hidden="true"><MemberFace name={entry.ownerName} avatar={entry.ownerAvatar} size={21} /></span>}
         </CategoryDisc>
       )}
@@ -578,11 +632,11 @@ export function TimelineRow({ entry, showIcon = true, line, onClick }: {
  * A row's category disc (Timeline.kt `CategoryDisc`): the mark she chose it by, in its hue on a 16%
  * wash of it — and the grey dots of «دسته‌بندی نشده» while a row waits, which is what the disc is for.
  */
-export function CategoryDisc({ markFa, children }: { markFa: string; children?: ComponentChildren }) {
+export function CategoryDisc({ markFa, ticked, children }: { markFa: string; ticked?: boolean; children?: ComponentChildren }) {
   const glyph = glyphOf(markFa, glyphsOf(ledger()));
   return (
-    <span class="txn-disc" style={{ '--hue': hueCss(glyph) }}>
-      <CategoryIcon glyph={glyph} size={22} stroke={1.8} color="var(--hue)" />
+    <span class={`txn-disc${ticked ? ' ticked' : ''}`} style={{ '--hue': hueCss(glyph) }}>
+      {ticked ? <CheckMark size={22} stroke={2.6} color="var(--on-primary)" /> : <CategoryIcon glyph={glyph} size={22} stroke={1.8} color="var(--hue)" />}
       {children}
     </span>
   );

@@ -204,3 +204,93 @@ internal suspend fun splitRow(
     }
     return true
 }
+
+/**
+ * One row filed under one category — the write [AppVm.categorise] makes, without the rule its
+ * «برای موارد مشابه» adds. The row is whole again, and a transfer leg filed as anything else is
+ * her saying the detector was wrong, so its pair is rejected. Returns the stamp it wrote with.
+ */
+internal suspend fun fileRow(
+    durable: DurableDb,
+    derived: DerivedDb,
+    entry: LedgerEntry,
+    categoryId: String,
+    member: String,
+    clock: Long = System.currentTimeMillis(),
+): Long {
+    val previous = durable.decisions().forRef(entry.txn.ref).firstOrNull { it.kind == DecisionKind.CATEGORY }
+    val now = maxOf(clock, (previous?.updatedAt ?: 0L) + 1L)
+    // Filing it under انتقال is her saying the detector was right — rejecting then would throw
+    // the other leg back into income.
+    if (entry.transfer && categoryId != CAT_TRANSFER) {
+        derived.links().touching(entry.txn.ref)
+            .filter { it.kind == LinkKind.TRANSFER && it.auto }
+            .forEach { durable.linkDecisions().put(linkDecision(it.aRef, it.bRef, LinkKind.TRANSFER, Verdict.REJECTED, now)) }
+    }
+    durable.decisions().put(
+        TxnDecision(
+            id = uuid7(now),
+            ref = entry.txn.ref,
+            kind = DecisionKind.CATEGORY,
+            value = categoryId,
+            createdAt = now,
+            updatedAt = now,
+            memberId = member,
+            familyRef = entry.txn.familyRef.ifBlank { member.takeIf { it.isNotBlank() }?.let { familyTxnId(it, entry.txn.ref) }.orEmpty() },
+        )
+    )
+    // One category is the row whole again.
+    putAnswer(durable, entry.txn, DecisionKind.SPLIT, null, member, clock)
+    return now
+}
+
+/**
+ * One of this phone's own rows taken back — the write [AppVm.deleteTxn] makes. A hand-entered row
+ * is tombstoned in place; a message is evidence and stays, hidden by a [DecisionKind.HIDE] answer.
+ * False, writing nothing, for a row that is not hers.
+ */
+internal suspend fun deleteRow(
+    durable: DurableDb,
+    entry: LedgerEntry,
+    member: String,
+    now: Long = System.currentTimeMillis(),
+): Boolean {
+    val ref = entry.txn.ref
+    if (ref.startsWith("m:")) {
+        if (entry.txn.sourceKind != "manual") return false
+        val row = durable.manual().all().firstOrNull { it.id == ref.removePrefix("m:") } ?: return false
+        durable.manual().put(row.copy(deleted = true, updatedAt = maxOf(now, row.updatedAt + 1)))
+        return true
+    }
+    if (!ref.startsWith("s:")) return false
+    // REPLACE lands on the (ref, kind) unique index, so this also revives a decision an earlier
+    // undo tombstoned — no read needed first.
+    durable.decisions().put(
+        TxnDecision(
+            id = uuid7(now), ref = ref, kind = DecisionKind.HIDE, value = "1",
+            createdAt = now, updatedAt = now, memberId = member, familyRef = entry.txn.familyRef,
+        )
+    )
+    return true
+}
+
+/** [deleteRow] written the other way, with a newer stamp so the other phones learn it is back. */
+internal suspend fun restoreRow(durable: DurableDb, ref: String, now: Long = System.currentTimeMillis()) {
+    if (ref.startsWith("m:")) {
+        // The DAO deliberately hides tombstones — manual().all() filters deleted rows — so the
+        // flip goes through the openHelper. Safe to bypass Room's invalidation tracker: nothing
+        // observes this table, and the derive after it is the re-read. MAX keeps the stamp
+        // monotonic, exactly as the delete's maxOf does.
+        durable.openHelper.writableDatabase.execSQL(
+            "UPDATE manual_txn SET deleted = 0, updated_at = MAX(?, updated_at + 1) WHERE id = ? AND deleted = 1",
+            arrayOf<Any>(now, ref.removePrefix("m:")),
+        )
+    } else if (ref.startsWith("s:")) {
+        durable.decisions().put(
+            TxnDecision(
+                id = uuid7(now), ref = ref, kind = DecisionKind.HIDE, value = null,
+                createdAt = now, updatedAt = now, deleted = true,
+            )
+        )
+    }
+}

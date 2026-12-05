@@ -289,6 +289,8 @@ h1, h2, h3 { margin: 0; }
 
 /* ---- tab bar: a floor, not an island ------------------------------------------------------------- */
 .tabbar { position: fixed; inset-inline: 0; bottom: 0; z-index: 30; max-width: 600px; margin: 0 auto; background: var(--surface-high); border-top: 1px solid var(--outline-variant); padding-bottom: env(safe-area-inset-bottom); display: flex; }
+/* دفتر's selection bar stands on this floor while it is up (timeline.css): one piece of furniture down here at a time. */
+body:has(.select-bar) .tabbar { visibility: hidden; }
 .tabbar > button { flex: 1; height: 64px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; background: none; border: 0; color: var(--on-surface-variant); font-size: calc(11px * var(--text)); line-height: calc(14px * var(--text)); font-weight: 500; }
 .tabbar .indicator { position: relative; padding: var(--xs) var(--l); border-radius: var(--r-pill); transition: background var(--fast); display: grid; place-items: center; }
 .tabbar > button[aria-selected="true"] { color: var(--on-surface); font-weight: 800; }

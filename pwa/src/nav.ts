@@ -97,11 +97,30 @@ if (hasHistory) {
     // The entry is gone already; the sheet stays, so it gets one back.
     if (state.sheet && sheetBack?.()) { history.pushState({ depth }, ''); return; }
     depth = Math.max(0, depth - 1);
-    popTop();
+    if (!popTop()) endMode();
   });
+}
+/**
+ * A screen's own mode — دفتر's selection — as one step of back, under any sheet or page opened from
+ * inside it: back with nothing over it leaves the mode, as the phone's back button does.
+ */
+let modeBack: (() => void) | null = null;
+function endMode(): void { const leave = modeBack; modeBack = null; leave?.(); }
+export function holdBack(onBack: () => void): void {
+  if (!modeBack) push();
+  modeBack = onBack;
+}
+/** The mode left from the UI: its history entry is given back, with the sheet's when one is open over it. */
+export function releaseBack(): void {
+  if (!modeBack) return;
+  modeBack = null;
+  const entries = state.sheet ? 2 : 1;
+  if (state.sheet) { state.sheet = null; changed(); }
+  giveBack(entries);
 }
 /** Everything over the tabs, closed at once, and the history entries they held given back. */
 function unwindAll(): void {
+  endMode();
   state.sheet = null;
   state.pages = [];
   if (hasHistory && depth > 0) { skips++; history.go(-depth); depth = 0; }

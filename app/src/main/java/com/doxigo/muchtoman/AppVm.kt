@@ -995,46 +995,8 @@ class AppVm(app: Application) : AndroidViewModel(app) {
                     val durable = DurableDb.get(app)
                     val derived = DerivedDb.get(app)
                     runCatching {
-                        val session = loadSession(durable)
-                        val previous = durable.decisions().forRef(entry.txn.ref)
-                            .firstOrNull { it.kind == DecisionKind.CATEGORY }
-                        val now = maxOf(System.currentTimeMillis(), (previous?.updatedAt ?: 0L) + 1L)
-                        // Filing a leg under a real category is her saying the detector was
-                        // wrong, so the pair dies. Filing it under انتقال is her saying it was
-                        // right — rejecting then would throw the other leg back into income,
-                        // which is the bug this guards.
+                        val now = fileRow(durable, derived, entry, categoryId, loadSession(durable)?.member.orEmpty())
                         val rejecting = entry.transfer && categoryId != CAT_TRANSFER
-                        if (rejecting) {
-                            derived.links().touching(entry.txn.ref)
-                                .filter { it.kind == LinkKind.TRANSFER && it.auto }
-                                .forEach { link ->
-                                    durable.linkDecisions().put(
-                                        linkDecision(
-                                            link.aRef,
-                                            link.bRef,
-                                            LinkKind.TRANSFER,
-                                            Verdict.REJECTED,
-                                            now,
-                                        )
-                                    )
-                                }
-                        }
-                        durable.decisions().put(
-                            TxnDecision(
-                                id = uuid7(now),
-                                ref = entry.txn.ref,
-                                kind = DecisionKind.CATEGORY,
-                                value = categoryId,
-                                createdAt = now,
-                                updatedAt = now,
-                                memberId = session?.member.orEmpty(),
-                                familyRef = entry.txn.familyRef.ifBlank {
-                                    session?.let { familyTxnId(it.member, entry.txn.ref) }.orEmpty()
-                                },
-                            )
-                        )
-                        // One category is the row whole again.
-                        putAnswer(durable, entry.txn, DecisionKind.SPLIT, null, session?.member.orEmpty())
                         if (always) {
                             val addrKey = durable.smsSource().addrKeyOf(entry.txn.srcHash).orEmpty()
                             durable.rules().put(ruleFrom(entry.txn, categoryId, addrKey, now))
@@ -1047,6 +1009,30 @@ class AppVm(app: Application) : AndroidViewModel(app) {
                         publishLedger(durable, derived)
                         requestFamilySync(silent = true)
                     }.onFailure { logFailure("categorise failed", it) }
+                }
+            }
+        }
+    }
+
+    /**
+     * دفتر's selection filed under one category: [fileRow] once per row — the write [categorise]
+     * makes, with no rule taught — in one transaction, then one derive for all of them.
+     */
+    fun categoriseMany(entries: List<LedgerEntry>, categoryId: String) {
+        if (entries.isEmpty()) return
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            filing.withLock {
+                withContext(Dispatchers.Default) {
+                    val durable = DurableDb.get(app)
+                    val derived = DerivedDb.get(app)
+                    runCatching {
+                        val member = loadSession(durable)?.member.orEmpty()
+                        durable.withTransaction { entries.forEach { fileRow(durable, derived, it, categoryId, member) } }
+                        derive(durable, derived, extraLookup(store.extraBankNumbers))
+                        publishLedger(durable, derived)
+                        requestFamilySync(silent = true)
+                    }.onFailure { logFailure("categoriseMany failed", it) }
                 }
             }
         }
@@ -1215,63 +1201,49 @@ class AppVm(app: Application) : AndroidViewModel(app) {
      * family's copy dies through the ordinary unshare sweep on the next sync. Rows that came
      * from another member (`f:`) are not hers and are never offered.
      */
-    fun deleteTxn(entry: LedgerEntry) {
-        val ref = entry.txn.ref
-        if (ref.startsWith("m:")) return deleteManualTxn(entry)
-        if (!ref.startsWith("s:")) return
+    fun deleteTxn(entry: LedgerEntry) = deleteTxns(listOf(entry))
+
+    /**
+     * Every one of [entries] that is hers, taken back together — دفتر's selection. [deleteRow]
+     * once per row in one transaction, then the one derive, publish and sync a single delete ends in.
+     */
+    fun deleteTxns(entries: List<LedgerEntry>) {
+        val mine = entries.filter(::editable)
+        if (mine.isEmpty()) return
         val app = getApplication<Application>()
         viewModelScope.launch(Dispatchers.Default) {
             val durable = DurableDb.get(app)
             val derived = DerivedDb.get(app)
             runCatching {
-                val now = System.currentTimeMillis()
-                val session = loadSession(durable)
-                // REPLACE lands on the (ref, kind) unique index, so this also revives a decision
-                // an earlier undo tombstoned — no read needed first.
-                durable.decisions().put(
-                    TxnDecision(
-                        id = uuid7(now),
-                        ref = ref,
-                        kind = DecisionKind.HIDE,
-                        value = "1",
-                        createdAt = now,
-                        updatedAt = now,
-                        memberId = session?.member.orEmpty(),
-                        familyRef = entry.txn.familyRef,
-                    )
-                )
+                val member = loadSession(durable)?.member.orEmpty()
+                val gone = durable.withTransaction { mine.filter { deleteRow(durable, it, member) } }
+                if (gone.isEmpty()) return@runCatching
                 derive(durable, derived, extraLookup(store.extraBankNumbers))
                 publishLedger(durable, derived)
+                if (gone.any { it.movesBank }) settleTypedBanks()
                 requestFamilySync(silent = true)
-            }.onFailure { logFailure("deleteTxn failed", it) }
+            }.onFailure { logFailure("deleteTxns failed", it) }
         }
     }
 
     /** The undo: the hide decision is buried, and the next derive brings the row back. */
-    fun restoreTxn(ref: String) {
-        if (ref.startsWith("m:")) return restoreManualTxn(ref)
-        if (!ref.startsWith("s:")) return
+    fun restoreTxn(ref: String) = restoreTxns(listOf(ref))
+
+    /** The undo of [deleteTxns]: [restoreRow] once per row, in one transaction. */
+    fun restoreTxns(refs: List<String>) {
+        if (refs.isEmpty()) return
         val app = getApplication<Application>()
         viewModelScope.launch(Dispatchers.Default) {
             val durable = DurableDb.get(app)
             val derived = DerivedDb.get(app)
             runCatching {
-                val now = System.currentTimeMillis()
-                durable.decisions().put(
-                    TxnDecision(
-                        id = uuid7(now),
-                        ref = ref,
-                        kind = DecisionKind.HIDE,
-                        value = null,
-                        createdAt = now,
-                        updatedAt = now,
-                        deleted = true,
-                    )
-                )
+                durable.withTransaction { refs.forEach { restoreRow(durable, it) } }
                 derive(durable, derived, extraLookup(store.extraBankNumbers))
                 publishLedger(durable, derived)
+                val typed = refs.filter { it.startsWith("m:") }.map { it.removePrefix("m:") }.toSet()
+                if (typed.isNotEmpty() && durable.manual().all().any { it.id in typed && it.accountId != null }) settleTypedBanks()
                 requestFamilySync(silent = true)
-            }.onFailure { logFailure("restoreTxn failed", it) }
+            }.onFailure { logFailure("restoreTxns failed", it) }
         }
     }
 
@@ -1281,23 +1253,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
      * evidence is not deletable.
      */
     fun deleteManualTxn(entry: LedgerEntry) {
-        if (entry.txn.sourceKind != "manual" || !entry.txn.ref.startsWith("m:")) return
-        val app = getApplication<Application>()
-        viewModelScope.launch(Dispatchers.Default) {
-            val durable = DurableDb.get(app)
-            val derived = DerivedDb.get(app)
-            runCatching {
-                val id = entry.txn.ref.removePrefix("m:")
-                val row = durable.manual().all().firstOrNull { it.id == id } ?: return@runCatching
-                durable.manual().put(
-                    row.copy(deleted = true, updatedAt = maxOf(System.currentTimeMillis(), row.updatedAt + 1))
-                )
-                derive(durable, derived, extraLookup(store.extraBankNumbers))
-                publishLedger(durable, derived)
-                if (entry.movesBank) settleTypedBanks()
-                requestFamilySync(silent = true)
-            }.onFailure { logFailure("deleteManualTxn failed", it) }
-        }
+        if (entry.txn.ref.startsWith("m:")) deleteTxns(listOf(entry))
     }
 
     /**
@@ -1357,34 +1313,9 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /**
-     * The tombstone [deleteManualTxn] writes, written the other way: the row comes back with a
-     * newer stamp, so the other phones learn it is back the same way they learnt it was gone.
-     * Unreferenced for now: the UI wave wires the undo affordance to it.
-     */
+    /** The tombstone [deleteManualTxn] writes, written the other way — see [restoreRow]. */
     fun restoreManualTxn(ref: String) {
-        if (!ref.startsWith("m:")) return
-        val app = getApplication<Application>()
-        viewModelScope.launch(Dispatchers.Default) {
-            val durable = DurableDb.get(app)
-            val derived = DerivedDb.get(app)
-            runCatching {
-                // The DAO deliberately hides tombstones — manual().all() filters deleted rows,
-                // and its file is owned elsewhere this wave — so the flip goes through the
-                // openHelper. Safe to bypass Room's invalidation tracker: nothing observes this
-                // table (every reader is a one-shot suspend query), and the derive below is the
-                // re-read. MAX keeps the stamp monotonic, exactly as the delete's maxOf does.
-                durable.openHelper.writableDatabase.execSQL(
-                    "UPDATE manual_txn SET deleted = 0, updated_at = MAX(?, updated_at + 1) " +
-                        "WHERE id = ? AND deleted = 1",
-                    arrayOf<Any>(System.currentTimeMillis(), ref.removePrefix("m:")),
-                )
-                derive(durable, derived, extraLookup(store.extraBankNumbers))
-                publishLedger(durable, derived)
-                if (durable.manual().all().any { it.id == ref.removePrefix("m:") && it.accountId != null }) settleTypedBanks()
-                requestFamilySync(silent = true)
-            }.onFailure { logFailure("restoreManualTxn failed", it) }
-        }
+        if (ref.startsWith("m:")) restoreTxns(listOf(ref))
     }
 
     /**
