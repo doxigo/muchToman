@@ -14,9 +14,9 @@ import './settings.css';
 import { CategoryIcon } from './categoryIcon';
 import { useLedger } from './derived';
 import {
-  acceptPairing, avatarThumbnail, confirmRejoin, contributionsOf, dismissRejoin, inviteDevice, joinFamily, leaveFamily, loadDevices, rejoinLead, removeMember,
-  renewFamily, scannedInvite, setFamilyAssetSharing, setFamilyAvatar, setFamilyName, setFamilySmsSharing, startFamily, syncFamily,
-  toggleFamilyExcludedBank, useFamily,
+  acceptPairing, avatarThumbnail, confirmRejoin, contributionsOf, dismissRejoin, inviteDevice, inviteHeading, joinFamily, leaveFamily, loadDevices,
+  newPhoneText, rejoinLead, removeMember, renewFamily, scannedInvite, setFamilyAssetSharing, setFamilyAvatar, setFamilyName, setFamilySmsSharing,
+  startFamily, syncFamily, takeoverLead, toggleFamilyExcludedBank, useFamily,
 } from './family';
 import type { FamilyState } from './family';
 import { faDay, faNumber } from './format';
@@ -128,8 +128,8 @@ function NameForm({ name, caption, action, working, onName, onSubmit }: {
   );
 }
 
-/** The QR for a new member, on a white plate in both themes. */
-function InviteCode({ url }: { url: string }) {
+/** The QR for a new member or a member's new phone, on a white plate in both themes. */
+function InviteCode({ url, heading }: { url: string; heading: string }) {
   const path = useMemo(() => {
     // ZXing's settings on the phone: error correction M, a two-module quiet zone.
     const { data } = encode(url, { ecc: 'M', border: 2 });
@@ -139,7 +139,7 @@ function InviteCode({ url }: { url: string }) {
   }, [url]);
   return (
     <div class="invite">
-      <h3>عضو جدید این کد رو اسکن کنه</h3>
+      <h3>{heading}</h3>
       <div class="qr">
         <svg viewBox={`0 0 ${path.size} ${path.size}`} role="img" aria-label="کد دعوت خانواده" shape-rendering="crispEdges">
           <path d={path.d} fill="#000" />
@@ -171,13 +171,14 @@ function DangerRow({ title, armedTitle, subtitle, detail, enabled, onConfirmed }
  * A pairing link on a browser that already has a household — the other side of «نو کردن
  * خانواده». Nothing replaces anything silently; the words say what stops, and the confirm is armed.
  */
-function RejoinBlock({ working, sameHousehold }: { working: boolean; sameHousehold: boolean }) {
+function RejoinBlock({ working, sameHousehold, takeover }: { working: boolean; sameHousehold: boolean; takeover: string }) {
   return (
     <>
-      <SectionHeading title="پیوستن به خانواده جدید" />
-      <p class="set-note" style={{ paddingTop: 0, lineHeight: 'calc(22px * var(--text))' }}>{rejoinLead(sameHousehold)}</p>
+      <SectionHeading title={takeover ? `گوشی تازه‌ی ${takeover}` : 'پیوستن به خانواده جدید'} />
+      <p class="set-note" style={{ paddingTop: 0, lineHeight: 'calc(22px * var(--text))' }}>{rejoinLead(sameHousehold, takeover)}</p>
       <div style={{ height: 'var(--m)' }} />
-      <ArmedAction label={working ? 'در حال پیوستن...' : 'پیوستن به خانواده جدید'} armedLabel="مطمئنی؟ خانواده قبلی کنار می‌ره — دوباره بزن"
+      <ArmedAction label={working ? 'در حال پیوستن...' : takeover ? 'جایگزین کردن گوشی قبلی' : 'پیوستن به خانواده جدید'}
+        armedLabel={takeover && sameHousehold ? 'مطمئنی؟ برای جایگزینی دوباره بزن' : 'مطمئنی؟ خانواده قبلی کنار می‌ره — دوباره بزن'}
         enabled={!working} onConfirmed={() => void confirmRejoin()} />
       <QuietButton label="بی‌خیال" disabled={working} onClick={dismissRejoin} />
     </>
@@ -220,7 +221,12 @@ function Household({ state, contributions }: { state: FamilyState; contributions
           <PlusMark size={18} />{state.pairingUrl == null ? 'دعوت عضو جدید' : 'ساختن کد تازه'}
         </button>
       </Band>
-      {state.pairingUrl && <InviteCode url={state.pairingUrl} />}
+      {state.pairingUrl && (
+        <InviteCode url={state.pairingUrl} heading={inviteHeading(
+          state.members.find((m) => m.id === state.pairingMember)?.name ?? null,
+          state.pairingMember === state.memberId,
+        )} />
+      )}
       <div style={{ height: 'var(--l)' }} />
       <Band>
         <DoorRow title={state.working ? 'در حال همگام‌سازی...' : 'همگام‌سازی الان'} subtitle={state.lastSync ?? ''} glyph="SWAP"
@@ -247,7 +253,17 @@ function Family() {
     <SettingsPage title="خانواده">
       {state.pendingRejoin ? (
         // Before the plain join: a link on a browser that already belongs somewhere is this question.
-        <><p class="set-lead">{FAMILY_LEAD}</p><RejoinBlock working={state.working} sameHousehold={state.rejoinSameHousehold} /></>
+        <><p class="set-lead">{FAMILY_LEAD}</p><RejoinBlock working={state.working} sameHousehold={state.rejoinSameHousehold} takeover={state.pendingAs} /></>
+      ) : state.pendingPairing && state.pendingAs ? (
+        // A member's new phone: who she is was settled on the phone that made the code, so there
+        // is no name to ask — her own comes back with the household's copy of her.
+        <>
+          <Welcome heading={`گوشی تازه‌ی ${state.pendingAs}`} />
+          <p class="set-lead" style={{ marginTop: 'var(--l)' }}>{takeoverLead(state.pendingAs)}</p>
+          <div style={{ height: 'var(--xl)' }} />
+          <PillButton label={state.working ? 'در حال پیوستن...' : 'پیوستن'} voice="primary" block disabled={state.working}
+            onClick={() => void joinFamily(state.pendingAs)} />
+        </>
       ) : state.pendingPairing ? (
         <>
           <Welcome heading="پیوستن به خانواده" />
@@ -359,6 +375,11 @@ function MemberSheet({ id }: { id: string }) {
         </div>
         {!device && <ShareStatus sharing={member.sharesSms} />}
       </div>
+      {/* Only the founder may hand somebody else's place to a new phone; the server agrees. */}
+      {!device && state.memberId === state.primaryMemberId && (
+        <NewPhone text={newPhoneText(member.name, false)} enabled={!state.working && !acting}
+          onClick={() => { closeSheet(); void inviteDevice(member.id); }} />
+      )}
       <p class="sheet-body" style={{ marginTop: 'var(--xl)' }}>{(device ? UNNAMED_LEAD : '') + REMOVAL_TEXT}</p>
       <div style={{ height: 'var(--s)' }} />
       <ArmedAction label="حذف از خانواده" armedLabel="مطمئنی؟ برای حذف دوباره بزن" enabled={!state.working && !acting} onConfirmed={() => void remove()} />
@@ -411,7 +432,18 @@ function MeSheet() {
       }} />
       <div style={{ height: 'var(--xxl)' }} />
       <PillButton label="ذخیره" voice="primary" block onClick={closeSheet} />
+      <NewPhone text={newPhoneText(name, true)} enabled onClick={() => { closeSheet(); void inviteDevice(state.memberId); }} />
     </Sheet>
+  );
+}
+
+/** The way to a member's new phone (Family.kt NewPhone): what the code does, and the pill that makes it. */
+function NewPhone({ text, enabled, onClick }: { text: string; enabled: boolean; onClick: () => void }) {
+  return (
+    <>
+      <p class="sheet-body" style={{ marginTop: 'var(--xl)' }}>{text}</p>
+      <QuietButton label="کد برای گوشی تازه" disabled={!enabled} onClick={onClick} />
+    </>
   );
 }
 

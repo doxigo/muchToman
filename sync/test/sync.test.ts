@@ -576,6 +576,68 @@ describe('privacy between households and members', () => {
   });
 });
 
+describe('a member\'s new phone', () => {
+  const invite = (token: string, member: unknown) => SELF.fetch('https://sync.test/v1/invite', {
+    method: 'POST',
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ member }),
+  });
+  const pairAs = (token: string, code: string, memberId: string, deviceId: string) => SELF.fetch('https://sync.test/v1/pair', {
+    method: 'POST',
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ code, memberId, deviceId }),
+  });
+
+  it('takes the member over, keeps their rows theirs and cuts the old phone off', async () => {
+    const hid = '9a'.repeat(16);
+    const scope = 'family:9a';
+    const founder = await claimDevice(hid, [scope], { memberId: '9b'.repeat(16), deviceId: '9c'.repeat(16) });
+    const old = await pairDevice(founder.token, '9d'.repeat(16), '9e'.repeat(16));
+    const txn = `txn:${old.memberId}:736f75726365`;
+    expect((await push(old.token, [record({ id: txn, scope, kind: 'transaction', ownerMemberId: old.memberId })])).status).toBe(200);
+
+    const made = await invite(founder.token, old.memberId);
+    expect(made.status).toBe(200);
+    const { code } = (await made.json()) as { code: string };
+    const paired = await pairAs(founder.token, code, old.memberId, '9f'.repeat(16));
+    expect(paired.status).toBe(200);
+    const fresh = `${hid}.${((await paired.json()) as { secret: string }).secret}`;
+
+    expect((await pull(old.token)).status).toBe(401);
+    // The new phone writes as her: her old row is hers to replace, and the list has one of her.
+    expect((await push(fresh, [record({ id: txn, scope, kind: 'transaction', ownerMemberId: old.memberId, updatedAt: 2000 })])).status).toBe(200);
+    const devices = await SELF.fetch('https://sync.test/v1/devices', { headers: { authorization: `Bearer ${fresh}` } });
+    const listed = ((await devices.json()) as { devices: { memberId: string }[] }).devices.map((d) => d.memberId);
+    expect(listed).toEqual([founder.memberId, old.memberId]);
+  });
+
+  it('is refused to a client that asks to be someone else', async () => {
+    const hid = 'a9'.repeat(16);
+    const scope = 'family:a9';
+    const founder = await claimDevice(hid, [scope], { memberId: 'a8'.repeat(16), deviceId: 'a7'.repeat(16) });
+    const her = await pairDevice(founder.token, 'a6'.repeat(16), 'a5'.repeat(16));
+    const { code } = (await (await invite(founder.token, her.memberId)).json()) as { code: string };
+    // An app from before this code existed asks for a fresh id of its own.
+    expect((await pairAs(founder.token, code, 'a4'.repeat(16), 'a3'.repeat(16))).status).toBe(409);
+    expect((await pull(her.token)).status).toBe(200);
+  });
+
+  it('is made only by the member or the founder, and only for someone here', async () => {
+    const hid = 'b9'.repeat(16);
+    const scope = 'family:b9';
+    const founder = await claimDevice(hid, [scope], { memberId: 'b8'.repeat(16), deviceId: 'b7'.repeat(16) });
+    const one = await pairDevice(founder.token, 'b6'.repeat(16), 'b5'.repeat(16));
+    const two = await pairDevice(founder.token, 'b4'.repeat(16), 'b3'.repeat(16));
+    expect((await invite(one.token, two.memberId)).status).toBe(403);
+    expect((await invite(one.token, founder.memberId)).status).toBe(403);
+    expect((await invite(one.token, one.memberId)).status).toBe(200);
+    expect((await invite(founder.token, 'b2'.repeat(16))).status).toBe(404);
+    expect((await invite(founder.token, 'not an id')).status).toBe(400);
+    expect((await removeMember(founder.token, two.memberId, scope)).status).toBe(200);
+    expect((await invite(founder.token, two.memberId)).status).toBe(404);
+  });
+});
+
 describe('revocation', () => {
   it('takes effect on the very next request', async () => {
     // Why there is no KV anywhere in this design: the object is the only authority on a token,

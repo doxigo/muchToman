@@ -685,6 +685,46 @@ describe('the household', () => {
     expect(sync.pairingCase(null, HID)).toBe('JOIN');
     expect(sync.pairingCase(session.token, HID)).toBe('SAME_HOUSEHOLD');
     expect(sync.pairingCase(session.token, 'f'.repeat(32))).toBe('REJOIN');
+    // A new-phone code in her own household asks, unless it is for this very browser.
+    expect(sync.pairingCase(session.token, HID, ME, THEM)).toBe('REJOIN');
+    expect(sync.pairingCase(session.token, HID, ME, ME)).toBe('SAME_HOUSEHOLD');
+    expect(sync.pairingCase(null, HID, null, THEM)).toBe('JOIN');
+  });
+
+  it('builds a new-phone code the phone builds, and reads back whose phone it becomes', () => {
+    const code = '0123456789abcdef0123456789abcdef';
+    const url = sync.pairingUrl(session, code, { id: THEM, name: 'فاطمه' });
+    expect(url).toBe(`${sync.pairingUrl(session, code)}&as=${THEM}&name=${encodeURIComponent('فاطمه')}`);
+    expect(crypt.readPairing(url.slice(url.indexOf('#')))).toMatchObject({ member: THEM, name: 'فاطمه' });
+    expect(crypt.readPairing(sync.pairingUrl(session, code).split('#')[1])).toMatchObject({ member: null, name: '' });
+    expect(crypt.readPairing(`${url.split('#')[1]}`.replace(THEM, 'not-an-id'))).toBeNull();
+  });
+
+  it('takes a new-phone code on a browser already here as somebody else: that somebody leaves, she arrives', async () => {
+    const pairs: unknown[] = [];
+    const leaves: { record: WireRecord }[] = [];
+    const pages: unknown[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes('/v1/sync?')) return Response.json(pages.shift() ?? { seq: 0, records: [], hasMore: false });
+      if (url.endsWith('/v1/pair')) pairs.push(JSON.parse(String(init?.body)));
+      if (url.endsWith('/v1/leave')) leaves.push(JSON.parse(String(init?.body)));
+      return Response.json(url.endsWith('/v1/pair') ? { secret: 'c'.repeat(64) } : { clamped: [] });
+    }));
+    state.put('familyMembers', { id: ME, name: 'فاطمه', sharesSms: false, avatar: '', updatedAt: NOW - 5000, deleted: false });
+    const pairing = { base: session.base, hid: HID, code: '0'.repeat(32), scope: session.scope, key: crypt.fromBase64Url(session.raw!), member: THEM, name: 'فاطمه' };
+    const moved = await sync.rejoinHousehold(pairing, 'مریم');
+
+    expect(leaves.map((l) => l.record.id)).toEqual([`member:${ME}`]);
+    expect(pairs).toMatchObject([{ memberId: THEM }]);
+    expect(moved.member).toBe(THEM);
+    expect(state.row('familyMembers', ME)?.deleted).toBe(true);
+    // The oldest stamp there is: the household's copy of her lands over it on the first pull.
+    expect(state.row('familyMembers', THEM)).toMatchObject({ name: 'فاطمه', updatedAt: 1 });
+    pages.push({ seq: 1, hasMore: false, records: [
+      await record(`member:${THEM}`, 'member', JSON.stringify({ memberId: THEM, name: 'فاطی', sharesSms: true })),
+    ] });
+    await sync.syncNow(moved, NOW);
+    expect(state.row('familyMembers', THEM)?.name).toBe('فاطی');
   });
 
   it('creates a household with a fresh 16-byte id, its own key, and her as its first member', async () => {

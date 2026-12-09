@@ -130,6 +130,16 @@ describe('a scanned invite on a browser already in a household', () => {
     expect(family.rejoinLead(true)).toBe(OWN);
   });
 
+  it('says what taking over a member\'s old phone does, word for word with Family.kt', () => {
+    expect(family.takeoverLead('فاطمه')).toBe(
+      'این گوشی جای گوشی قبلی فاطمه رو می‌گیره: تراکنش‌هایی که اون گوشی فرستاده سر جاشون می‌مونن و خودش دیگه همگام نمی‌شه.');
+    expect(family.rejoinLead(true, 'فاطمه')).toBe(
+      `${family.takeoverLead('فاطمه')} این گوشی هم دیگه جدا توی فهرست خانواده نمیاد. تراکنش‌های خود این گوشی سر جاشون می‌مونن.`);
+    expect(family.inviteHeading(null, false)).toBe('عضو جدید این کد رو اسکن کنه');
+    expect(family.inviteHeading('فاطمه', false)).toBe('فاطمه این کد رو با گوشی تازه‌ش اسکن کنه');
+    expect(family.inviteHeading('سهیل', true)).toBe('این کد رو با گوشی تازه‌ت اسکن کن');
+  });
+
   it('says another household is another family', async () => {
     vi.stubGlobal('fetch', vi.fn());
     await family.acceptPairing(link('c'.repeat(32)));
@@ -195,5 +205,29 @@ describe('an invite scanned off a photo', () => {
     expect(scanned).toBe(shown);
     expect(readPairing(scanned!.slice(scanned!.indexOf('#') + 1))).not.toBeNull();
     expect(await family.decodeQr(new Uint8ClampedArray(64 * 48 * 4).fill(255), 64, 48)).toBeNull();
+  });
+
+  it('reads through the moiré of a sharp photo of another phone\'s screen', async () => {
+    const { encode } = await import('uqr');
+    const { default: jsQR } = await import('jsqr');
+    const shown = `https://sync.test/join#url=${encodeURIComponent('https://sync.test')}&hid=${'ab'.repeat(16)}` +
+      `&pair=${'cd'.repeat(16)}&scope=${encodeURIComponent(`family:${'ab'.repeat(16)}`)}&k=AbCdEfGhIjKlMnOpQrStUvWxYz0123456789-_AbCdE`;
+    const { data } = encode(shown, { ecc: 'M', border: 2 });
+    // Family.kt's test fixture: each screen pixel three colour stripes over a dark gap, eight to a
+    // module, sampled sharp at 1.3 photo pixels to a screen pixel.
+    const modules = data.length, perModule = 8, scale = 1.3, side = Math.floor(modules * perModule * scale * 1.25);
+    const rgba = new Uint8ClampedArray(side * side * 4);
+    for (let i = 0; i < side * side; i++) {
+      const u = ((i % side) - side / 2) / scale + modules * perModule / 2;
+      const v = (Math.floor(i / side) - side / 2) / scale + modules * perModule / 2;
+      const inside = u >= 0 && v >= 0 && u < modules * perModule && v < modules * perModule;
+      const dark = inside && data[Math.floor(v / perModule)][Math.floor(u / perModule)];
+      const stripe = !inside ? 1 : v - Math.floor(v) > 0.7 ? 0.15 : [0.75, 1, 0.45][((Math.floor(u * 3) % 3) + 3) % 3];
+      rgba.fill(dark ? 20 : Math.floor(255 * stripe), i * 4, i * 4 + 3);
+      rgba[i * 4 + 3] = 255;
+    }
+    // The fixture is the failure: one pass, as the scan used to make, finds nothing.
+    expect(jsQR(rgba, side, side, { inversionAttempts: 'dontInvert' })).toBeNull();
+    expect(await family.decodeQr(rgba, side, side)).toBe(shown);
   });
 });

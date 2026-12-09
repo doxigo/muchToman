@@ -1649,20 +1649,23 @@ class AppVm(app: Application) : AndroidViewModel(app) {
             // is asked — join, nothing (her own family's QR), or replace.
             val durable = DurableDb.get(app)
             val session = loadSession(durable)
-            var case = pairingCase(session?.token, pairing.hid)
+            var case = pairingCase(session?.token, pairing.hid, session?.member, pairing.member)
             // Her own family's QR on a phone the household no longer answers to is the way back
             // in, through the same confirmed replace a different household's would take.
             val rejected = case == PairingCase.SAME_HOUSEHOLD && session != null && sessionRejected(session, durable)
             if (rejected) case = PairingCase.REJOIN
+            val sameHousehold = session?.token?.substringBefore('.') == pairing.hid
             _state.update {
                 it.copy(
                     family = when (case) {
-                        PairingCase.JOIN ->
-                            it.family.copy(pendingPairing = link, error = null, pairingUrl = null)
+                        PairingCase.JOIN -> it.family.copy(
+                            pendingPairing = link, pendingAs = pairing.name, error = null, pairingUrl = null,
+                        )
                         PairingCase.SAME_HOUSEHOLD ->
                             it.family.copy(error = "این گوشی از قبل عضو یک خانواده است.")
                         PairingCase.REJOIN -> it.family.copy(
-                            pendingRejoin = link, rejoinSameHousehold = rejected, error = null, pairingUrl = null,
+                            pendingRejoin = link, pendingAs = pairing.name, rejoinSameHousehold = sameHousehold,
+                            error = null, pairingUrl = null,
                         )
                     },
                 )
@@ -1895,14 +1898,24 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** A one-time code, shown as a QR. Ten minutes, one use. */
-    fun inviteDevice() {
+    /**
+     * A one-time code, shown as a QR. Ten minutes, one use. Given [forMember], it is for that
+     * member's new phone, which joins as them and cuts their old one off.
+     */
+    fun inviteDevice(forMember: String? = null) {
         val app = getApplication<Application>()
         viewModelScope.launch(Dispatchers.Default) {
             val durable = DurableDb.get(app)
             val session = loadSession(durable) ?: return@launch refreshFamily(null)
-            runCatching { pairingUrl(session, invite(session, durable)) }
-                .onSuccess { url -> _state.update { it.copy(family = it.family.copy(paired = true, pairingUrl = url, error = null)) } }
+            runCatching {
+                val member = forMember?.let { durable.familyMembers().get(it) ?: error("no such member") }
+                pairingUrl(session, invite(session, durable, forMember), member)
+            }
+                .onSuccess { url ->
+                    _state.update {
+                        it.copy(family = it.family.copy(paired = true, pairingUrl = url, pairingMember = forMember, error = null))
+                    }
+                }
                 .onFailure {
                     logFailure("invite failed", it)
                     refreshFamily(session, error = "کد ساخته نشد. اینترنتت رو چک کن.")

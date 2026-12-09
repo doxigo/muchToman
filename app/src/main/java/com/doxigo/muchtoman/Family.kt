@@ -120,11 +120,56 @@ fun qrBitmap(content: String, size: Int = 720): Bitmap {
     return bitmap
 }
 
-/** The text of a QR in ARGB pixels, or null when there is none to read. The PWA's `decodeQr`. */
-fun decodeQr(pixels: IntArray, width: Int, height: Int): String? = runCatching {
+/**
+ * The text of a QR in ARGB pixels, or null when there is none to read. The PWA's `decodeQr`.
+ *
+ * A sharp photo of a phone screen carries the screen's own pixel grid as moiré, and one pass reads
+ * straight past the code under it — the phone's camera app reads the same code off its live
+ * preview, which is why it worked there and not here. A miss is tried again softened, then at half
+ * the size: four passes at most, and a clean code still reads on the first.
+ */
+fun decodeQr(pixels: IntArray, width: Int, height: Int): String? {
+    readQr(pixels, width, height)?.let { return it }
+    readQr(softened(pixels, width, height), width, height)?.let { return it }
+    val half = halved(pixels, width, height)
+    return readQr(half, width / 2, height / 2) ?: readQr(softened(half, width / 2, height / 2), width / 2, height / 2)
+}
+
+private fun readQr(pixels: IntArray, width: Int, height: Int): String? = runCatching {
     val image = BinaryBitmap(HybridBinarizer(RGBLuminanceSource(width, height, pixels)))
     QRCodeReader().decode(image, mapOf(DecodeHintType.TRY_HARDER to true)).text
 }.getOrNull()
+
+/** zxing's own luminance of an ARGB pixel, and back to an opaque gray one. */
+private fun gray(argb: Int): Int = ((argb shr 16 and 0xff) + 2 * (argb shr 8 and 0xff) + (argb and 0xff)) shr 2
+private fun grayPixel(g: Int): Int = (0xff shl 24) or (g shl 16) or (g shl 8) or g
+
+/** Each pixel the mean of its 3×3 neighbourhood: what takes a screen's grid out of a photo of it. */
+private fun softened(pixels: IntArray, width: Int, height: Int): IntArray {
+    val g = IntArray(pixels.size) { gray(pixels[it]) }
+    return IntArray(pixels.size) { i ->
+        val x = i % width
+        val y = i / width
+        var sum = 0
+        var n = 0
+        for (yy in maxOf(0, y - 1)..minOf(height - 1, y + 1)) {
+            for (xx in maxOf(0, x - 1)..minOf(width - 1, x + 1)) {
+                sum += g[yy * width + xx]
+                n++
+            }
+        }
+        grayPixel(sum / n)
+    }
+}
+
+/** Half the size each way, each pixel the mean of the four it covers. */
+private fun halved(pixels: IntArray, width: Int, height: Int): IntArray {
+    val w = width / 2
+    return IntArray(w * (height / 2)) { i ->
+        val at = 2 * (i / w) * width + 2 * (i % w)
+        grayPixel((gray(pixels[at]) + gray(pixels[at + 1]) + gray(pixels[at + width]) + gray(pixels[at + width + 1])) shr 2)
+    }
+}
 
 /**
  * The invite in the camera's photo of someone's family page. Sampled down first: a
@@ -138,9 +183,13 @@ fun scannedInvite(photo: File): String? = runCatching {
     while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= SCAN_PX) sample *= 2
     val bitmap = BitmapFactory.decodeFile(photo.path, BitmapFactory.Options().apply { inSampleSize = sample })
         ?: return null
-    val pixels = IntArray(bitmap.width * bitmap.height)
-    bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
-    decodeQr(pixels, bitmap.width, bitmap.height)
+    val width = bitmap.width
+    val height = bitmap.height
+    val pixels = IntArray(width * height)
+    bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
+    // The retries hold a few copies of the pixels; the bitmap is one copy too many by then.
+    bitmap.recycle()
+    decodeQr(pixels, width, height)
 }.getOrNull()
 
 /** How far a photo is sampled down: by halves, while its long side stays at least this. The PWA's `SCAN_PX`. */
@@ -224,7 +273,8 @@ fun CompanionScreen(
     /** The banks this phone tracks, for the set-aside rows. Enum names, not Persian. */
     banks: List<String>,
     onExcludedBankToggle: (String) -> Unit,
-    onInvite: () -> Unit,
+    /** A code for somebody new, or given a member id, for that member's new phone. */
+    onInvite: (String?) -> Unit,
     onSync: () -> Unit,
     /** Walks this phone out of the household. VM-side, because the cleanup needs a re-derive. */
     onLeave: () -> Unit,
@@ -319,8 +369,25 @@ fun CompanionScreen(
                 RejoinBlock(
                     working = state.working,
                     sameHousehold = state.rejoinSameHousehold,
+                    takeover = state.pendingAs,
                     onConfirm = onRejoin,
                     onDismiss = onDismissRejoin,
+                )
+            }
+
+            // A member's new phone: who she is was settled on the phone that made the code, so
+            // there is no name to ask — her own comes back with the household's copy of her.
+            state.pendingPairing != null && state.pendingAs.isNotBlank() -> {
+                Welcome("گوشی تازه‌ی ${state.pendingAs}")
+                Spacer(Modifier.height(Space.l))
+                Lead(takeoverLead(state.pendingAs))
+                PillButton(
+                    if (state.working) "در حال پیوستن..." else "پیوستن",
+                    { onJoin(state.pendingAs) },
+                    Modifier.fillMaxWidth().padding(top = Space.xl),
+                    voice = ButtonVoice.PRIMARY,
+                    enabled = !state.working,
+                    block = true,
                 )
             }
 
@@ -413,9 +480,12 @@ fun CompanionScreen(
                     label = if (state.pairingUrl == null) "دعوت عضو جدید" else "ساختن کد تازه",
                     enabled = !state.working,
                     shape = bandShape(rows - 1, rows),
-                    onClick = onInvite,
+                    onClick = { onInvite(null) },
                 )
-                state.pairingUrl?.let { InviteCode(it) }
+                state.pairingUrl?.let { url ->
+                    val forMember = state.pairingMember?.let { id -> state.members.firstOrNull { it.id == id } }
+                    InviteCode(url, inviteHeading(forMember?.name, mine = state.pairingMember == state.memberId))
+                }
 
                 Spacer(Modifier.height(Space.l))
                 DoorRow(
@@ -554,6 +624,7 @@ fun CompanionScreen(
             avatar = me?.avatar.orEmpty(),
             onName = onNameChange,
             onAvatar = onAvatarChange,
+            onNewPhone = { editingMe = false; onInvite(state.memberId) },
             onDismiss = { editingMe = false },
         )
     }
@@ -567,6 +638,12 @@ fun CompanionScreen(
             contributions = contributions[member.id] ?: 0,
             enabled = !state.working && !acting,
             error = actionError,
+            // Only the founder may hand somebody else's place to a new phone; the server agrees.
+            onNewPhone = if (openUnnamed == null && state.memberId == state.primaryMemberId) {
+                { openMember = null; onInvite(member.id) }
+            } else {
+                null
+            },
             onRemove = {
                 // The phone leaves the list now, not at the next read: its device is already gone.
                 val after = { openMember = null; devices = devices.filterNot { it.memberId == member.id }; onSync() }
@@ -724,7 +801,7 @@ private fun NameForm(
  * the same surface the rows above wear, so it reads as part of the list rather than a poster.
  */
 @Composable
-private fun InviteCode(url: String) {
+private fun InviteCode(url: String, heading: String) {
     val bitmap = remember(url) { qrBitmap(url) }
     Spacer(Modifier.height(Space.l))
     Column(
@@ -736,7 +813,8 @@ private fun InviteCode(url: String) {
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(
-            "عضو جدید این کد رو اسکن کنه",
+            heading,
+            textAlign = TextAlign.Center,
             fontSize = 17.sp,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurface,
@@ -777,12 +855,14 @@ private fun InviteCode(url: String) {
 private fun RejoinBlock(
     working: Boolean,
     sameHousehold: Boolean,
+    /** Whose phone this becomes, for a member's new-phone code; blank otherwise. */
+    takeover: String,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    SectionLabel("پیوستن به خانواده جدید")
+    SectionLabel(if (takeover.isBlank()) "پیوستن به خانواده جدید" else "گوشی تازه‌ی $takeover")
     Text(
-        rejoinLead(sameHousehold),
+        rejoinLead(sameHousehold, takeover),
         fontSize = 13.sp,
         lineHeight = 22.sp,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -792,8 +872,12 @@ private fun RejoinBlock(
     // The same two-tap every destructive thing in the app wears, so a stray tap can never cut
     // this phone off the household it is in.
     ArmedButton(
-        if (working) "در حال پیوستن..." else "پیوستن به خانواده جدید",
-        "مطمئنی؟ خانواده قبلی کنار می‌ره — دوباره بزن",
+        when {
+            working -> "در حال پیوستن..."
+            takeover.isBlank() -> "پیوستن به خانواده جدید"
+            else -> "جایگزین کردن گوشی قبلی"
+        },
+        if (takeover.isBlank() || !sameHousehold) "مطمئنی؟ خانواده قبلی کنار می‌ره — دوباره بزن" else "مطمئنی؟ برای جایگزینی دوباره بزن",
         onConfirm,
         Modifier.fillMaxWidth(),
         enabled = !working,
@@ -813,7 +897,15 @@ private fun RejoinBlock(
  * removed, or a leave whose answer was lost — takes the same confirm, but it is no other family.
  * The PWA's `rejoinLead`, word for word.
  */
-internal fun rejoinLead(sameHousehold: Boolean): String {
+internal fun rejoinLead(sameHousehold: Boolean, takeover: String = ""): String {
+    if (takeover.isNotBlank()) {
+        val here = if (sameHousehold) {
+            "این گوشی هم دیگه جدا توی فهرست خانواده نمیاد."
+        } else {
+            "خانواده قبلی روی این گوشی کنار می‌ره و دفتر مشترک از نو شروع می‌شه."
+        }
+        return "${takeoverLead(takeover)} $here تراکنش‌های خود این گوشی سر جاشون می‌مونن."
+    }
     val opening = if (sameHousehold) {
         "این گوشی دیگه عضو این خانواده نیست. با پیوستن دوباره، دفتر مشترک روی این گوشی از نو شروع می‌شه."
     } else {
@@ -821,6 +913,27 @@ internal fun rejoinLead(sameHousehold: Boolean): String {
             "موارد مشترک اعضای قبلی دیگه به‌روز نمی‌شن و دفتر مشترک از نو شروع می‌شه."
     }
     return "$opening تراکنش‌های خود این گوشی سر جاشون می‌مونن و با همون اسم قبلی وارد می‌شی."
+}
+
+/**
+ * What joining as a member's new phone does — on the join and on the confirm alike. The PWA's
+ * `takeoverLead`, word for word, as are [inviteHeading] and [newPhoneText].
+ */
+internal fun takeoverLead(name: String): String =
+    "این گوشی جای گوشی قبلی $name رو می‌گیره: تراکنش‌هایی که اون گوشی فرستاده سر جاشون می‌مونن و خودش دیگه همگام نمی‌شه."
+
+/** Over the QR: who scans it — somebody new, or a member with a new phone, me included. */
+internal fun inviteHeading(forName: String?, mine: Boolean): String = when {
+    forName == null -> "عضو جدید این کد رو اسکن کنه"
+    mine -> "این کد رو با گوشی تازه‌ت اسکن کن"
+    else -> "$forName این کد رو با گوشی تازه‌ش اسکن کنه"
+}
+
+/** In a member's sheet, over the pill that makes their new-phone code. */
+internal fun newPhoneText(name: String, mine: Boolean): String = if (mine) {
+    "گوشیت رو عوض کردی؟ گوشی تازه با این کد جای همین گوشی رو می‌گیره و تراکنش‌هایی که فرستادی سر جاشون می‌مونن."
+} else {
+    "$name گوشیش رو عوض کرده؟ گوشی تازه‌ش با این کد جای قبلی رو می‌گیره و تراکنش‌هایی که فرستاده سر جاشون می‌مونن."
 }
 
 /** A tab's own mark in a settings disc — the دفتر slip, the دارایی coins — in the pen's ink. */
@@ -1233,6 +1346,8 @@ private fun MemberSheet(
     contributions: Int,
     enabled: Boolean,
     error: String?,
+    /** A code for their new phone; null where this phone may not make one. */
+    onNewPhone: (() -> Unit)?,
     onRemove: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -1262,6 +1377,7 @@ private fun MemberSheet(
                 }
                 if (!unnamed) ShareStatus(member.sharesSms)
             }
+            onNewPhone?.let { NewPhone(newPhoneText(member.name, mine = false), enabled, it) }
             Spacer(Modifier.height(Space.xl))
             Text(
                 (if (unnamed) UNNAMED_LEAD else "") + REMOVAL_TEXT,
@@ -1316,6 +1432,7 @@ private fun MeSheet(
     avatar: String,
     onName: (String) -> Unit,
     onAvatar: (String) -> Unit,
+    onNewPhone: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -1414,8 +1531,35 @@ private fun MeSheet(
             }
             Spacer(Modifier.height(Space.xxl))
             PillButton("ذخیره", close, Modifier.fillMaxWidth(), voice = ButtonVoice.PRIMARY, block = true)
+            NewPhone(newPhoneText(name, mine = true), enabled = true) {
+                val clean = draft.trim()
+                if (clean.isNotBlank() && clean != name) onName(clean)
+                onNewPhone()
+            }
         }
     }
+}
+
+/**
+ * The way to a member's new phone, in their sheet: the sentence says what the code does, and the
+ * pill makes it. The QR lands on the family page, under the list, where every code is shown.
+ */
+@Composable
+private fun NewPhone(text: String, enabled: Boolean, onClick: () -> Unit) {
+    Text(
+        text,
+        fontSize = 13.sp,
+        lineHeight = 22.sp,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = Space.xl),
+    )
+    PillButton(
+        "کد برای گوشی تازه",
+        onClick,
+        Modifier.fillMaxWidth().padding(top = Space.s),
+        enabled = enabled,
+        block = true,
+    )
 }
 
 data class FamilyState(
@@ -1427,6 +1571,8 @@ data class FamilyState(
      */
     val pendingRejoin: String? = null,
     val rejoinSameHousehold: Boolean = false,
+    /** Whose phone this becomes, when the scanned code is for a member's new phone; blank otherwise. */
+    val pendingAs: String = "",
     /** The household this phone syncs with, the id in front of its token; blank when none. */
     val householdId: String = "",
     val memberId: String = "",
@@ -1441,6 +1587,8 @@ data class FamilyState(
     /** The founder, as the server names them. Nobody else can remove this member. */
     val primaryMemberId: String = "",
     val pairingUrl: String? = null,
+    /** The member [pairingUrl] is a new-phone code for; null when it is for somebody new. */
+    val pairingMember: String? = null,
     val lastSync: String? = null,
     val working: Boolean = false,
     /** A sync in flight, silent ones included — what the ledger's pull indicator watches. */

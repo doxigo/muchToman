@@ -317,6 +317,54 @@ class SyncLifecycleTest {
     }
 
     @Test
+    fun `a new-phone code joins as that member, and her row yields to the household's copy`() = lifecycle { server, durable ->
+        val session = claimHousehold(server.base, durable, "سهیل")
+        val her = FamilyMember("e".repeat(32), "فاطمه", sharesSms = true, avatar = AVATAR_WOMAN, updatedAt = 5_000)
+        durable.familyMembers().put(her)
+        val code = invite(session, durable, forMember = her.id)
+        assertEquals(her.id, JSONObject(server.requestsTo("/v1/invite").single().body).getString("member"))
+
+        val durable2 = secondDurable()
+        try {
+            val joined = joinHousehold(pairingUrl(session, code, her), durable2, "فاطمه", allowedBase = server.base)
+
+            assertEquals(her.id, joined.member)
+            assertEquals(her.id, JSONObject(server.requestsTo("/v1/pair").single().body).getString("memberId"))
+            // The oldest stamp there is, so the face and name the household holds for her land here.
+            val own = durable2.familyMembers().get(her.id)!!
+            assertEquals("فاطمه", own.name)
+            assertEquals(1L, own.updatedAt)
+            assertFalse(own.sharesSms)
+        } finally {
+            durable2.close()
+        }
+    }
+
+    @Test
+    fun `a new-phone code on a phone already here as somebody else leaves that somebody first`() = lifecycle { server, durable ->
+        val session = claimHousehold(server.base, durable, "سهیل")
+        val durable2 = secondDurable()
+        try {
+            val second = joinHousehold(pairingUrl(session, invite(session, durable)), durable2, "فاطمه", allowedBase = server.base)
+            val her = FamilyMember("e".repeat(32), "فاطمه", updatedAt = 5_000)
+            durable.familyMembers().put(her)
+            val link = pairingUrl(session, invite(session, durable, forMember = her.id), her)
+            assertEquals(PairingCase.REJOIN, pairingCase(second.token, hidOf(session), second.member, her.id))
+
+            val moved = rejoinHousehold(link, durable2, "فاطمه", allowedBase = server.base)
+
+            val leave = server.requestsTo("/v1/leave").single()
+            assertEquals("Bearer ${second.token}", leave.auth)
+            assertEquals("member:${second.member}", JSONObject(leave.body).getJSONObject("record").getString("id"))
+            assertEquals(her.id, moved.member)
+            assertEquals(her.id, loadSession(durable2)!!.member)
+            assertTrue(durable2.familyMembers().get(second.member)!!.deleted)
+        } finally {
+            durable2.close()
+        }
+    }
+
+    @Test
     fun `join refuses a pairing link from a foreign origin`() = lifecycle { server, durable ->
         val session = claimHousehold(server.base, durable, "مریم")
         val link = pairingUrl(session, invite(session, durable))

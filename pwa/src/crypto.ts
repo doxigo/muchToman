@@ -98,6 +98,10 @@ export interface Pairing {
   code: string;
   scope: string;
   key: Uint8Array<ArrayBuffer>;
+  /** Set on a code for a member's new phone: it joins as them. sync.ts `SYNC_IDENTITY`'s shape. */
+  member: string | null;
+  /** That member's name as the link carries it, uncleaned; blank otherwise. */
+  name: string;
 }
 
 /** Sync.kt `parsePairingLink`'s checks: a household id of 16–64 characters and a 32-byte key. */
@@ -112,5 +116,8 @@ export function readPairing(hash: string): Pairing | null {
   let raw: Uint8Array<ArrayBuffer>;
   try { raw = fromBase64Url(key); } catch { return null; }
   if (raw.byteLength !== 32) return null;
-  return { url: (params.get('url') ?? location.origin).replace(/\/+$/, ''), hid, code, scope, key: raw };
+  const member = params.get('as');
+  if (member != null && !/^[a-f0-9]{16,64}$/.test(member)) return null;
+  const name = member != null ? params.get('name') ?? '' : '';
+  return { url: (params.get('url') ?? location.origin).replace(/\/+$/, ''), hid, code, scope, key: raw, member, name };
 }

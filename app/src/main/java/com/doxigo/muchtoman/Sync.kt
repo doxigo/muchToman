@@ -399,7 +399,7 @@ private data class ClaimBody(
 )
 
 @Serializable
-private data class InviteBody(val scopes: List<String>)
+private data class InviteBody(val scopes: List<String>, val member: String? = null)
 
 @Serializable
 private data class PairBody(val code: String, val memberId: String, val deviceId: String)
@@ -651,12 +651,17 @@ suspend fun claimHousehold(base: String, durable: DurableDb, memberName: String)
  * who are not in this household, and sweep her old `txn:` ids as tombstones the server refuses
  * under the new token, failing every push after.
  */
-private suspend fun commitSession(durable: DurableDb, session: SyncSession, memberName: String) =
+private suspend fun commitSession(
+    durable: DurableDb,
+    session: SyncSession,
+    memberName: String,
+    stamp: Long = System.currentTimeMillis(),
+) =
     durable.withTransaction {
         buryHousehold(durable, keepMember = null)
         saveSession(durable, session)
         durable.familyMembers().put(
-            FamilyMember(session.member, cleanMemberName(memberName), sharesSms = false, updatedAt = System.currentTimeMillis())
+            FamilyMember(session.member, cleanMemberName(memberName), sharesSms = false, updatedAt = stamp)
         )
     }
 
@@ -699,22 +704,28 @@ private suspend fun registerIdentity(session: SyncSession, durable: DurableDb) {
     durable.meta().put(DurableMeta(META_SYNC_IDENTITY_OK, "true"))
 }
 
-suspend fun invite(session: SyncSession, durable: DurableDb): String = withFamilySync {
+/**
+ * A one-time code for a new member — or, given [forMember], for a member's new phone: it redeems
+ * as them, and their old phone stops syncing. The server lets only them or the founder make one.
+ */
+suspend fun invite(session: SyncSession, durable: DurableDb, forMember: String? = null): String = withFamilySync {
     val active = activeSession(durable, session)
     registerIdentity(active, durable)
     val response = request(
         "${active.base}/v1/invite",
         "POST",
         active.token,
-        SYNC_JSON.encodeToString(InviteBody(listOf(active.scope))),
+        SYNC_JSON.encodeToString(InviteBody(listOf(active.scope), forMember)),
     )
     SYNC_JSON.decodeFromString<CodeBody>(response).code
 }
 
-fun pairingUrl(session: SyncSession, code: String): String {
+/** [forMember] is who a new-phone code is for: their id, and the name the new phone greets them by. */
+fun pairingUrl(session: SyncSession, code: String, forMember: FamilyMember? = null): String {
     val hid = session.token.substringBefore('.')
+    val takeover = forMember?.let { "&as=${it.id}&name=${Uri.encode(cleanMemberName(it.name))}" }.orEmpty()
     return "${session.base}/join#url=${Uri.encode(session.base)}&hid=$hid&pair=$code" +
-        "&scope=${Uri.encode(session.scope)}&k=${b64Url(session.key)}"
+        "&scope=${Uri.encode(session.scope)}&k=${b64Url(session.key)}$takeover"
 }
 
 data class PairingInvite(
@@ -723,6 +734,10 @@ data class PairingInvite(
     val code: String,
     val scope: String,
     val key: ByteArray,
+    /** Set on a code for a member's new phone: the phone joins as them rather than as somebody new. */
+    val member: String? = null,
+    /** That member's name, for the join to say whose phone this becomes; never blank for one. Blank otherwise. */
+    val name: String = "",
 )
 
 /**
@@ -744,7 +759,10 @@ fun parsePairingLink(
     val key = params.getQueryParameter("k")?.let(::unb64Url) ?: return null
     val baseUrl = URL(base)
     if (!sameOrigin(baseUrl, URL(allowedBase.trimEnd('/'))) || hid.length !in 16..64 || key.size != 32) return null
-    PairingInvite(base, hid, code, scope, key)
+    val member = params.getQueryParameter("as")
+    if (member != null && !isValidSyncIdentity(member)) return null
+    val name = if (member != null) cleanMemberName(params.getQueryParameter("name").orEmpty()) else ""
+    PairingInvite(base, hid, code, scope, key, member, name)
 }.getOrNull()
 
 /** Origin equality with default ports made explicit, so `https://x` == `https://x:443`. */
@@ -756,9 +774,9 @@ private fun sameOrigin(a: URL, b: URL): Boolean {
 }
 
 /** The network half of a join: redeem the one-time code for a session. Persists nothing. */
-private fun pairHousehold(link: String, allowedBase: String = BuildConfig.SYNC_URL): SyncSession {
-    val pairing = parsePairingLink(link, allowedBase) ?: error("invalid pairing link")
-    val member = newIdentity()
+private fun pairHousehold(pairing: PairingInvite): SyncSession {
+    // A new phone for someone already here is them; anyone else arrives as somebody new.
+    val member = pairing.member ?: newIdentity()
     val device = newIdentity()
     val response = request(
         "${pairing.base}/v1/pair",
@@ -777,9 +795,18 @@ private fun pairHousehold(link: String, allowedBase: String = BuildConfig.SYNC_U
     )
 }
 
-/** The local half: the session becomes this phone's household, private until she says otherwise. */
-private suspend fun commitJoin(durable: DurableDb, session: SyncSession, memberName: String) = durable.withTransaction {
-    commitSession(durable, session, memberName)
+/**
+ * The local half: the session becomes this phone's household, private until she says otherwise.
+ * A new phone for someone already here writes her row with the oldest stamp there is, so the
+ * household's copy of her — the face she picked, the name she settled on — wins the first sync.
+ */
+private suspend fun commitJoin(
+    durable: DurableDb,
+    session: SyncSession,
+    memberName: String,
+    takeover: Boolean,
+) = durable.withTransaction {
+    commitSession(durable, session, memberName, stamp = if (takeover) 1L else System.currentTimeMillis())
     // She is walking into a household that already has an answer to «what does the report
     // count?», so her own stamp is put down rather than carried in: kept, it would win the
     // first sync against a set the family settled on months ago, and her join would silently
@@ -801,8 +828,9 @@ suspend fun joinHousehold(
     allowedBase: String = BuildConfig.SYNC_URL,
 ): SyncSession =
     withFamilySync {
-        val session = pairHousehold(link, allowedBase)
-        commitJoin(durable, session, memberName)
+        val pairing = parsePairingLink(link, allowedBase) ?: error("invalid pairing link")
+        val session = pairHousehold(pairing)
+        commitJoin(durable, session, pairing.name.ifBlank { memberName }, takeover = pairing.member != null)
         session
     }
 
@@ -810,14 +838,22 @@ suspend fun joinHousehold(
  * What a scanned pairing link means on this phone. Decided from the stored token rather than
  * any on-screen flag, because at a cold start through the link the state has not been read
  * yet — and the hid *is* the household: the same one names her own family's QR (nothing to do),
- * a different one asks to replace the household this phone is in.
+ * a different one asks to replace the household this phone is in. A code for somebody's new phone
+ * in her own household asks too, unless that somebody is already this phone: taken, this phone
+ * stops being who it was here and becomes them.
  */
 enum class PairingCase { JOIN, SAME_HOUSEHOLD, REJOIN }
 
-fun pairingCase(sessionToken: String?, linkHid: String): PairingCase = when {
+fun pairingCase(
+    sessionToken: String?,
+    linkHid: String,
+    sessionMember: String? = null,
+    linkMember: String? = null,
+): PairingCase = when {
     sessionToken == null -> PairingCase.JOIN
-    sessionToken.substringBefore('.') == linkHid -> PairingCase.SAME_HOUSEHOLD
-    else -> PairingCase.REJOIN
+    sessionToken.substringBefore('.') != linkHid -> PairingCase.REJOIN
+    linkMember != null && linkMember != sessionMember -> PairingCase.REJOIN
+    else -> PairingCase.SAME_HOUSEHOLD
 }
 
 /**
@@ -875,8 +911,16 @@ suspend fun rejoinHousehold(
     allowedBase: String = BuildConfig.SYNC_URL,
 ): SyncSession =
     withFamilySync {
-        val session = pairHousehold(link, allowedBase)
-        commitJoin(durable, session, memberName)
+        val pairing = parsePairingLink(link, allowedBase) ?: error("invalid pairing link")
+        val old = loadSession(durable)
+        val session = pairHousehold(pairing)
+        // A new phone for somebody in this same household, taken by a phone that was already in it
+        // as somebody else: that somebody says goodbye, or the list keeps a second of her with a
+        // phone nobody holds. Best effort — the join has happened, and a ghost can still be removed.
+        if (old != null && old.token.substringBefore('.') == pairing.hid && old.member != session.member) {
+            runCatching { sayGoodbye(durable, old) }.onFailure { logFailure("old identity did not leave", it) }
+        }
+        commitJoin(durable, session, pairing.name.ifBlank { memberName }, takeover = pairing.member != null)
         session
     }
 
@@ -958,24 +1002,7 @@ private suspend fun dropMemberRows(durable: DurableDb, memberId: String) {
  */
 suspend fun leaveFamily(session: SyncSession, durable: DurableDb): Unit = withFamilySync {
     try {
-        val active = activeSession(durable, session)
-        val recordId = memberRecordId(active.member)
-        val stamp = nextStamp(durable.familyMembers().get(active.member)?.updatedAt, System.currentTimeMillis())
-        val tombstone = wireRecord(
-            active,
-            recordId,
-            "member",
-            active.member,
-            stamp,
-            SYNC_JSON.encodeToString(SyncTombstonePayload(v = 1, id = recordId, deleted = true)),
-            deleted = true,
-        )
-        request(
-            "${active.base}/v1/leave",
-            "POST",
-            active.token,
-            SYNC_JSON.encodeToString(LeaveBody(tombstone)),
-        )
+        sayGoodbye(durable, activeSession(durable, session))
     } catch (error: SyncHttpException) {
         if (error.status != 401 && error.status != 403) throw error
     }
@@ -988,6 +1015,27 @@ suspend fun leaveFamily(session: SyncSession, durable: DurableDb): Unit = withFa
         durable.meta().delete(META_SYNC_KEY)
         durable.meta().delete(META_SYNC_PRIMARY)
     }
+}
+
+/** The server half of leaving: her tombstone and the end of her token, in one request. */
+private suspend fun sayGoodbye(durable: DurableDb, active: SyncSession) {
+    val recordId = memberRecordId(active.member)
+    val stamp = nextStamp(durable.familyMembers().get(active.member)?.updatedAt, System.currentTimeMillis())
+    val tombstone = wireRecord(
+        active,
+        recordId,
+        "member",
+        active.member,
+        stamp,
+        SYNC_JSON.encodeToString(SyncTombstonePayload(v = 1, id = recordId, deleted = true)),
+        deleted = true,
+    )
+    request(
+        "${active.base}/v1/leave",
+        "POST",
+        active.token,
+        SYNC_JSON.encodeToString(LeaveBody(tombstone)),
+    )
 }
 
 /**

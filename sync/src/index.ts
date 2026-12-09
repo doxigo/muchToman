@@ -340,7 +340,8 @@ export class Household extends DurableObject<Env> {
       CREATE TABLE IF NOT EXISTS pairing (
         code_hash  TEXT PRIMARY KEY,
         scopes     TEXT NOT NULL,
-        expires_at INTEGER NOT NULL
+        expires_at INTEGER NOT NULL,
+        member     TEXT NOT NULL DEFAULT ''
       );
 
       CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL);
@@ -371,6 +372,12 @@ export class Household extends DurableObject<Env> {
     if (!deviceColumns.has('identity_locked')) {
       // Existing tokens predate explicit person/device identity. They get exactly one upgrade.
       this.sql.exec('ALTER TABLE device ADD COLUMN identity_locked INTEGER NOT NULL DEFAULT 0');
+    }
+    const pairingColumns = new Set(
+      [...this.sql.exec<{ name: string }>('PRAGMA table_info(pairing)')].map((row) => row.name),
+    );
+    if (!pairingColumns.has('member')) {
+      this.sql.exec("ALTER TABLE pairing ADD COLUMN member TEXT NOT NULL DEFAULT ''");
     }
     this.sql.exec('INSERT OR IGNORE INTO _sql_schema_migrations (id) VALUES (2)');
     this.sql.exec('INSERT OR IGNORE INTO _sql_schema_migrations (id) VALUES (3)');
@@ -428,6 +435,15 @@ export class Household extends DurableObject<Env> {
       'SELECT 1 FROM record WHERE id = ? OR author_member = ? LIMIT 1',
       `member:${memberId}`,
       memberId,
+    )].length > 0;
+  }
+
+  /** Whether this member is in the household now: a phone of theirs, or a profile not buried. */
+  private memberHere(memberId: string): boolean {
+    return [...this.sql.exec(
+      'SELECT 1 FROM device WHERE member_id = ? UNION ALL SELECT 1 FROM record WHERE id = ? AND deleted = 0 LIMIT 1',
+      memberId,
+      `member:${memberId}`,
     )].length > 0;
   }
 
@@ -522,16 +538,25 @@ export class Household extends DurableObject<Env> {
       ? (body.scopes as string[]).filter((s) => auth.scopes.includes(s))
       : auth.scopes;
     if (scopes.length === 0) throw new SyncError('invalid_scope', 400);
+    // A new phone for someone already here: the code redeems as them, not as a new person. Only
+    // they or the founder may make one — it cuts their old phone off and writes as them after.
+    const member = typeof body.member === 'string' ? body.member : '';
+    if (body.member != null && !IDENTITY.test(member)) throw new SyncError('invalid_request', 400);
+    if (member) {
+      if (member !== auth.memberId && auth.memberId !== this.primaryMember()) throw new SyncError('forbidden_member', 403);
+      if (!this.memberHere(member)) throw new SyncError('unknown_member', 404);
+    }
     this.sql.exec('DELETE FROM pairing WHERE expires_at < ?', Date.now());
     this.sql.exec(
       'DELETE FROM pairing WHERE rowid NOT IN (SELECT rowid FROM pairing ORDER BY rowid DESC LIMIT ?)',
       MAX_PAIRING_CODES - 1,
     );
     this.sql.exec(
-      'INSERT OR REPLACE INTO pairing (code_hash, scopes, expires_at) VALUES (?, ?, ?)',
+      'INSERT OR REPLACE INTO pairing (code_hash, scopes, expires_at, member) VALUES (?, ?, ?, ?)',
       codeHash,
       JSON.stringify(scopes),
       Date.now() + PAIRING_TTL_MS,
+      member,
     );
     // The scope KEY is not here and never passes through this Worker. It rides in the fragment
     // of the QR's URL, which is never sent in an HTTP request at all.
@@ -549,8 +574,8 @@ export class Household extends DurableObject<Env> {
     // the same turn that inserts the device, so no concurrent pair or revoke can slip between.
     const now = Date.now();
     this.sql.exec('DELETE FROM pairing WHERE expires_at < ?', now);
-    const row = [...this.sql.exec<{ scopes: string }>(
-      'SELECT scopes FROM pairing WHERE code_hash = ?',
+    const row = [...this.sql.exec<{ scopes: string; member: string }>(
+      'SELECT scopes, member FROM pairing WHERE code_hash = ?',
       codeHash,
     )][0];
     if (!row) throw new SyncError('invalid_code', 403);
@@ -558,13 +583,24 @@ export class Household extends DurableObject<Env> {
     this.sql.exec('DELETE FROM pairing WHERE code_hash = ?', codeHash);
     const memberId = identity(body.memberId, () => randomToken(16));
     const deviceId = identity(body.deviceId, () => randomToken(16));
-    const identityCollision = [...this.sql.exec<{ n: number }>(
-      'SELECT COUNT(*) AS n FROM device WHERE id = ? OR member_id = ?',
-      deviceId,
-      memberId,
-    )][0];
-    if ((identityCollision && identityCollision.n > 0) || this.memberTaken(memberId)) {
-      throw new SyncError('identity_exists', 409);
+    if (row.member) {
+      // A new phone for someone already here takes their id, and their old phones' keys go in
+      // the same turn: one person, one phone, rows that stay theirs. A client that asks for an id
+      // of its own does not know this code and is refused, not paired as somebody else. Leaving
+      // or removal spends every code, so the member is still here.
+      if (memberId !== row.member) throw new SyncError('member_mismatch', 409);
+      const deviceTaken = [...this.sql.exec('SELECT 1 FROM device WHERE id = ?', deviceId)].length > 0;
+      if (deviceTaken) throw new SyncError('identity_exists', 409);
+      this.sql.exec('DELETE FROM device WHERE member_id = ?', memberId);
+    } else {
+      const identityCollision = [...this.sql.exec<{ n: number }>(
+        'SELECT COUNT(*) AS n FROM device WHERE id = ? OR member_id = ?',
+        deviceId,
+        memberId,
+      )][0];
+      if ((identityCollision && identityCollision.n > 0) || this.memberTaken(memberId)) {
+        throw new SyncError('identity_exists', 409);
+      }
     }
     const devices = [...this.sql.exec<{ n: number }>('SELECT COUNT(*) AS n FROM device')][0];
     if (devices && devices.n >= MAX_DEVICES) throw new SyncError('too_many_devices', 409);

@@ -1420,8 +1420,8 @@ async function claimFreshHousehold(base: string, member: string, device: string)
   return { base: trimmed, token: `${hid}.${secret}`, issuedAt: Date.now(), device, member, scope, key, raw: toBase64Url(raw) };
 }
 
-function ownRow(session: Session, memberName: string): void {
-  put('familyMembers', { id: session.member, name: cleanMemberName(memberName), sharesSms: false, avatar: '', updatedAt: Date.now(), deleted: false });
+function ownRow(session: Session, memberName: string, stamp = Date.now()): void {
+  put('familyMembers', { id: session.member, name: cleanMemberName(memberName), sharesSms: false, avatar: '', updatedAt: stamp, deleted: false });
 }
 function resetFamilySharing(): void {
   setSyncPref('syncShareSms', false);
@@ -1443,30 +1443,49 @@ export function claimHousehold(base: string, memberName: string): Promise<Sessio
   });
 }
 
-/** Sync.kt `pairingUrl`: `Uri.encode` leaves exactly what `encodeURIComponent` leaves. */
-export function pairingUrl(session: Session, code: string): string {
+/**
+ * Sync.kt `pairingUrl`: `Uri.encode` leaves exactly what `encodeURIComponent` leaves. [forMember]
+ * is who a new-phone code is for: their id, and the name the new phone greets them by.
+ */
+export function pairingUrl(session: Session, code: string, forMember?: Pick<FamilyMember, 'id' | 'name'>): string {
   if (!session.raw) throw new NoInviteKeyError();
   const hid = session.token.split('.')[0];
+  const takeover = forMember ? `&as=${forMember.id}&name=${encodeURIComponent(cleanMemberName(forMember.name))}` : '';
   return `${session.base}/join#url=${encodeURIComponent(session.base)}&hid=${hid}&pair=${code}` +
-    `&scope=${encodeURIComponent(session.scope)}&k=${session.raw}`;
+    `&scope=${encodeURIComponent(session.scope)}&k=${session.raw}${takeover}`;
 }
 /** A session paired before the browser kept the key's bytes: it can sync, but has nothing to hand on. */
 export class NoInviteKeyError extends Error {}
 
-export function invite(session: Session): Promise<string> {
+/**
+ * A one-time code for a new member — or, given [forMember], for a member's new phone: it redeems
+ * as them, and their old phone stops syncing. The server lets only them or the founder make one.
+ */
+export function invite(session: Session, forMember?: string): Promise<string> {
   return withFamilySync(async () => {
     const active = await activeSession(session);
     await registerIdentity(active);
-    const response = await request(`${active.base}/v1/invite`, 'POST', active.token, JSON.stringify({ scopes: [active.scope] }));
+    const body = forMember ? { scopes: [active.scope], member: forMember } : { scopes: [active.scope] };
+    const response = await request(`${active.base}/v1/invite`, 'POST', active.token, JSON.stringify(body));
     return (JSON.parse(response) as { code?: string }).code ?? '';
   });
 }
 
-/** What a scanned link means here, decided from the stored token: the hid *is* the household. */
+/**
+ * What a scanned link means here, decided from the stored token: the hid *is* the household. A
+ * code for somebody's new phone in her own household asks too, unless that somebody is already
+ * this browser: taken, it stops being who it was here and becomes them.
+ */
 export type PairingCase = 'JOIN' | 'SAME_HOUSEHOLD' | 'REJOIN';
-export function pairingCase(sessionToken: string | null | undefined, linkHid: string): PairingCase {
+export function pairingCase(
+  sessionToken: string | null | undefined,
+  linkHid: string,
+  sessionMember?: string | null,
+  linkMember?: string | null,
+): PairingCase {
   if (sessionToken == null) return 'JOIN';
-  return sessionToken.split('.')[0] === linkHid ? 'SAME_HOUSEHOLD' : 'REJOIN';
+  if (sessionToken.split('.')[0] !== linkHid) return 'REJOIN';
+  return linkMember != null && linkMember !== sessionMember ? 'REJOIN' : 'SAME_HOUSEHOLD';
 }
 
 /**
@@ -1519,11 +1538,18 @@ export function unnamedDevices(devices: readonly SyncDevice[], members: readonly
   });
 }
 
-export interface PairingInvite { base: string; hid: string; code: string; scope: string; key: Uint8Array<ArrayBuffer> }
+export interface PairingInvite {
+  base: string; hid: string; code: string; scope: string; key: Uint8Array<ArrayBuffer>;
+  /** Set on a code for a member's new phone: the browser joins as them rather than as somebody new. */
+  member?: string | null;
+  /** That member's name, for the join to say whose phone this becomes. */
+  name?: string;
+}
 
 /** The network half of a join: redeem the one-time code for a session. Persists nothing. */
 async function pairHousehold(pairing: PairingInvite): Promise<Session> {
-  const member = newIdentity();
+  // A new phone for someone already here is them; anyone else arrives as somebody new.
+  const member = pairing.member ?? newIdentity();
   const device = newIdentity();
   const response = await request(`${pairing.base}/v1/pair`, 'POST', `${pairing.hid}.${'0'.repeat(64)}`,
     JSON.stringify({ code: pairing.code, memberId: member, deviceId: device }));
@@ -1538,13 +1564,14 @@ async function pairHousehold(pairing: PairingInvite): Promise<Session> {
  * The local half: the session becomes this device's household, private until she says otherwise.
  * Whatever a household before it left here is buried first, [former] being who she was in it.
  * Her report-exclusion stamp is put down rather than carried in, or her join would rewrite a set
- * the household settled on months ago.
+ * the household settled on months ago. A new phone for someone already here writes her row with
+ * the oldest stamp there is, so the household's copy of her — face and name — wins the first sync.
  */
-async function commitJoin(session: Session, memberName: string, former: string | null): Promise<void> {
+async function commitJoin(session: Session, memberName: string, former: string | null, takeover: boolean): Promise<void> {
   batch(() => {
     buryHousehold(null, former);
     setSyncPref('reportExclusions', null);
-    ownRow(session, memberName);
+    ownRow(session, memberName, takeover ? 1 : Date.now());
   });
   await settled();
   await saveSession(session);
@@ -1553,7 +1580,7 @@ async function commitJoin(session: Session, memberName: string, former: string |
 export function joinHousehold(pairing: PairingInvite, memberName: string): Promise<Session> {
   return withFamilySync(async () => {
     const session = await pairHousehold(pairing);
-    await commitJoin(session, memberName, null);
+    await commitJoin(session, pairing.name || memberName, null, pairing.member != null);
     return session;
   });
 }
@@ -1561,9 +1588,15 @@ export function joinHousehold(pairing: PairingInvite, memberName: string): Promi
 /** A confirmed replace: the pair runs first, so a dead code leaves the old household untouched. */
 export function rejoinHousehold(pairing: PairingInvite, memberName: string): Promise<Session> {
   return withFamilySync(async () => {
-    const former = (await loadSession())?.member ?? null;
+    const old = await loadSession();
     const session = await pairHousehold(pairing);
-    await commitJoin(session, memberName, former);
+    // A new phone for somebody in this same household, taken by a browser that was already in it
+    // as somebody else: that somebody says goodbye, or the list keeps a second of her with a key
+    // nobody holds. Best effort — the join has happened, and a ghost can still be removed.
+    if (old && old.token.split('.')[0] === pairing.hid && old.member !== session.member) {
+      await sayGoodbye(old).catch(() => {});
+    }
+    await commitJoin(session, pairing.name || memberName, old?.member ?? null, pairing.member != null);
     return session;
   });
 }
@@ -1598,11 +1631,7 @@ export function removeFamilyMember(session: Session, memberId: string): Promise<
 export function leaveFamily(session: Session): Promise<void> {
   return withFamilySync(async () => {
     try {
-      const active = await activeSession(session);
-      const recordId = memberRecordId(active.member);
-      const stamp = nextStamp(row('familyMembers', active.member)?.updatedAt, Date.now());
-      const tombstone = await wireRecord(active, recordId, 'member', active.member, stamp, tombstonePayload(recordId), true);
-      await request(`${active.base}/v1/leave`, 'POST', active.token, JSON.stringify({ record: tombstone }));
+      await sayGoodbye(await activeSession(session));
     } catch (error) {
       if (!(error instanceof SyncHttpError) || (error.status !== 401 && error.status !== 403)) throw error;
     }
@@ -1613,6 +1642,14 @@ export function leaveFamily(session: Session): Promise<void> {
     await settled();
     await clearSession();
   });
+}
+
+/** The server half of leaving: her tombstone and the end of her token, in one request. */
+async function sayGoodbye(active: Session): Promise<void> {
+  const recordId = memberRecordId(active.member);
+  const stamp = nextStamp(row('familyMembers', active.member)?.updatedAt, Date.now());
+  const tombstone = await wireRecord(active, recordId, 'member', active.member, stamp, tombstonePayload(recordId), true);
+  await request(`${active.base}/v1/leave`, 'POST', active.token, JSON.stringify({ record: tombstone }));
 }
 
 /**

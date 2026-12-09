@@ -21,7 +21,7 @@ import { tehranDay } from './jalali';
 import type { FamilyMember, LedgerEntry, ManualTxn, Publication } from './model';
 import { batch, pref, put, putAll, row, rows, setPref, settled, subscribe, useData } from './state';
 import {
-  AVATAR_B64_MAX, AVATAR_PHOTO_PREFIX, AVATAR_PX, NoInviteKeyError, SyncHttpError, claimHousehold, invite, joinHousehold,
+  AVATAR_B64_MAX, AVATAR_PHOTO_PREFIX, AVATAR_PX, NoInviteKeyError, SyncHttpError, claimHousehold, cleanMemberName, invite, joinHousehold,
   leaveFamily as leaveHousehold, loadSession, localRefOfFamilyTxn, pairingCase, pairingUrl, rejoinHousehold,
   listDevices, removeFamilyMember, renewHousehold, safeExcludedCategoryIds, sessionRejected, setSyncPref, syncErrorFa, syncNow, syncPref,
   unnamedDevices,
@@ -38,6 +38,8 @@ export interface FamilyState {
    */
   pendingRejoin: Pairing | null;
   rejoinSameHousehold: boolean;
+  /** Whose phone this becomes, when the scanned code is for a member's new phone; blank otherwise. */
+  pendingAs: string;
   memberId: string;
   memberName: string;
   /** Everyone in the household, her own row included, by name. */
@@ -52,6 +54,8 @@ export interface FamilyState {
   /** The founder, as the server names them. Nobody else can remove this member. */
   primaryMemberId: string;
   pairingUrl: string | null;
+  /** The member `pairingUrl` is a new-phone code for; null when it is for somebody new. */
+  pairingMember: string | null;
   lastSync: string | null;
   working: boolean;
   /** A sync in flight, silent ones included — what the ledger's pull indicator watches. */
@@ -70,7 +74,9 @@ const ui = {
   pendingPairing: null as Pairing | null,
   pendingRejoin: null as Pairing | null,
   rejoinSameHousehold: false,
+  pendingAs: '',
   pairingUrl: null as string | null,
+  pairingMember: null as string | null,
   lastSync: null as string | null,
   working: false,
   syncing: false,
@@ -101,6 +107,7 @@ export function familyState(): FamilyState {
     pendingPairing: ui.pendingPairing,
     pendingRejoin: ui.pendingRejoin,
     rejoinSameHousehold: ui.rejoinSameHousehold,
+    pendingAs: ui.pendingAs,
     memberId: session?.member ?? '',
     memberName: me?.name ?? '',
     members: session ? rows('familyMembers').filter((m) => !m.deleted).sort(byNameThenId) : [],
@@ -112,6 +119,7 @@ export function familyState(): FamilyState {
     excludedBanks: session ? syncPref('syncExcludedBanks') : [],
     primaryMemberId: session ? syncPref('syncPrimaryMember') : '',
     pairingUrl: ui.pairingUrl,
+    pairingMember: ui.pairingMember,
     lastSync: ui.lastSync,
     working: ui.working,
     syncing: ui.syncing,
@@ -218,15 +226,17 @@ export async function acceptPairing(hash: string): Promise<void> {
     return;
   }
   const current = await loadSession();
-  let kind = pairingCase(current?.token, pairing.hid);
+  let kind = pairingCase(current?.token, pairing.hid, current?.member, pairing.member);
   // Her own family's QR on a browser the household no longer answers to is the way back in,
   // through the same confirmed replace a different household's would take.
   const rejected = kind === 'SAME_HOUSEHOLD' && !!current && await sessionRejected(current);
   if (rejected) kind = 'REJOIN';
+  const pendingAs = pairing.member != null ? cleanMemberName(pairing.name) : '';
+  const sameHousehold = current?.token.split('.')[0] === pairing.hid;
   switch (kind) {
-    case 'JOIN': set({ pendingPairing: pairing, error: null, pairingUrl: null }); break;
+    case 'JOIN': set({ pendingPairing: pairing, pendingAs, error: null, pairingUrl: null }); break;
     case 'SAME_HOUSEHOLD': set({ error: 'این گوشی از قبل عضو یک خانواده است.' }); break;
-    case 'REJOIN': set({ pendingRejoin: pairing, rejoinSameHousehold: rejected, error: null, pairingUrl: null }); break;
+    case 'REJOIN': set({ pendingRejoin: pairing, pendingAs, rejoinSameHousehold: sameHousehold, error: null, pairingUrl: null }); break;
   }
 }
 
@@ -234,7 +244,13 @@ export async function acceptPairing(hash: string): Promise<void> {
  * Family.kt `rejoinLead`, word for word: what the rejoin confirm says. Her own household's QR on a
  * browser it no longer answers to takes the same confirm, but it is no other family.
  */
-export function rejoinLead(sameHousehold: boolean): string {
+export function rejoinLead(sameHousehold: boolean, takeover = ''): string {
+  if (takeover) {
+    const here = sameHousehold
+      ? 'این گوشی هم دیگه جدا توی فهرست خانواده نمیاد.'
+      : 'خانواده قبلی روی این گوشی کنار می‌ره و دفتر مشترک از نو شروع می‌شه.';
+    return `${takeoverLead(takeover)} ${here} تراکنش‌های خود این گوشی سر جاشون می‌مونن.`;
+  }
   const opening = sameHousehold
     ? 'این گوشی دیگه عضو این خانواده نیست. با پیوستن دوباره، دفتر مشترک روی این گوشی از نو شروع می‌شه.'
     : 'این کد مال یک خانواده دیگه‌ست. با پیوستن، خانواده قبلی روی این گوشی کنار می‌ره: موارد مشترک اعضای قبلی دیگه به‌روز نمی‌شن و دفتر مشترک از نو شروع می‌شه.';
@@ -242,10 +258,31 @@ export function rejoinLead(sameHousehold: boolean): string {
 }
 
 /**
+ * Family.kt `takeoverLead`, word for word, as are `inviteHeading` and `newPhoneText`: what joining
+ * as a member's new phone does — on the join and on the confirm alike.
+ */
+export const takeoverLead = (name: string): string =>
+  `این گوشی جای گوشی قبلی ${name} رو می‌گیره: تراکنش‌هایی که اون گوشی فرستاده سر جاشون می‌مونن و خودش دیگه همگام نمی‌شه.`;
+
+/** Over the QR: who scans it — somebody new, or a member with a new phone, me included. */
+export function inviteHeading(forName: string | null, mine: boolean): string {
+  if (forName == null) return 'عضو جدید این کد رو اسکن کنه';
+  return mine ? 'این کد رو با گوشی تازه‌ت اسکن کن' : `${forName} این کد رو با گوشی تازه‌ش اسکن کنه`;
+}
+
+/** In a member's sheet, over the pill that makes their new-phone code. */
+export const newPhoneText = (name: string, mine: boolean): string => mine
+  ? 'گوشیت رو عوض کردی؟ گوشی تازه با این کد جای همین گوشی رو می‌گیره و تراکنش‌هایی که فرستادی سر جاشون می‌مونن.'
+  : `${name} گوشیش رو عوض کرده؟ گوشی تازه‌ش با این کد جای قبلی رو می‌گیره و تراکنش‌هایی که فرستاده سر جاشون می‌مونن.`;
+
+/**
  * The invite's own server is never asked: this page only ever talks to the origin it came from
  * (its CSP says so), which is the phone's refusal of any other server, made structural.
  */
-const invitation = (p: Pairing): PairingInvite => ({ base: syncBase(), hid: p.hid, code: p.code, scope: p.scope, key: p.key });
+const invitation = (p: Pairing): PairingInvite => ({
+  base: syncBase(), hid: p.hid, code: p.code, scope: p.scope, key: p.key,
+  member: p.member, name: p.member != null ? cleanMemberName(p.name) : '',
+});
 
 export async function joinFamily(name: string): Promise<void> {
   const pairing = ui.pendingPairing;
@@ -346,11 +383,67 @@ const SCAN_PX = 1600;
  * The text of a QR in RGBA pixels, or null when there is none to read. Family.kt `decodeQr`. The
  * decoder is fetched on the first scan rather than with the app: iOS Safari has no
  * BarcodeDetector, and most people never scan anything here.
+ *
+ * A sharp photo of a phone screen carries the screen's pixel grid as moiré, and one pass reads
+ * past the code under it, so a miss is tried again softened, then at half the size.
  */
 export async function decodeQr(rgba: Uint8ClampedArray, width: number, height: number): Promise<string | null> {
   const { default: jsQR } = await import('jsqr');
   // The code is always dark on its white plate (InviteCode), so there is no inverted one to try.
-  return jsQR(rgba, width, height, { inversionAttempts: 'dontInvert' })?.data ?? null;
+  const read = (pixels: Uint8ClampedArray, w: number, h: number) =>
+    jsQR(pixels, w, h, { inversionAttempts: 'dontInvert' })?.data ?? null;
+  const whole = read(rgba, width, height) ?? read(softened(rgba, width, height), width, height);
+  if (whole != null) return whole;
+  const w = Math.floor(width / 2);
+  const h = Math.floor(height / 2);
+  const half = halved(rgba, width, height);
+  return read(half, w, h) ?? read(softened(half, w, h), w, h);
+}
+
+/** zxing's luminance of an RGBA pixel, as Family.kt `gray` takes it. */
+function gray(rgba: Uint8ClampedArray, at: number): number {
+  return (rgba[at] + 2 * rgba[at + 1] + rgba[at + 2]) >> 2;
+}
+
+function grayImage(values: Int32Array): Uint8ClampedArray {
+  const out = new Uint8ClampedArray(values.length * 4);
+  for (let i = 0; i < values.length; i++) {
+    out[i * 4] = out[i * 4 + 1] = out[i * 4 + 2] = values[i];
+    out[i * 4 + 3] = 255;
+  }
+  return out;
+}
+
+/** Each pixel the mean of its 3×3 neighbourhood. Family.kt `softened`. */
+function softened(rgba: Uint8ClampedArray, width: number, height: number): Uint8ClampedArray {
+  const g = new Int32Array(width * height);
+  for (let i = 0; i < g.length; i++) g[i] = gray(rgba, i * 4);
+  const out = new Int32Array(g.length);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      let sum = 0;
+      let n = 0;
+      for (let yy = Math.max(0, y - 1); yy <= Math.min(height - 1, y + 1); yy++) {
+        for (let xx = Math.max(0, x - 1); xx <= Math.min(width - 1, x + 1); xx++) { sum += g[yy * width + xx]; n++; }
+      }
+      out[y * width + x] = Math.floor(sum / n);
+    }
+  }
+  return grayImage(out);
+}
+
+/** Half the size each way, each pixel the mean of the four it covers. Family.kt `halved`. */
+function halved(rgba: Uint8ClampedArray, width: number, height: number): Uint8ClampedArray {
+  const w = Math.floor(width / 2);
+  const h = Math.floor(height / 2);
+  const out = new Int32Array(w * h);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const at = 2 * y * width + 2 * x;
+      out[y * w + x] = (gray(rgba, at * 4) + gray(rgba, (at + 1) * 4) + gray(rgba, (at + width) * 4) + gray(rgba, (at + width + 1) * 4)) >> 2;
+    }
+  }
+  return grayImage(out);
 }
 
 /** The invite in the camera's photo of someone's family page. Family.kt `scannedInvite`. */
@@ -404,8 +497,11 @@ export function toggleFamilyExcludedBank(bank: string): void {
   requestFamilySync(false);
 }
 
-/** A one-time code, shown as a QR. Ten minutes, one use. */
-export async function inviteDevice(): Promise<void> {
+/**
+ * A one-time code, shown as a QR. Ten minutes, one use. Given [forMember], it is for that member's
+ * new phone, which joins as them and cuts their old one off.
+ */
+export async function inviteDevice(forMember?: string): Promise<void> {
   const current = await loadSession();
   if (!current) {
     refreshFamily(null);
@@ -416,9 +512,11 @@ export async function inviteDevice(): Promise<void> {
     return;
   }
   try {
-    const url = pairingUrl(current, await invite(current));
+    const member = forMember ? row('familyMembers', forMember) : undefined;
+    if (forMember && !member) throw new Error('no such member');
+    const url = pairingUrl(current, await invite(current, forMember), member);
     session = current;
-    set({ pairingUrl: url, error: null });
+    set({ pairingUrl: url, pairingMember: forMember ?? null, error: null });
   } catch (error) {
     refreshFamily(current, undefined, error instanceof NoInviteKeyError ? NO_INVITE_KEY : 'کد ساخته نشد. اینترنتت رو چک کن.');
   }
