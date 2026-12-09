@@ -578,13 +578,16 @@ internal fun TxnActs(
 
 /**
  * One thing that can be done with what a surface is about. A [door] opens a sheet or a step and
- * wears the chevron; an act that happens here and now («یکی‌اش کن») does not.
+ * wears the chevron; an act that happens here and now («یکی‌اش کن») does not. An act that loses
+ * something without being the delete («دوباره خوندن همه پیامک‌ها») is [armed]: the first tap only
+ * turns its row into that consequence, the way [ArmedButton] turns a pill.
  */
 internal class Act(
     val title: String,
     val glyph: ActGlyph,
     val value: String? = null,
     val door: Boolean = true,
+    val armed: String? = null,
     val onClick: () -> Unit,
 )
 
@@ -609,7 +612,7 @@ internal fun Acts(
     Column(modifier) {
         val band = if (onDelete == null) acts else acts.dropLast(1)
         band.forEachIndexed { i, act ->
-            ActRow(act.title, act.glyph, bandShape(i, band.size), i < band.size - 1, act.onClick, act.value, act.door)
+            ActRow(act.title, act.glyph, bandShape(i, band.size), i < band.size - 1, act.onClick, act.value, act.door, act.armed)
         }
         if (onDelete == null) return@Column
         val last = acts.lastOrNull()
@@ -618,7 +621,7 @@ internal fun Acts(
         } else {
             if (band.isNotEmpty()) Spacer(Modifier.height(Space.s))
             BinPair(deleteLabel, onDelete, key = deleteKey, armedLabel = armedLabel) {
-                ActRow(last.title, last.glyph, bandShape(0, 1), false, last.onClick, last.value, last.door)
+                ActRow(last.title, last.glyph, bandShape(0, 1), false, last.onClick, last.value, last.door, last.armed)
             }
         }
     }
@@ -723,24 +726,34 @@ internal fun ActRow(
     onClick: () -> Unit,
     value: String? = null,
     door: Boolean = true,
+    armed: String? = null,
 ) {
-    Box(Modifier.fillMaxWidth().clip(shape).background(actGround())) {
+    val scheme = MaterialTheme.colorScheme
+    val two = rememberArmed(armed)
+    val on = armed != null && two.on
+    val ink = if (on) scheme.onError else scheme.onSurface
+    Box(Modifier.fillMaxWidth().clip(shape).background(if (on) scheme.error else actGround())) {
         Row(
             Modifier
-                .clickable(role = Role.Button, onClick = onClick)
+                .then(
+                    if (armed == null) Modifier
+                    else Modifier.armedTarget().semantics { liveRegion = LiveRegionMode.Polite },
+                )
+                .clickable(role = Role.Button) { if (armed == null) onClick() else two.tap(onClick) }
                 .heightIn(min = BlockHeight)
                 .padding(horizontal = Space.m, vertical = Space.s),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
-                Modifier.size(36.dp).clip(CircleShape).background(actDisc()),
+                Modifier.size(36.dp).clip(CircleShape).background(if (on) scheme.onError.copy(alpha = 0.16f) else actDisc()),
                 contentAlignment = Alignment.Center,
-            ) { ActIcon(glyph, MaterialTheme.colorScheme.onSurface, 20.dp) }
+            ) { ActIcon(glyph, ink, 20.dp) }
             Text(
-                title,
+                armed.takeIf { on } ?: title,
                 fontSize = 16.sp,
                 lineHeight = 23.sp,
                 fontWeight = FontWeight.Bold,
+                color = ink,
                 modifier = Modifier.padding(horizontal = Space.m).weight(1f),
             )
             value?.let {

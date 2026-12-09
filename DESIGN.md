@@ -310,7 +310,9 @@ pill down there. Whatever else can be done with the thing — and its delete —
 keeps from its companion, so pills and rows are one foot; a section's air (`Space.xxl`) where they
 follow content instead (a page, a plan's schedule, a picker's list): the acts
 as rows of one band, each a pen mark on a 36dp disc, its name, and a chevron when it opens a sheet
-or a step (`door`; an act that happens here and now, «یکی‌اش کن», has none). A row is exactly as tall as
+or a step (`door`; an act that happens here and now, «یکی‌اش کن», has none). An act that loses something
+without being the delete («دوباره خوندن همه پیامک‌ها») is `armed`: its first tap fills the row with `error`
+and puts the consequence in its words, as `ArmedButton` does to a pill. A row is exactly as tall as
 the pill that saves, and so is the bin and the armed question — one token, `BlockHeight` /
 `--block` (52dp), with the row's 16sp — so the foot reads as one family and cannot drift apart. A name
 wraps; it never ellipsises. On a page the band is `surface` with a `surfaceContainerHighest` disc; on a sheet,
@@ -416,7 +418,10 @@ name, how fresh, figure, the asset row's make — and a row opens that account's
 transaction's or a person's: the figure and its words, then the acts as bands (اصلاح موجودی, دیدن
 پیامک‌ها), the «توی جمع حساب بشه» switch as تنظیمات's bank row, and «حذف حساب» last in a band of its
 own, its armed line naming what goes. A card of switches and pills per bank made the sheet four
-screens tall and put a delete one tap inside every correction. A bank read from messages that has
+screens tall and put a delete one tap inside every correction. What works on the whole list sits a
+section's air under it as one act band, not pills: «اضافه کردن شمارهٔ بانک از پیامک‌ها» (the envelope,
+a door into the sender picker) and «دوباره خوندن همه پیامک‌ها» (armed). Two grey full-width pills
+there read as a commit and its way out on a sheet that has neither. A bank read from messages that has
 gone [`QUIET_AFTER_DAYS`] without one says so on its row in words («۸ روزه پیامی ازش ندیدیم», amber
 confirming) and دارایی's bank row counts it («۱ قدیمی»); a bank she keeps by hand is never called
 quiet — its row says «دستی» and when she wrote it. A **door** that leads elsewhere

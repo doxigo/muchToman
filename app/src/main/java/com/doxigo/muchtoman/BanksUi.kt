@@ -171,22 +171,9 @@ internal fun BankSheet(
                 if (!reads) return@LazyColumn
 
                 // A bank that starts sending from a new number simply freezes, which looks like a
-                // reading bug. This lists every unknown sender whose messages would be read, and
-                // she names the bank.
-                // Full-width pills, a gap below the band: these act on the whole list, not on the
-                // row above them, and two floating green lines read as neither.
-                if (!picking) {
-                    item {
-                        PillButton(
-                            "اضافه کردن شمارهٔ بانک از پیامک‌ها",
-                            { picking = true; reading = true },
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(top = Space.xl, bottom = Space.s),
-                            block = true,
-                        )
-                    }
-                } else {
+                // reading bug. The picker lists every unknown sender whose messages would be read,
+                // and she names the bank. It opens in its act row's place, over the re-read.
+                if (picking) {
                     val offered = found.orEmpty()
                     item {
                         Text(
@@ -222,19 +209,28 @@ internal fun BankSheet(
                     }
                 }
 
-                // A message is read once and skipped ever after, so a balance that has gone
-                // wrong stays wrong on its own. This is the way back: forget the lot and read
-                // her messages again from the start.
+                // Two acts on the whole list, not on the row above them, so they are the act band
+                // a section's air under it (DESIGN.md § Actions): two grey slabs stacked there read
+                // as a commit and its way out, and this sheet has neither.
+                //
+                // A message is read once and skipped ever after, so a balance that has gone wrong
+                // stays wrong on its own. The re-read is the way back: it forgets every balance read
+                // from a message and reads them all again, so it takes two taps.
                 item {
-                    ArmedButton(
-                        "دوباره خوندن همه پیامک‌ها",
-                        "همه مبلغ‌ها دوباره از پیامک‌ها خونده بشن؟ دوباره بزن",
-                        onRescan,
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(top = if (picking) Space.s else 0.dp),
-                        voice = ButtonVoice.TONAL,
-                        block = true,
+                    SheetActs(
+                        listOfNotNull(
+                            Act("اضافه کردن شمارهٔ بانک از پیامک‌ها", ActGlyph.MAIL) {
+                                picking = true; reading = true
+                            }.takeIf { !picking },
+                            Act(
+                                "دوباره خوندن همه پیامک‌ها",
+                                ActGlyph.REFRESH,
+                                door = false,
+                                armed = "همه مبلغ‌ها دوباره از پیامک‌ها خونده بشن؟ دوباره بزن",
+                                onClick = onRescan,
+                            ),
+                        ),
+                        section = true,
                     )
                 }
             }
