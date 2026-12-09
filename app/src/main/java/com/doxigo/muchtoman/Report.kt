@@ -2,7 +2,10 @@ package com.doxigo.muchtoman
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -1306,61 +1309,78 @@ private fun FlowSide(
     /** Opens the transactions this figure is the sum of. */
     onOpen: () -> Unit,
 ) {
-    Column(
-        modifier
-            // Clipped before the click so the ripple wears the screen's own rounding.
-            .clip(RoundedCornerShape(Radius.field))
-            .clickable(role = Role.Button, onClickLabel = "تراکنش‌های $label", onClick = onOpen),
-    ) {
-        // The label and the one mark that says the figure opens — the chevron every row that
-        // opens on this page already ends in, beside the words rather than the amount so the
-        // two figures keep their own edge.
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            BasicText(
-                text = label,
-                maxLines = 1,
-                // Shrinks rather than ellipsising, which is the rule the figures under it already
-                // follow and matters more here: a third of a 320dp phone renders «قرض و همسر» as
-                // «قرض و ه…», and what the ellipsis takes off is the half of the label saying which
-                // money this column is. 10sp is the floor because the exact figure below sits at 8.
-                //
-                // [LocalTextStyle], not [figureStyle]: these are words, and figureStyle is the
-                // tabular-numeral face the amounts are set in.
-                autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 12.sp),
-                style = LocalTextStyle.current.copy(
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+    val press = remember { MutableInteractionSource() }
+    Box(modifier) {
+        // The ripple wears the screen's rounding on a layer of its own, under the figures. Clipping
+        // the column itself cut whatever ink sat in a corner: the dollar line is last and flush
+        // with the start edge, so «$۲,۵۲۸» lost the foot of its «۸» to the bottom corner.
+        Box(
+            Modifier
+                .matchParentSize()
+                .clip(RoundedCornerShape(Radius.field))
+                .indication(press, LocalIndication.current),
+        )
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clickable(
+                    interactionSource = press,
+                    indication = null,
+                    role = Role.Button,
+                    onClickLabel = "تراکنش‌های $label",
+                    onClick = onOpen,
                 ),
-                modifier = Modifier.weight(1f, fill = false),
+        ) {
+            // The label and the one mark that says the figure opens — the chevron every row that
+            // opens on this page already ends in, beside the words rather than the amount so the
+            // two figures keep their own edge.
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                BasicText(
+                    text = label,
+                    maxLines = 1,
+                    // Shrinks rather than ellipsising, which is the rule the figures under it already
+                    // follow and matters more here: a third of a 320dp phone renders «قرض و همسر» as
+                    // «قرض و ه…», and what the ellipsis takes off is the half of the label saying which
+                    // money this column is. 10sp is the floor because the exact figure below sits at 8.
+                    //
+                    // [LocalTextStyle], not [figureStyle]: these are words, and figureStyle is the
+                    // tabular-numeral face the amounts are set in.
+                    autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 12.sp),
+                    style = LocalTextStyle.current.copy(
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    ),
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                Icon(
+                    Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+            Spacer(Modifier.height(Space.xs))
+            BasicText(
+                text = bidi(figureOf(rial)),
+                maxLines = 1,
+                // Down to 13sp before it gives up, not 16: at 16 a year's «۹۳۹٫۵ میلیون» is wider
+                // than half a phone, and what it loses off the end is the word — «۹۳۹٫۵» of nothing,
+                // silently, because auto-sizing clips rather than ellipsising when it runs out.
+                autoSize = TextAutoSize.StepBased(minFontSize = 13.sp, maxFontSize = 26.sp),
+                style = figureStyle(tone, FontWeight.ExtraBold),
             )
-            Icon(
-                Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(16.dp),
+            // faCompact truncates rather than rounds, so «۱٫۲ میلیون» is never more than she has —
+            // and the exact number is right here for when the difference matters. Which is the whole
+            // reason it shrinks rather than ellipsising: «۹۳۹,۵۵۳,۹۳۳ تو…» is the exact figure with
+            // its unit cut off, on the one line that exists to be exact.
+            BasicText(
+                text = "${faNumber(shownOf(tomanOf(rial)))} $moneyUnit",
+                maxLines = 1,
+                autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = 11.sp),
+                style = figureStyle(MaterialTheme.colorScheme.onSurfaceVariant, FontWeight.Normal),
+                modifier = Modifier.padding(top = 2.dp),
             )
+            if (LocalReportUsd.current == null) UsdAside(rial, usdRate)
         }
-        Spacer(Modifier.height(Space.xs))
-        BasicText(
-            text = bidi(figureOf(rial)),
-            maxLines = 1,
-            // Down to 13sp before it gives up, not 16: at 16 a year's «۹۳۹٫۵ میلیون» is wider
-            // than half a phone, and what it loses off the end is the word — «۹۳۹٫۵» of nothing,
-            // silently, because auto-sizing clips rather than ellipsising when it runs out.
-            autoSize = TextAutoSize.StepBased(minFontSize = 13.sp, maxFontSize = 26.sp),
-            style = figureStyle(tone, FontWeight.ExtraBold),
-        )
-        // faCompact truncates rather than rounds, so «۱٫۲ میلیون» is never more than she has —
-        // and the exact number is right here for when the difference matters. Which is the whole
-        // reason it shrinks rather than ellipsising: «۹۳۹,۵۵۳,۹۳۳ تو…» is the exact figure with
-        // its unit cut off, on the one line that exists to be exact.
-        BasicText(
-            text = "${faNumber(shownOf(tomanOf(rial)))} $moneyUnit",
-            maxLines = 1,
-            autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = 11.sp),
-            style = figureStyle(MaterialTheme.colorScheme.onSurfaceVariant, FontWeight.Normal),
-            modifier = Modifier.padding(top = 2.dp),
-        )
-        if (LocalReportUsd.current == null) UsdAside(rial, usdRate)
     }
 }
 
