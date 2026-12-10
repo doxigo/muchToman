@@ -25,3 +25,5 @@ keystore.properties
 
 # impeccable transient review artifacts
 .impeccable/
+worker/.cloudflare/
+sync/.cloudflare/

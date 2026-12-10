@@ -1054,7 +1054,7 @@ export class Household extends DurableObject<Env> {
 }
 
 /**
- * Cloudflare's own counters (wrangler.jsonc `ratelimits`): how many calls one key may make a
+ * Cloudflare's own counters (cloudflare.config.ts `ratelimits`): how many calls one key may make a
  * minute, counted per location. Friction, not a wall — permissive and eventually consistent by
  * design, so a flood spread across locations gets further; the caps inside the Durable Object
  * are what bounds a household's cost. Requests that never crossed the edge carry no

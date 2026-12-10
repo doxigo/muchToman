@@ -48,7 +48,7 @@ Both builds talk to the deployed Worker, so a debug install behaves like the shi
 same prices, same wallet lookups. Point it somewhere else with `-Pmuchtoman.ratesUrl`:
 
 ```bash
-cd worker && pnpm exec wrangler dev --port 8787
+cd worker && pnpm exec cf dev -- --port 8787
 ./gradlew installFullDebug -Pmuchtoman.ratesUrl=http://10.0.2.2:8787/rates
 ```
 
@@ -183,7 +183,7 @@ Everything the app reports about itself, which `Diagnostics.kt` holds on the pho
 - **Feedback.** Not about the app but from her: تنظیمات ← درباره ← بازخورد posts
   `{message, contact, version}` to `POST /feedback` (the PWA through the sync Worker's proxy), and
   the Worker emails it to the developer through the `FEEDBACK` `send_email` binding, pinned in
-  `wrangler.jsonc` to that one recipient and to `feedback@muchtoman.com` as the sender. A contact
+  `cloudflare.config.ts` to that one recipient and to `feedback@muchtoman.com` as the sender. A contact
   that is plainly an address becomes the Reply-To. Nothing is stored and the message is never
   logged. Before the first deploy with it, onboard muchtoman.com to Email Sending (dashboard →
   Email → Email Sending — `wrangler email sending enable` needs a token with the email scope) and

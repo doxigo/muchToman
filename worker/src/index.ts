@@ -1534,7 +1534,7 @@ function releaseNotesFa(body: unknown): string[] {
 
 /**
  * The APK itself, streamed through this origin. github.com and objects.githubusercontent.com
- * are as unreachable from Iran as workers.dev is (see wrangler.jsonc), so the update note used
+ * are as unreachable from Iran as workers.dev is (see cloudflare.config.ts), so the update note used
  * to announce a new build and then hand her a link that hangs. This host she can reach — she is
  * talking to it already, or she would not know an update existed.
  *
@@ -1900,7 +1900,7 @@ async function coalescedRates(cache: Cache, key: Request, ctx: ExecutionContext)
  * What the phones say about themselves, and all of it. The day's first rates request carries
  * `X-MuchToman-Daily: <version> <installer>` (the PWA's installer is `pwa`, forwarded by the sync
  * Worker's proxy), and a crash report is a POST she agreed to. Each is one data point in its own
- * Analytics Engine dataset (`USAGE`, `CRASHES` in wrangler.jsonc). This Worker can only write them;
+ * Analytics Engine dataset (`USAGE`, `CRASHES` in cloudflare.config.ts). This Worker can only write them;
  * /usage reads the daily one back over the SQL API with a read-only token, and the crashes are only
  * ever read by hand (DEVELOPMENT.md § Usage and crash reports). A point is two tokens, not a phone:
  * there is no id to fill.
@@ -1930,7 +1930,7 @@ const MAX_CRASH_REPORT_BYTES = 8 * 1024;
 const crashLimiter = new TokenBucket(10, 10 / (60 * 60 * 1000));
 
 // What she writes in تنظیمات ← درباره ← بازخورد, mailed through a binding pinned at both ends
-// (wrangler.jsonc): this endpoint can only ever write to the one inbox, from the one address, so
+// (cloudflare.config.ts): this endpoint can only ever write to the one inbox, from the one address, so
 // it is a form and not a relay. The app caps a message at 2,000 characters — Persian is two bytes
 // a character, so 8 KB holds it and the JSON around it.
 const MAX_FEEDBACK_BYTES = 8 * 1024;
@@ -2159,7 +2159,7 @@ async function usagePage(request: Request, env: Env, ctx: ExecutionContext): Pro
 }
 
 /**
- * The landing page's static files (see `assets` in wrangler.jsonc for why the code serves them),
+ * The landing page's static files (see `assets` in cloudflare.config.ts for why the code serves them),
  * and the usage datasets. All of those are optional so a Worker without them still serves prices;
  * /usage then says it has nothing yet.
  */
@@ -2167,7 +2167,7 @@ interface Env {
   ASSETS: Fetcher;
   USAGE?: AnalyticsEngineDataset;
   CRASHES?: AnalyticsEngineDataset;
-  /** Pinned to hey@muchtoman.com, from feedback@ (wrangler.jsonc). Absent in tests and local dev. */
+  /** Pinned to hey@muchtoman.com, from feedback@ (cloudflare.config.ts). Absent in tests and local dev. */
   FEEDBACK?: SendEmail;
   /** Read-only (Account Analytics: Read), for /usage's SQL query. Secrets, not vars. */
   ANALYTICS_ACCOUNT_ID?: string;
