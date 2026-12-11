@@ -650,7 +650,9 @@ function LedgerCsvExport() {
         <DoorRow title="خروجی اکسل" subtitle="تراکنش‌های دفتر و موجودی‌ها، توی یک فایل CSV" glyph="SHEET" onClick={save} />
         <DoorRow title="ورود از اکسل" subtitle="تراکنش‌های یه خروجی اکسل، به دفتر اضافه می‌شن" glyph="TRAY" onClick={() => picker.current?.click()} />
       </Band>
-      <input ref={picker} type="file" accept=".csv,text/csv" hidden onChange={(e) => {
+      {/* No accept filter, as the restore's picker has none: iOS greys out a file whose type it cannot
+          map, and anything that is not an export is refused in words once read. */}
+      <input ref={picker} type="file" hidden onChange={(e) => {
         const input = e.currentTarget;
         const file = input.files?.[0];
         input.value = '';
