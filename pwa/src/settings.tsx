@@ -19,15 +19,15 @@ import type { BrowserPayload } from './backup';
 import { CategoryIcon } from './categoryIcon';
 import type { CategoryGlyph } from './categoryIcon';
 import { currentTotals, recordSnapshot, refreshAll, timeoutSignal } from './data';
-import { downloadLedgerCsv } from './csv';
+import { csvImportFa, downloadLedgerCsv, readLedgerCsv } from './csv';
 import { ledger, useLedger } from './derived';
 import type { LedgerHealth } from './derived';
-import { csvBalances, useFamily } from './family';
+import { csvBalances, familyState, useFamily } from './family';
 import { bidi, faAgo, faCompact, faDate, faNumber, moneyUnit, parseAmount, showRial, tomanOf, tomanOfShown } from './format';
 import { Chevron, MinusMark, PersonMark, PlusMark } from './icons';
 import { INSTALLMENT_REMINDER_DAYS, installmentReminderFa } from './installments';
 import { tehranDay } from './jalali';
-import { setBankBalance, setLedgerStartsOn, toggleBankDisabled } from './ledger';
+import { addCsvRows, setBankBalance, setLedgerStartsOn, toggleBankDisabled } from './ledger';
 import { INSTALL_KEEPS_FA, installed } from './onboarding';
 import { disableLock, enableLock, lockAvailable } from './lock';
 import { BankLogo } from './logos';
@@ -610,13 +610,29 @@ function BackupPage() {
   );
 }
 
+/** A spreadsheet export runs ~150 bytes a row: this is a lifetime of rows (AppVm.kt MAX_CSV_FILE_BYTES). */
+const MAX_CSV_FILE_BYTES = 32 * 1024 * 1024;
+
 /**
- * The backup page's second act (Csv.kt LedgerCsvExport): «خروجی اکسل» as a door in its own band,
- * the warning in words under it where the backup band keeps its own caption.
+ * The backup page's second act (Csv.kt LedgerCsvExport): «خروجی اکسل» and «ورود از اکسل» as doors
+ * in their own band, the warning in words under it where the backup band keeps its own caption.
  */
 function LedgerCsvExport() {
   const [notice, setNotice] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
+  const picker = useRef<HTMLInputElement>(null);
+  const bring = async (file: File) => {
+    try {
+      if (file.size > MAX_CSV_FILE_BYTES) throw new Error('file too large');
+      const read = readLedgerCsv(await file.text(), ledger().entries, familyState().memberName);
+      if (read) addCsvRows(read.rows);
+      setFailed(read == null);
+      setNotice(read ? csvImportFa(read) : 'این فایل خروجی اکسلِ چقدر تومن نیست.');
+    } catch (error) {
+      console.warn('csv import failed', error);
+      setFailed(true); setNotice('تراکنش‌ها وارد نشدن. دوباره امتحان کن.');
+    }
+  };
   const save = () => {
     try {
       downloadLedgerCsv(ledger().entries, csvBalances());
@@ -632,8 +648,15 @@ function LedgerCsvExport() {
       <div style={{ height: 'var(--xxl)' }} />
       <Band>
         <DoorRow title="خروجی اکسل" subtitle="تراکنش‌های دفتر و موجودی‌ها، توی یک فایل CSV" glyph="SHEET" onClick={save} />
+        <DoorRow title="ورود از اکسل" subtitle="تراکنش‌های یه خروجی اکسل، به دفتر اضافه می‌شن" glyph="TRAY" onClick={() => picker.current?.click()} />
       </Band>
-      <Note>فایل اکسل رمز نداره؛ هر کی بهش برسه همهٔ تراکنش‌ها و موجودی‌هات رو می‌تونه بخونه.</Note>
+      <input ref={picker} type="file" accept=".csv,text/csv" hidden onChange={(e) => {
+        const input = e.currentTarget;
+        const file = input.files?.[0];
+        input.value = '';
+        if (file) void bring(file);
+      }} />
+      <Note>فایل اکسل رمز نداره؛ هر کی بهش برسه همهٔ تراکنش‌ها و موجودی‌هات رو می‌تونه بخونه. موقع ورود، تراکنش‌ها دستی ثبت می‌شن و موجودی‌ها دست نمی‌خورن؛ چیزی که از قبل توی دفتره دوباره اضافه نمی‌شه.</Note>
       <Live>{notice && <p class="set-note" style={{ color: failed ? 'var(--error)' : 'var(--on-surface)' }}>{notice}</p>}</Live>
     </>
   );

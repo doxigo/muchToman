@@ -191,3 +191,13 @@ export function chequeDateDigits(day: number): string {
   const j = jalaliOf(day);
   return `${j.year}${String(j.month).padStart(2, '0')}${String(j.day).padStart(2, '0')}`;
 }
+
+/**
+ * A savings goal's deadline typed in this same field (GoalSheet's «تاریخ»), or null when it is not
+ * one: unreadable, or a day already gone. The deadline the goal already has stands even once passed,
+ * so an overdue goal can be renamed without a new date.
+ */
+export function typedDeadline(digits: string, today: number, kept: number | null): number | null {
+  const day = parseChequeDate(digits);
+  return day != null && (day >= today || day === kept) ? day : null;
+}

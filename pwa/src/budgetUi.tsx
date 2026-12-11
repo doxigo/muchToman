@@ -26,7 +26,7 @@ import type { BudgetProgress } from './budget';
 import { carNoteFa } from './cars';
 import { catalog, resolveType } from './catalog';
 import type { AssetType } from './catalog';
-import { chequeDateDigits, chequeTitleFa, chequeWarningFa, chequeWhenFa, parseChequeDate } from './cheques';
+import { chequeDateDigits, chequeTitleFa, chequeWarningFa, chequeWhenFa, parseChequeDate, typedDeadline } from './cheques';
 import { currentEffective } from './data';
 import { CategoryGrid } from './categoryGrid';
 import { CategoryIcon, customGlyphs, glyphOf, hueCss } from './categoryIcon';
@@ -55,7 +55,7 @@ import type { InstallmentProgress, InstallmentSummary } from './installments';
 import { jalaliMonthsAfter, jalaliOf, tehranDay } from './jalali';
 import { installmentWindow } from './duesCalendar';
 import type { WindowPayment } from './duesCalendar';
-import { DuesDoor, soonDays, toneOf } from './duesCalendarUi';
+import { DayPicker, DuesDoor, soonDays, toneOf } from './duesCalendarUi';
 import {
   FUTURE_ADD_FA, FUTURE_ADD_LABEL_FA, FUTURE_ADD_WORD_FA, FUTURE_BUDGETS_FA, FUTURE_CHOICES, FUTURE_DUES_FA, FUTURE_EMPTY_FA,
   FUTURE_EMPTY_TITLE_FA, FUTURE_GOALS_FA, budgetsByUrgency, futureDues, goalsByUrgency,
@@ -91,6 +91,7 @@ import {
 import { WISHLIST_FA, wantedMissingFa, wantedName, wantedTotals } from './wishlist';
 import './wishlistUi';
 import { BinPair, SheetActs } from './editsUi';
+import { GoalChart } from './goalChart';
 import './budgetUi.css';
 
 // ─────────────────────────── shared reads ───────────────────────────
@@ -393,12 +394,15 @@ function EditHint({ label = 'ویرایش' }: { label?: string }) {
  * «۳۲ از ۵۰ میلیون» on one line, stepping down from 20px to 14px rather than wrapping: broken over
  * two lines it reads as two amounts instead of one out of the other. The step is an estimate from
  * its length against the row's width, the same kind the transaction page's figure makes (`--fit`).
+ * [quiet] follows it a step back, in the muted ink: a plan's «از» the whole.
  */
-function FitFigure({ text }: { text: string }) {
-  const chars = [...text.replace(/[⁦-⁩]/g, '')].length;
+function FitFigure({ text, quiet }: { text: string; quiet?: string }) {
+  const chars = [...(text + (quiet ?? '')).replace(/[⁦-⁩]/g, '')].length;
   return (
     <span class="plan-fit">
-      <span class="figure plan-figure" style={{ '--fit': Math.max(1, chars * FIT_EM_PER_CHAR) }}>{text}</span>
+      <span class="figure plan-figure" style={{ '--fit': Math.max(1, chars * FIT_EM_PER_CHAR) }}>
+        {text}{quiet && <span class="plan-of">{quiet}</span>}
+      </span>
     </span>
   );
 }
@@ -498,7 +502,10 @@ function GoalCard({ progress, radius, divided, onOpen }: { progress: GoalProgres
       <span class="plan-figure-row mt-s">
         <FitFigure text={bidi(goalFigureFa(progress))} />
       </span>
-      <span class="mt-s"><Bar share={progress.share} /></span>
+      {/* The days so far as a line, once there are two of them; a goal set today has only its bar. */}
+      <span class="mt-s">
+        {progress.kept && progress.kept.length > 1 ? <GoalChart progress={progress} kept={progress.kept} tone={tone} /> : <Bar share={progress.share} />}
+      </span>
       {/* What progress is counted from, always — or a goal set on the 28th reads as a made-up number. */}
       <span class="plan-sub mt-s">{goalWindowFa(progress)}</span>
       {note && <span class={`plan-note quiet mt-xs${note[1] ? ' loud' : ''}`}>{note[0]}</span>}
@@ -513,19 +520,27 @@ function GoalCard({ progress, radius, divided, onOpen }: { progress: GoalProgres
  * and what is left, then three payments of it (InstallmentWindow) — the one just paid, the one due, the
  * one after. A bill has no whole and no run: no figure, no bar, no window — its name, its month and its
  * one line. On a plan the window says what that line said about the next payment, so the line stays
- * only when it is loud: behind, or paid off. The card opens on «پرداخت‌ها»; the due row opens the same
+ * only when the window cannot say it: more than one behind (in ink, their sum), or paid off. Red is
+ * said once, on the due row's countdown; a bill says it in its line. The card opens on «پرداخت‌ها»; the due row opens the same
  * sheet at its question. A button cannot hold a button, so the card's open target is one of its own,
  * as a cheque's is beside «پاس شد».
  */
 function InstallmentCard({ progress, today, radius, onOpen, onRecord }: {
   progress: InstallmentProgress; today: number; radius: string; onOpen: () => void; onRecord: () => void;
 }) {
-  const tone = progress.done ? 'var(--tertiary)' : progress.behind ? 'var(--error)' : 'var(--primary)';
   const rows = installmentWindow(progress, today, soonDays());
+  // The bar is what is paid, never red: being behind is the due row's to say. Red is for a bill's
+  // sentence, which has no row to say it — and no bar.
+  const tone = progress.done ? 'var(--tertiary)' : progress.behind && rows.length === 0 ? 'var(--error)' : 'var(--primary)';
+  // Behind is said once in red, on the due row's countdown. On a plan the sentence stays in ink, and
+  // only while it adds a sum the window cannot show: one payment behind is the due row and the monthly line.
   const note = installmentNoteFa(progress, today);
-  const shown = note && (rows.length === 0 || note[1]) ? note : null;
+  const shown = note && (rows.length === 0 || (note[1] && progress.overdueCount > 1)) ? note : null;
+  const voice = !shown?.[1] ? ' quiet' : rows.length > 0 ? '' : ' loud';
   const left = installmentLeftFa(progress);
   const figure = installmentPaidOfFa(progress);
+  // What is paid in ink, «از» the whole a step back: with nothing paid yet the whole is not the news.
+  const of = figure?.indexOf(' از ') ?? -1;
   return (
     <div class="plan-row divided" style={{ borderRadius: radius, '--tone': tone }}>
       <button type="button" class="cheque-open" onClick={onOpen}>
@@ -538,14 +553,14 @@ function InstallmentCard({ progress, today, radius, onOpen, onRecord }: {
         </span>
         {figure != null && (
           <>
-            <span class="plan-figure-row mt-s">
-              <FitFigure text={bidi(figure)} />
+            <span class="plan-figure-row mt-m">
+              {of < 0 ? <FitFigure text={bidi(figure)} /> : <FitFigure text={figure.slice(0, of)} quiet={figure.slice(of)} />}
             </span>
             <span class="mt-s"><Bar share={progress.share} /></span>
           </>
         )}
         {left && <span class="plan-sub mt-s">{left}</span>}
-        {shown && <span class={`plan-note quiet mt-xs${shown[1] ? ' loud' : ''}`}>{shown[0]}</span>}
+        {shown && <span class={`plan-note mt-xs${voice}`}>{shown[0]}</span>}
       </button>
       {rows.length > 0 && <InstallmentWindow rows={rows} today={today} onRecord={onRecord} />}
     </div>
@@ -554,7 +569,7 @@ function InstallmentCard({ progress, today, radius, onOpen, onRecord }: {
 
 /**
  * A plan's three payments on its card (BudgetUi.kt InstallmentWindow): the one just paid, quiet,
- * «پرداخت شد»; the one due, on the paper, its countdown in the calendar's tone; the one after, «بعدی».
+ * «پرداخت شد»; the one due, on the tonal wash, its countdown in the calendar's tone; the one after, «بعدی».
  * Each leads with a mark — the tick on a muted disc, the ring still open, a hairline ring — and names
  * itself as the schedule does. The due row is never a tick: it opens the payments sheet at «کدوم تراکنش
  * پرداخت … بود؟», where a transaction or «نقدی یا از جای دیگه دادم» records it — a ledger row, linked.
@@ -592,10 +607,10 @@ function WindowMark({ p }: { p: WindowPayment }) {
 /**
  * One cheque (ChequeCard, BudgetUi.kt): who for, from which account, on which day and how far off,
  * and — inside the reminder's window — whether the account holds it, in words. It leads with the
- * bank's logo where a budget leads with its disc. The warning is a budget's caution line: ink, with
- * amber on the countdown as on a budget's percent; bold in error only once the date has gone by.
- * «پاس شد» sits beside the row's own button, since a button cannot hold one — its row's one equal
- * cell — and a stray tap is taken back from the notice it leaves.
+ * bank's logo where a budget leads with its disc. The warning is the sentence in ink; the colour that
+ * confirms it is on the countdown after the date — amber, bold in error once the date has gone by.
+ * «پاس شد», an in-place act, is a 44px pill ending the figure's line, and a stray tap is taken back
+ * from the notice it leaves.
  */
 function ChequeCard({ cheque, warning, today, radius, onOpen }: {
   cheque: Goal; warning: string | null; today: number; radius: string; onOpen: () => void;
@@ -606,24 +621,28 @@ function ChequeCard({ cheque, warning, today, radius, onOpen }: {
     setChequePassed(cheque.id, true);
     showNotice('چک پاس شد', { label: 'برگردون', run: () => setChequePassed(cheque.id, false) });
   };
+  // The open target is the name, stretched over the whole row (`.stretch`), so «پاس شد» can end the
+  // figure's line — a button cannot hold a button.
   return (
-    <div class="plan-row divided" style={{ borderRadius: radius, '--tone': tone }}>
-      <button type="button" class="cheque-open" onClick={onOpen}>
-        <span class="plan-head">
-          <BankLogo bank={cheque.categoryId ?? ''} size={36} />
-          <span class="grow">
-            <span class="plan-name">{chequeTitleFa(cheque)}</span>
-            <span class="plan-sub">از {bankFa(cheque.categoryId ?? '')} • {faDate(cheque.startsOn)}</span>
+    <div class="plan-row divided cheque-row" style={{ borderRadius: radius, '--tone': tone }}>
+      <span class="plan-head">
+        <BankLogo bank={cheque.categoryId ?? ''} size={36} />
+        <span class="grow">
+          <button type="button" class="plan-name stretch" onClick={onOpen}>{chequeTitleFa(cheque)}</button>
+          {/* The countdown follows its date, as a dues-calendar row says its state; toned while warned. */}
+          <span class="plan-sub">
+            از {bankFa(cheque.categoryId ?? '')} • {faDate(cheque.startsOn)}،{' '}
+            <span class={`cheque-when${warning ? ' warned' : ''}`}>{chequeWhenFa(cheque.startsOn, today)}</span>
           </span>
-          <EditHint />
         </span>
-        <span class="plan-figure-row mt-m">
-          <FitFigure text={bidi(`${faCompact(tomanOf(cheque.targetRial), 2)} ${moneyUnit()}`)} />
-          <span class={`cheque-when${warning ? ' warned' : ''}`}>{chequeWhenFa(cheque.startsOn, today)}</span>
-        </span>
-        {warning && <span class={`plan-note mt-xs${late ? ' loud' : ''}`}>{warning}</span>}
-      </button>
-      <div class="cheque-acts"><PillButton label="پاس شد" onClick={pass} /></div>
+        <EditHint />
+      </span>
+      <span class="plan-figure-row mt-m">
+        <FitFigure text={bidi(`${faCompact(tomanOf(cheque.targetRial), 2)} ${moneyUnit()}`)} />
+        <PillButton label="پاس شد" onClick={pass} />
+      </span>
+      {/* The words in ink; the countdown is the colour that confirms them. */}
+      {warning && <span class="plan-note mt-xs">{warning}</span>}
     </div>
   );
 }
@@ -835,9 +854,11 @@ function BudgetSheet({ id }: { id?: string }) {
 // ─────────────────────────── a goal ───────────────────────────
 
 /**
- * A goal in three answers: what for, how much, by when. «تا کِی» is four pills, not a date picker.
- * Editing arrives with «تا کِی؟» filled with nothing: the pills measure from today, so re-selecting
- * «۶ ماه» on an old goal would quietly move its deadline. Left alone, the deadline she has stands.
+ * A goal in three answers: what for, how much, by when. «تا کِی» is three lengths, «بی‌مهلت» and
+ * «تاریخ», which opens the cheque's eight-digit field filled with the date already showing and a
+ * month's grid under it to pick the day from instead (DayPicker) — the two write one date. Editing
+ * arrives on «تاریخ» holding the deadline she has, or on «بی‌مهلت»: the lengths measure from today,
+ * so pre-selecting «۶ ماه» on an old goal would quietly move its deadline.
  */
 function GoalSheet({ id }: { id?: string }) {
   const { plans } = usePlans();
@@ -854,8 +875,12 @@ function GoalSheet({ id }: { id?: string }) {
   // Blank for Toman, the default; otherwise a catalog id. In a unit the field holds the amount in it.
   const [unit, setUnit] = useState(row?.unitId ?? '');
   const [amount, setAmount] = useState(row ? amountFieldOf(row) : '');
-  const [horizon, setHorizon] = useState<GoalHorizon | null>(editing ? null : GoalHorizon.HALF);
-  const dirty = useChangedSinceOpen(shared, name, unit, amount, horizon);
+  const today = tehranDay(Date.now());
+  // Null is «تاریخ», the typed date. A new goal opens on «۶ ماه»; an edited one on what it has.
+  const [horizon, setHorizon] = useState<GoalHorizon | null>(
+    !row ? GoalHorizon.HALF : row.endsOn == null ? GoalHorizon.OPEN : null);
+  const [dateDigits, setDateDigits] = useState(() => chequeDateDigits(row?.endsOn ?? GoalHorizon.HALF.endsOn(today)!));
+  const dirty = useChangedSinceOpen(shared, name, unit, amount, horizon, dateDigits);
   // Raised by a save tap that could not save, as in BudgetSheet.
   const [tried, setTried] = useState(false);
   if (id != null && editing == null) return null;
@@ -866,19 +891,19 @@ function GoalSheet({ id }: { id?: string }) {
   const targetRial = todayRial ?? souvenirRial(row, unit, unitAmount);
   // «چقدر، به دلار» once she picks dollars: the label follows the unit.
   const unitWord = unitType ? installmentUnitWordFa(unitType) : moneyUnit();
-  // Written out, so «۶ ماه» is never a length to convert in her head — and while editing with the
-  // pills untouched, the deadline she already has.
-  const deadline = horizon != null ? horizon.endsOn(tehranDay(Date.now())) : editing?.goal.endsOn ?? null;
+  const deadline = horizon != null ? horizon.endsOn(today) : typedDeadline(dateDigits, today, row?.endsOn ?? null);
+  const dateError = horizon != null || deadline != null ? null
+    : parseChequeDate(dateDigits) == null ? 'تاریخ رو هشت‌رقمی بنویس، مثل ۱۴۰۵/۰۹/۱۵.' : 'این روز گذشته.';
   const title = editing ? 'ویرایش هدف' : 'هدف تازه';
   const save = () => {
     // Never dimmed: a tap that cannot save says why, as BudgetSheet's does.
     (document.activeElement as HTMLElement | null)?.blur();
     setTried(true);
-    if (targetRial == null || name.trim() === '') return;
+    if (targetRial == null || name.trim() === '' || dateError != null) return;
     const unitId = unitType?.id ?? '';
     const inIt = unitAmount ?? 0;
-    if (editing) close(synced(paired, () => editGoal(editing.goal.id, name.trim(), targetRial, horizon, shared, unitId, inIt)));
-    else close(synced(paired, () => addGoal(name.trim(), targetRial, horizon ?? GoalHorizon.HALF, shared, unitId, inIt)));
+    if (editing) close(synced(paired, () => editGoal(editing.goal.id, name.trim(), targetRial, deadline, shared, unitId, inIt)));
+    else close(synced(paired, () => addGoal(name.trim(), targetRial, deadline, shared, unitId, inIt)));
   };
 
   return (
@@ -896,9 +921,20 @@ function GoalSheet({ id }: { id?: string }) {
       </div>
       {unitType && todayRial != null && <SheetNote>{installmentUnitTodayFa(todayRial)}</SheetNote>}
       <SheetLabel>تا کِی؟</SheetLabel>
-      <SegmentedChoice<GoalHorizon | null> options={[...GOAL_HORIZONS]} selected={horizon} label={(h) => h?.fa ?? ''}
+      <SegmentedChoice<GoalHorizon | null> options={[...GOAL_HORIZONS, null]} selected={horizon} label={(h) => h?.fa ?? 'تاریخ'}
         onSelect={setHorizon} fontSize={14} />
-      <SheetNote>{deadline == null ? 'بدون مهلت، هر وقت رسید.' : `مهلت: ${faDate(deadline)}`}</SheetNote>
+      {horizon == null && (
+        <div class="under-chips">
+          <DigitsField digits={dateDigits} onDigits={setDateDigits} length={8} sep="/" at={[4, 6]} label="تاریخ مهلت"
+            ariaLabel="تاریخ مهلت" hint={dateError} />
+          {/* Or off the calendar: a tapped day is written into the field, so both say one date. */}
+          <DayPicker selected={parseChequeDate(dateDigits)} from={today} label="تاریخ مهلت"
+            onPick={(day) => setDateDigits(chequeDateDigits(day))} />
+        </div>
+      )}
+      {/* Written out, so «۶ ماه» is never a length to convert in her head and a typed date's slipped
+          digit shows. Unsaid while the typed date is not one; the field says why. */}
+      {dateError == null && <SheetNote>{deadline == null ? 'بدون مهلت، هر وقت رسید.' : `مهلت: ${faDate(deadline)}`}</SheetNote>}
       <SheetNote>{GOAL_COUNTING_FA}</SheetNote>
       {/* In a unit, what «progress» means there: each day at its own rate (goals.ts). */}
       {unitType && <SheetNote>{goalUnitCountingFa(unitType)}</SheetNote>}

@@ -15,7 +15,7 @@ import { currentEffective, rateSeries } from './data';
 import { ledger, mineId } from './derived';
 import { faNumber } from './format';
 import { GoalKind, GoalPeriod, goalProgress, inUnit, keptTargetRial, worthItAnswers } from './goals';
-import type { GoalHorizon, GoalProgress } from './goals';
+import type { GoalProgress } from './goals';
 import {
   editedInstallment, encodeInstallmentLink, installmentLinks, installmentNews, installmentProgress, installmentPublicTitle,
   installmentReminderBody, installmentReminderTitle, installmentsByDue, isBill, newInstallment,
@@ -203,10 +203,11 @@ export function keepBudget(id: string, now = Date.now()): void {
 
 /**
  * A savings goal. `startsOn` is the first of this Jalali month, deliberately: what she already
- * kept this month counts, and the card states the date it counts from.
+ * kept this month counts, and the card states the date it counts from. [endsOn] is the deadline
+ * the sheet showed her, null for none.
  */
 export function addGoal(
-  name: string, targetRial: number, horizon: GoalHorizon, shared: boolean,
+  name: string, targetRial: number, endsOn: number | null, shared: boolean,
   /** Blank for Toman; else the unit [unitAmount] is in, and [targetRial] its price today. */
   unitId = '', unitAmount = 0,
 ): void {
@@ -221,7 +222,7 @@ export function addGoal(
     categoryId: null,
     period: GoalPeriod.ONCE,
     startsOn: jalaliMonthStart(today),
-    endsOn: horizon.endsOn(today),
+    endsOn,
     createdAt: now,
     updatedAt: now,
     deleted: false,
@@ -232,11 +233,11 @@ export function addGoal(
 }
 
 /**
- * Renames, resizes or re-deadlines a goal without moving the day it counts from. [horizon] null
- * keeps the deadline; a picked one is measured from today, as on a new goal.
+ * Renames, resizes or re-deadlines a goal without moving the day it counts from. [endsOn] is the
+ * deadline the sheet showed her, null for none; a length she picked was measured from today.
  */
 export function editGoal(
-  id: string, name: string, targetRial: number, horizon: GoalHorizon | null, shared: boolean, unitId = '', unitAmount = 0,
+  id: string, name: string, targetRial: number, endsOn: number | null, shared: boolean, unitId = '', unitAmount = 0,
 ): void {
   const goal = liveGoal(id);
   if (!goal) return;
@@ -248,7 +249,7 @@ export function editGoal(
     nameFa: name.slice(0, 40),
     // keptTargetRial: a goal in dollars re-saved as it was is not an edit.
     targetRial: keptTargetRial(goal, targetRial, unit.unitId ?? '', unit.unitAmount ?? 0),
-    endsOn: horizon != null ? horizon.endsOn(tehranDay(now)) : goal.endsOn,
+    endsOn,
     shared: sharedIf(shared),
   };
   if (next.nameFa === goal.nameFa && next.targetRial === goal.targetRial && next.endsOn === goal.endsOn &&

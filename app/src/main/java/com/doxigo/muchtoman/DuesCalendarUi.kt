@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Shape
@@ -30,6 +31,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -267,10 +269,27 @@ internal fun dueTone(states: Collection<DueState>): Color = when {
  */
 @Composable
 internal fun MonthGrid(month: DuesMonth, today: Long, compact: Boolean = false, onDay: (() -> Unit)? = null) {
-    val start = month.month.startDay
-    val lead = (start - weekStart(start)).toInt()
-    val length = (month.month.endDay - start).toInt()
     val byDay = month.dues.groupBy { it.day }
+    Weeks(month.month) { day, modifier ->
+        val dues = byDay[day].orEmpty()
+        DayCell(
+            day, dues, today, compact,
+            modifier.then(
+                if (onDay == null || dues.isEmpty()) Modifier
+                else Modifier
+                    .clip(RoundedCornerShape(Radius.field))
+                    .clickable(role = Role.Button, onClick = onDay),
+            ),
+        )
+    }
+}
+
+/** The weekday letters, then [month]'s days in شنبه-first weeks, each drawn by [cell] a seventh wide. */
+@Composable
+private fun Weeks(month: ReportMonth, cell: @Composable (day: Long, modifier: Modifier) -> Unit) {
+    val start = month.startDay
+    val lead = (start - weekStart(start)).toInt()
+    val length = (month.endDay - start).toInt()
     Row(Modifier.fillMaxWidth().clearAndSetSemantics {}) {
         WEEKDAYS.forEach {
             Text(
@@ -286,22 +305,59 @@ internal fun MonthGrid(month: DuesMonth, today: Long, compact: Boolean = false, 
         Row(Modifier.fillMaxWidth()) {
             for (column in 0 until 7) {
                 val i = week * 7 + column - lead
-                if (i in 0 until length) {
-                    val dues = byDay[start + i].orEmpty()
-                    DayCell(
-                        start + i, dues, today, compact,
-                        Modifier
-                            .weight(1f)
-                            .then(
-                                if (onDay == null || dues.isEmpty()) Modifier
-                                else Modifier
-                                    .clip(RoundedCornerShape(Radius.field))
-                                    .clickable(role = Role.Button, onClick = onDay),
-                            ),
-                    )
-                } else {
-                    Spacer(Modifier.weight(1f))
-                }
+                if (i in 0 until length) cell(start + i, Modifier.weight(1f)) else Spacer(Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+/**
+ * A day picked off this page's own grid — the goal sheet's «تاریخ», beside the digits she can type
+ * instead. It opens on [selected]'s month and follows a date typed in that field. A day before [from]
+ * cannot be picked, except [selected] itself: the deadline an overdue goal already has.
+ *
+ * The months run to the end of ۱۴۹۹, the last year the typed field reads ([parseChequeDate]).
+ */
+@Composable
+internal fun DayPicker(selected: Long?, from: Long, onPick: (Long) -> Unit) {
+    val here = reportMonthOf(from)
+    var shown by rememberSaveable { mutableLongStateOf(selected ?: from) }
+    LaunchedEffect(selected) { if (selected != null) shown = selected }
+    val month = reportMonthOf(shown)
+    MonthStepper(month, here, minOf(here, reportMonthOf(selected ?: from))..ReportMonth(1499, 12)) { shown = it.startDay }
+    Spacer(Modifier.height(Space.s))
+    Weeks(month) { day, modifier ->
+        val picked = day == selected
+        val open = day >= from || picked
+        val ink = when {
+            picked -> MaterialTheme.colorScheme.onPrimary
+            !open -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
+            day == from -> MaterialTheme.colorScheme.onSurface
+            else -> MaterialTheme.colorScheme.onSurfaceVariant
+        }
+        Box(
+            modifier
+                .padding(vertical = 2.dp)
+                .clip(RoundedCornerShape(Radius.field))
+                .selectable(selected = picked, enabled = open, role = Role.RadioButton) { onPick(day) }
+                .semantics { contentDescription = faWeekdayDate(day) },
+            contentAlignment = Alignment.Center,
+        ) {
+            // [DayCell]'s disc, filled for the day picked; today ringed as there.
+            Box(
+                Modifier
+                    .size(34.dp)
+                    .clearAndSetSemantics {}
+                    .clip(CircleShape)
+                    .background(if (picked) MaterialTheme.colorScheme.primary else Color.Transparent)
+                    .then(if (day == from && !picked) Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, CircleShape) else Modifier),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    faNumber(jalaliOf(day).day.toDouble()),
+                    style = figureStyle(ink, if (picked || day == from) FontWeight.ExtraBold else FontWeight.Normal),
+                    fontSize = 15.sp,
+                )
             }
         }
     }

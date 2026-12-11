@@ -159,6 +159,129 @@ internal fun csvText(s: String): String =
 internal fun csvField(s: String): String =
     if (s.any { it == ',' || it == '"' || it == '\r' || it == '\n' }) "\"" + s.replace("\"", "\"\"") + "\"" else s
 
+/** One row of a spreadsheet export, read back to be typed in again ([readLedgerCsv]). */
+internal data class CsvRow(val at: Long, val rial: Long, val merchant: String, val categoryFa: String, val note: String)
+
+/** What a spreadsheet export holds that this ledger does not: [rows] to add, and why the rest stayed out. */
+internal data class CsvImport(val rows: List<CsvRow>, val already: Int, val others: Int, val unread: Int)
+
+/**
+ * A file [ledgerCsv] wrote, read back for «ورود از اکسل» — null when it is not one (no تاریخ or
+ * مبلغ (ریال) in its header). Only what moved money comes back, as rows she typed: a «موجودی» line
+ * or a مانده with no مبلغ says what was, not what happened. A row whose side nobody read stays out
+ * rather than be guessed, and a row under a name other than [myName] is another member's, theirs
+ * to bring. What [existing] already lists is not added again — matched on day, minute and Rial
+ * against this ledger written out by [ledgerCsv] itself, so the two cannot disagree on a format,
+ * and counted, so two real coffees in one minute stay two. Mirrored in `pwa/src/csv.ts`.
+ */
+internal fun readLedgerCsv(text: String, existing: List<LedgerEntry>, myName: String): CsvImport? {
+    val records = csvRecords(text)
+    val header = records.firstOrNull() ?: return null
+    val date = header.indexOf("تاریخ")
+    val amount = header.indexOf("مبلغ (ریال)")
+    if (date < 0 || amount < 0) return null
+    val clock = header.indexOf("ساعت")
+    val bank = header.indexOf("بانک")
+    val merchant = header.indexOf("طرف حساب")
+    val category = header.indexOf("دسته")
+    val note = header.indexOf("یادداشت")
+    val kind = header.indexOf("نوع")
+    val owner = header.indexOf("صاحب تراکنش")
+    // CSV_HEADER's order: تاریخ, ساعت, مبلغ (ریال).
+    val have = HashMap<String, Int>()
+    for (r in csvRecords(ledgerCsv(existing)).drop(1)) have.merge("${r[0]}|${r[1]}|${r[2]}", 1, Int::plus)
+    val rows = mutableListOf<CsvRow>()
+    var already = 0
+    var others = 0
+    var unread = 0
+    for (r in records.drop(1)) {
+        fun cell(i: Int) = r.getOrNull(i).orEmpty()
+        if (cell(amount).isEmpty()) continue
+        val day = csvDay(cell(date))
+        val minute = csvMinute(cell(clock))
+        val rial = cell(amount).takeIf { CSV_RIAL.matches(it) }?.toLong()?.takeIf { it != 0L }
+        if (day == null || minute == null || rial == null || kind >= 0 && cell(kind).isEmpty()) {
+            unread++
+            continue
+        }
+        val whose = csvUntext(cell(owner))
+        if (whose.isNotEmpty() && whose != myName.trim()) {
+            others++
+            continue
+        }
+        val key = "${cell(date)}|${cell(clock)}|${cell(amount)}"
+        val left = have[key] ?: 0
+        if (left > 0) {
+            have[key] = left - 1
+            already++
+            continue
+        }
+        // A message that named nobody is titled by its bank in دفتر; typed in, the bank goes where the title is read.
+        val from = csvUntext(cell(bank)).takeIf { it != "ورود دستی" }.orEmpty()
+        rows += CsvRow(
+            at = tehranDayStart(day) + minute * 60_000L,
+            rial = rial,
+            merchant = csvUntext(cell(merchant)).ifEmpty { from },
+            categoryFa = csvUntext(cell(category)),
+            note = csvUntext(cell(note)),
+        )
+    }
+    return CsvImport(rows, already, others, unread)
+}
+
+/** What «ورود از اکسل» did, in words: what was added, then why anything else was not. */
+internal fun csvImportFa(read: CsvImport): String = listOfNotNull(
+    if (read.rows.isEmpty()) "تراکنش تازه‌ای توی این فایل نبود." else "${faNumber(read.rows.size.toDouble())} تراکنش به دفتر اضافه شد.",
+    read.already.takeIf { it > 0 }?.let { "${faNumber(it.toDouble())} تاش از قبل توی دفتر بود." },
+    read.others.takeIf { it > 0 }?.let { "${faNumber(it.toDouble())} تاش به اسم کس دیگه‌ای بود." },
+    read.unread.takeIf { it > 0 }?.let { "${faNumber(it.toDouble())} تاش خونده نشد." },
+).joinToString(" ")
+
+/** RFC 4180 back into cells: BOM dropped, CRLF or bare LF, quotes undoubled. */
+internal fun csvRecords(text: String): List<List<String>> {
+    val records = mutableListOf<List<String>>()
+    var row = mutableListOf<String>()
+    val cell = StringBuilder()
+    var quoted = false
+    var i = if (text.startsWith('\uFEFF')) 1 else 0
+    while (i < text.length) {
+        val c = text[i++]
+        when {
+            quoted && c == '"' && text.getOrNull(i) == '"' -> { cell.append('"'); i++ }
+            quoted && c == '"' -> quoted = false
+            quoted -> cell.append(c)
+            c == '"' -> quoted = true
+            c == ',' -> { row += cell.toString(); cell.clear() }
+            // A CR in a cell is always quoted (csvField), so one out here ends a line.
+            c == '\r' -> {}
+            c == '\n' -> { row += cell.toString(); cell.clear(); records += row; row = mutableListOf() }
+            else -> cell.append(c)
+        }
+    }
+    if (cell.isNotEmpty() || row.isNotEmpty()) { row += cell.toString(); records += row }
+    return records
+}
+
+/** A figure as [ledgerCsv] writes one: whole Rial, Latin digits, a minus or nothing. */
+private val CSV_RIAL = Regex("""-?\d{1,15}""")
+
+/** [csvText] undone: the ' that kept a formula a formula comes off. */
+private fun csvUntext(s: String): String = if (s.length > 1 && s[0] == '\'' && s[1] in "=+-@\t\r") s.substring(1) else s
+
+/** `1405/07/11` back to its day, or null when it names none. */
+private fun csvDay(s: String): Long? {
+    val (y, m, d) = Regex("""(\d{4})/(\d{1,2})/(\d{1,2})""").matchEntire(s.trim())?.destructured ?: return null
+    val day = jalaliDay(y.toInt(), m.toInt(), d.toInt())
+    return day.takeIf { jalaliOf(it).let { j -> j.year == y.toInt() && j.month == m.toInt() && j.day == d.toInt() } }
+}
+
+/** `14:03` as minutes past midnight; blank is a row entered from a bare date, on its midnight. */
+private fun csvMinute(s: String): Int? {
+    if (s.isBlank()) return 0
+    val (h, m) = Regex("""(\d{1,2}):(\d{2})""").matchEntire(s.trim())?.destructured ?: return null
+    return (h.toInt() * 60 + m.toInt()).takeIf { h.toInt() < 24 && m.toInt() < 60 }
+}
+
 private fun StringBuilder.csvLine(cells: List<String>) {
     cells.joinTo(this, ",")
     append("\r\n")
@@ -174,10 +297,10 @@ private fun csvClock(at: Long): String {
 private fun two(n: Int): String = n.toString().padStart(2, '0')
 
 /**
- * The backup page's second act: «خروجی اکسل» as a door in its own band, the warning in words under
- * it where the backup band keeps its own caption. The full edition's only
- * — lite has no ledger to export. Written through the same Storage Access Framework picker the
- * backup uses, so the file goes where she chooses and nowhere else.
+ * The backup page's second act: «خروجی اکسل» and «ورود از اکسل» as doors in their own band, the
+ * warning in words under it where the backup band keeps its own caption. The full edition's only
+ * — lite has no ledger to export. Written and read through the same Storage Access Framework
+ * pickers the backup uses, so the file goes where she chooses and comes only from where she picks.
  */
 @Composable
 internal fun LedgerCsvExport(activity: FragmentActivity) {
@@ -202,6 +325,17 @@ internal fun LedgerCsvExport(activity: FragmentActivity) {
             notice = if (written) "فایل اکسل ساخته شد." else "فایل اکسل ساخته نشد. دوباره امتحان کن."
         }
     }
+    val openFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val read = runCatching { vm.importLedgerCsv(uri) }.onFailure { logFailure("csv import failed", it) }
+            failed = read.getOrNull() == null
+            notice = read.fold(
+                { it?.let(::csvImportFa) ?: "این فایل خروجی اکسلِ چقدر تومن نیست." },
+                { "تراکنش‌ها وارد نشدن. دوباره امتحان کن." },
+            )
+        }
+    }
     // A band of its own, a section down from the backup's: one more of the page's acts, worn the
     // way the other two are, but not one of them — this file is not sealed, and the caption says so.
     Spacer(Modifier.height(Space.xxl))
@@ -209,13 +343,23 @@ internal fun LedgerCsvExport(activity: FragmentActivity) {
         title = "خروجی اکسل",
         subtitle = "تراکنش‌های دفتر و موجودی‌ها، توی یک فایل CSV",
         glyph = CategoryGlyph.SHEET,
-        shape = bandShape(0, 1),
-        divided = false,
+        shape = bandShape(0, 2),
+        divided = true,
         enabled = true,
         onClick = { createFile.launch(ledgerCsvName()) },
     )
+    DoorRow(
+        title = "ورود از اکسل",
+        subtitle = "تراکنش‌های یه خروجی اکسل، به دفتر اضافه می‌شن",
+        glyph = CategoryGlyph.TRAY,
+        shape = bandShape(1, 2),
+        divided = false,
+        enabled = true,
+        onClick = { openFile.launch(arrayOf("*/*")) },
+    )
     Text(
-        "فایل اکسل رمز نداره؛ هر کی بهش برسه همهٔ تراکنش‌ها و موجودی‌هات رو می‌تونه بخونه.",
+        "فایل اکسل رمز نداره؛ هر کی بهش برسه همهٔ تراکنش‌ها و موجودی‌هات رو می‌تونه بخونه. " +
+            "موقع ورود، تراکنش‌ها دستی ثبت می‌شن و موجودی‌ها دست نمی‌خورن؛ چیزی که از قبل توی دفتره دوباره اضافه نمی‌شه.",
         fontSize = 13.sp,
         lineHeight = 20.sp,
         color = MaterialTheme.colorScheme.onSurfaceVariant,

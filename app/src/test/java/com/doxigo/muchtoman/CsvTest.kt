@@ -118,4 +118,107 @@ class CsvTest {
     fun `the file is named for today in Tehran, Jalali, Latin digits`() {
         assertEquals("muchtoman-1405-07-11.csv", ledgerCsvName(afternoon))
     }
+
+    // ---- the import: the same cases as pwa/test/csv.test.ts ----
+
+    private val header = "تاریخ,ساعت,مبلغ (ریال),مبلغ (تومان),موجودی (ریال),موجودی (تومان),بانک,طرف حساب,دسته,یادداشت,نوع,صاحب تراکنش"
+    private fun sheet(vararg lines: String) = (listOf(header) + lines).joinToString("") { "$it\r\n" }
+
+    @Test
+    fun `what the export wrote comes back as rows to type in`() {
+        val csv = ledgerCsv(
+            listOf(
+                entry(
+                    merchant = "کافه دنج", signed = -60_000_000L, balance = 845_000_000L,
+                    split = listOf(SplitPart("cat_smokes", "دخانیات", 53_500_000L), SplitPart("cat_cafe", "کافی‌شاپ", 6_500_000L)),
+                ),
+                entry(signed = -10_000_000L, transfer = true),
+                entry(merchant = "=HYPERLINK(\"x\")", signed = 12_345L, note = "قسط, \"دوم\""),
+                entry(signed = -12_340L, at = tehranDayStart(day), bank = "MANUAL", sourceKind = "manual"),
+                entry(signed = null),
+            ),
+            listOf(FamilyAssetView("m1", "سهیل", listOf(AssetShareItem("حساب‌های بانکی", 108_400_000.0)), 108_400_000.0)),
+            afternoon,
+        )
+        assertEquals(
+            CsvImport(
+                rows = listOf(
+                    // A split payment comes back as its parts; the مانده and the موجودی line stay out.
+                    CsvRow(afternoon, -53_500_000L, "کافه دنج", "دخانیات", ""),
+                    CsvRow(afternoon, -6_500_000L, "کافه دنج", "کافی‌شاپ", ""),
+                    // A message that named nobody keeps its bank as its title.
+                    CsvRow(afternoon, -10_000_000L, "بانک سامان", "انتقال بین حساب‌ها", ""),
+                    CsvRow(afternoon, 12_345L, "=HYPERLINK(\"x\")", "خوراکی", "قسط, \"دوم\""),
+                    CsvRow(tehranDayStart(day), -12_340L, "", "خوراکی", ""),
+                ),
+                already = 0, others = 0, unread = 0,
+            ),
+            readLedgerCsv(csv, emptyList(), ""),
+        )
+    }
+
+    @Test
+    fun `nothing already in the ledger is added again, twins counted`() {
+        val twice = listOf(entry(signed = -500_000L), entry(signed = -500_000L))
+        val csv = ledgerCsv(twice, emptyList(), afternoon)
+        val all = readLedgerCsv(csv, twice, "")!!
+        assertEquals(0, all.rows.size)
+        assertEquals(2, all.already)
+        // One of two real twins already here: the other still comes in.
+        val one = readLedgerCsv(csv, twice.take(1), "")!!
+        assertEquals(listOf(-500_000L), one.rows.map { it.rial })
+        assertEquals(1, one.already)
+    }
+
+    @Test
+    fun `another member's rows, and rows it cannot read, stay out`() {
+        val read = readLedgerCsv(
+            sheet(
+                "1405/07/11,14:03,-10,-1,,,بانک سامان,,خوراکی,,خرج,مریم",
+                "1405/07/11,14:03,-20,-2,,,بانک سامان,,خوراکی,,خرج,سهیل",
+                // No side was read; the day is not a day; the minute is not a minute; no figure.
+                "1405/07/11,14:03,-30,-3,,,بانک سامان,,خوراکی,,,",
+                "1405/13/01,14:03,-40,-4,,,بانک سامان,,خوراکی,,خرج,",
+                "1405/07/11,25:00,-50,-5,,,بانک سامان,,خوراکی,,خرج,",
+                "1405/07/11,14:03,abc,,,,بانک سامان,,خوراکی,,خرج,",
+            ),
+            emptyList(), "سهیل",
+        )!!
+        assertEquals(listOf(-20L), read.rows.map { it.rial })
+        assertEquals(1, read.others)
+        assertEquals(4, read.unread)
+    }
+
+    @Test
+    fun `a file Excel saved back without its BOM or CRs is still read`() {
+        val lf = sheet("1405/07/11,09:05,-70,-7,,,ورود دستی,نون,خوراکی,,خرج,").replace("\r", "")
+        assertEquals(
+            listOf(CsvRow(tehranDayStart(day) + (9 * 60 + 5) * 60_000L, -70L, "نون", "خوراکی", "")),
+            readLedgerCsv(lf, emptyList(), "")?.rows,
+        )
+    }
+
+    @Test
+    fun `a file that is not an export is turned down`() {
+        assertEquals(null, readLedgerCsv("date,amount\r\n2024-01-01,5\r\n", emptyList(), ""))
+        assertEquals(null, readLedgerCsv("", emptyList(), ""))
+    }
+
+    @Test
+    fun `it says what it did`() {
+        assertEquals("تراکنش تازه‌ای توی این فایل نبود.", csvImportFa(CsvImport(emptyList(), 0, 0, 0)))
+        val row = CsvRow(0L, -1L, "", "", "")
+        assertEquals(
+            "۲ تراکنش به دفتر اضافه شد. ۳ تاش از قبل توی دفتر بود. ۱ تاش به اسم کس دیگه‌ای بود. ۴ تاش خونده نشد.",
+            csvImportFa(CsvImport(listOf(row, row), 3, 1, 4)),
+        )
+    }
+
+    @Test
+    fun `RFC 4180 quoting is undone`() {
+        assertEquals(
+            listOf(listOf("a", "b,c", "say \"hi\"", "two\r\nlines"), listOf("", "")),
+            csvRecords("\uFEFFa,\"b,c\",\"say \"\"hi\"\"\",\"two\r\nlines\"\r\n,\r\n"),
+        )
+    }
 }

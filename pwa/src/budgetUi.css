@@ -38,12 +38,14 @@ button.plan-row:active { background: color-mix(in srgb, var(--on-surface) 6%, va
 .plan-row.divided::after { content: ""; position: absolute; bottom: 0; inset-inline: var(--l) 0; border-top: 1px solid var(--outline-variant); }
 .plan-row > span { display: block; }
 
-.plan-head, .plan-row > .plan-head { display: flex; align-items: center; gap: var(--m); }
+.plan-head, .plan-row > .plan-head { display: flex; align-items: baseline; gap: var(--m); }
+/* The hint sits on the name's line, by baseline; a disc or a logo stays centred on the head. */
+.plan-head > :not(.grow):not(.plan-hint) { align-self: center; }
 .plan-head .grow > span, .link-row .grow > span, .link-card .grow > span, .total-choice .grow > span, .pay-row .grow > span { display: block; }
 .plan-disc { width: 36px; height: 36px; background: color-mix(in srgb, var(--mark) 18%, transparent); }
 .plan-name { font-weight: 700; color: inherit; }
 .plan-sub { font-size: calc(12px * var(--text)); color: var(--on-surface-variant); }
-.plan-hint { font-size: calc(12px * var(--text)); color: var(--on-surface-variant); padding: var(--xs) var(--s); flex: none; }
+.plan-hint { font-size: calc(12px * var(--text)); color: var(--on-surface-variant); padding: 0 var(--s); flex: none; }
 
 .plan-row > .plan-figure-row { display: flex; align-items: flex-end; gap: var(--s); }
 .plan-fit { display: block; flex: 1; min-width: 0; container-type: inline-size; }
@@ -51,31 +53,39 @@ button.plan-row:active { background: color-mix(in srgb, var(--on-surface) 6%, va
   display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 800; color: var(--on-surface);
   font-size: clamp(calc(14px * var(--text)), calc(100cqi / var(--fit)), calc(20px * var(--text))); line-height: 1.4;
 }
+/* A plan's figure: what is paid in ink, «از» the whole a step back. */
+.plan-of { font-weight: 600; color: var(--on-surface-variant); }
 .plan-percent { flex: none; font-size: calc(16px * var(--text)); font-weight: 800; color: var(--tone); transition: color var(--medium) var(--enter); }
 .plan-bar { display: block; height: 8px; border-radius: 4px; background: var(--surface); overflow: hidden; }
 .plan-bar > span { display: block; height: 100%; border-radius: 4px; background: var(--tone); transition: width var(--medium) var(--enter), background var(--medium) var(--enter); }
 .plan-note { font-size: calc(13px * var(--text)); line-height: calc(22px * var(--text)); color: var(--on-surface); }
 .plan-note.quiet { color: var(--on-surface-variant); }
-.plan-note.loud { font-weight: 700; color: var(--tone); }
+.plan-note.loud { font-weight: 600; color: var(--tone); }
 .plan-part { font-size: calc(12px * var(--text)); line-height: calc(20px * var(--text)); color: var(--on-surface-variant); }
 
-/* A cheque's row: the open target is a button of its own, so «پاس شد» can sit beside it rather than in it. */
+/* A plan's row: the open target is a button of its own, so its due row can sit beside it rather than in it. */
 .cheque-open { display: block; width: 100%; padding: 0; border: 0; background: none; color: inherit; text-align: start; }
 .cheque-open > span { display: block; }
 .cheque-open > .plan-head { display: flex; }
 .cheque-open > .plan-figure-row { display: flex; align-items: flex-end; gap: var(--s); }
-.cheque-when { flex: none; font-size: calc(13px * var(--text)); color: var(--on-surface-variant); }
-/* Amber, or red once past, beside the figure while there is a warning — a budget's percent, read as a day. */
+/* A cheque's row: the name is the open target, stretched over the row, so «پاس شد» can end the figure's line. */
+.stretch { display: block; padding: 0; border: 0; background: none; text-align: start; }
+.stretch::after { content: ""; position: absolute; inset: 0; }
+.stretch:focus-visible { outline: none; }
+.cheque-row:has(.stretch:focus-visible) { outline: 2px solid var(--primary); outline-offset: -2px; }
+.cheque-row:has(.stretch:active) { background: color-mix(in srgb, var(--on-surface) 6%, var(--surface-variant)); }
+.cheque-row > .plan-figure-row { display: flex; align-items: center; gap: var(--m); }
+/* «پاس شد», an in-place act: the 44px pill ending the figure's line, above the stretched target. */
+.cheque-row .pill { flex: none; position: relative; z-index: 1; }
+/* The countdown after the date: amber, or red once past, while there is a warning. */
 .cheque-when.warned { font-weight: 700; color: var(--tone); }
-/* «پاس شد», the row's one routine act: one equal cell, full width (DESIGN.md § Buttons). */
-.cheque-acts { display: flex; margin-top: var(--m); }
-.cheque-acts > .pill { flex: 1; }
 
 /* An installment's three payments (BudgetUi.kt InstallmentWindow): the paid one and the next quiet, the
-   one due on the paper — the card's one target of its own — its countdown in --tone. */
-.inst-window { display: flex; flex-direction: column; gap: 2px; margin-top: var(--m); }
+   one due on the tonal wash — the card's one target of its own — its countdown in --tone. Wider than the
+   card's text by the rows' inset, so every mark stands in the name's column. */
+.inst-window { display: flex; flex-direction: column; gap: var(--xs); margin: var(--m) calc(-1 * var(--s)) 0; }
 .inst-pay {
-  display: flex; align-items: center; gap: var(--m); width: 100%; min-height: 36px; padding: var(--xs) var(--m);
+  display: flex; align-items: center; gap: var(--m); width: 100%; min-height: 40px; padding: var(--xs) var(--s);
   border: 0; border-radius: var(--r-field); background: none; text-align: start;
   font-size: calc(14px * var(--text)); line-height: calc(20px * var(--text)); color: var(--on-surface-variant);
 }
@@ -85,8 +95,8 @@ button.plan-row:active { background: color-mix(in srgb, var(--on-surface) 6%, va
 .inst-word { flex: none; font-size: calc(13px * var(--text)); color: var(--tone); }
 .inst-word.late { font-weight: 700; }
 .inst-pay > svg:last-child { flex: none; color: var(--on-surface-variant); }
-.inst-pay.current { min-height: 48px; background: var(--bg); }
-.inst-pay.current:active { background: color-mix(in srgb, var(--on-surface) 6%, var(--bg)); }
+.inst-pay.current { min-height: 48px; background: var(--wash); }
+.inst-pay.current:active { background: color-mix(in srgb, var(--on-surface) 8%, var(--wash)); }
 .inst-pay.current b { font-weight: 700; color: var(--on-surface); }
 .inst-pay.current .inst-word:not(.late) { font-weight: 600; }
 /* The marks: a hairline ring still to come, the due one's ring open in its tone, a tick on a muted disc once paid. */

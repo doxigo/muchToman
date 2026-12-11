@@ -152,6 +152,27 @@ class GoalsTest {
     }
 
     @Test
+    fun `the chart runs day by day to today and ends on the card's figure`() {
+        val rows = listOf(entry(first, 10_000_000), entry(first + 1, -25_000_000), entry(first + 3, 40_000_000))
+        val p = goalProgress(goal(50_000_000), rows, first + 4)
+        // Under water on the second day reads as nothing kept, as the figure would, never a negative point.
+        assertEquals(listOf(10_000_000.0, 0.0, 0.0, 25_000_000.0, 25_000_000.0), p.kept)
+        assertEquals(p.currentRial!!.toDouble(), p.kept!!.last(), 0.0)
+    }
+
+    @Test
+    fun `a typed deadline is any day from today on, or the one the goal already has`() {
+        val today = jalaliDay(1405, 9, 20)
+        assertEquals(jalaliDay(1406, 3, 15), typedDeadline("۱۴۰۶۰۳۱۵", today, null))
+        assertEquals(today, typedDeadline("14050920", today, null))
+        // Gone is refused, unless it is the deadline she already has: a rename must still save.
+        assertNull(typedDeadline("14050919", today, null))
+        assertEquals(today - 1, typedDeadline("14050919", today, today - 1))
+        assertNull(typedDeadline("1405092", today, null))
+        assertNull(typedDeadline("14050931", today, null))
+    }
+
+    @Test
     fun `she is asked about at most two purchases a week, largest first`() {
         val rows = (1..6).map { entry(first + 1, -(it * 10_000_000L)) }
         val asked = worthItCandidates(rows, emptySet(), first + 1, threshold = 10_000_000)

@@ -286,13 +286,13 @@ internal fun rateOn(series: Map<Long, Double>, day: Long): Double? =
         ?.value
 
 /**
- * How long a savings goal may run for, offered instead of a date picker.
+ * How long a savings goal may run for, offered before any date.
  *
  * A deadline is what makes a goal something she can pace — [GoalProgress.perMonthRial] cannot
  * exist without one — and it was the field that made the difference between the goal card being
- * a progress bar and being a plan. A picker was the obvious way to ask for it and the wrong one:
- * four pills are one tap, and a Jalali date picker is a screen, a keyboard, and four ways to
- * choose a date in the past.
+ * a progress bar and being a plan. These are one tap for the answer that is «۶ ماه» nine times out
+ * of ten; a deadline none of them fits — a wedding, a term's fees — is typed as a date beside them
+ * ([typedDeadline]) or picked off a month's grid ([DayPicker]).
  *
  * Each lands on the **last day** of its own month, so «۶ ماه» chosen on the 28th is six whole
  * months and not five and two days — see [jalaliMonthsAheadEnd].
@@ -355,6 +355,13 @@ data class GoalProgress(
     val ownerName: String = "",
     /** A goal in another unit's own figures — see [GoalInUnit]. Null on a goal in Toman. */
     val units: GoalInUnit? = null,
+    /**
+     * What she had kept by each day from [Goal.startsOn] to today — the card's chart. The figure's
+     * own count run day by day and floored at zero on each, as the figure is, so its last point is
+     * the figure. In Rial on a goal in Toman, in the unit on one in another; null where the figure
+     * is unknown.
+     */
+    val kept: List<Double>? = null,
 ) {
     /** The household's, and therefore measured against what everybody keeps. */
     val shared: Boolean get() = goal.shared
@@ -420,7 +427,7 @@ fun goalProgress(
     // Today counts as a day she can still save in, for the reason [BudgetWindow.daysLeft] counts
     // it: a zero on the deadline itself would read as "the time is up" on a day it is not.
     val daysLeft = goal.endsOn?.let { (it - today + 1).toInt() }
-    if (goal.inUnit) return goalProgressInUnit(goal, rows, daysLeft, ownerName, rates[goal.unitId], dayRates)
+    if (goal.inUnit) return goalProgressInUnit(goal, rows, today, daysLeft, ownerName, rates[goal.unitId], dayRates)
     val net = rows.sumOf { it.txn.signedRial ?: 0L }
     val current = net.coerceAtLeast(0L)
     val remaining = (goal.targetRial - current).coerceAtLeast(0L)
@@ -449,31 +456,46 @@ fun goalProgress(
             },
         expired = daysLeft != null && daysLeft <= 0 && !done,
         ownerName = ownerName,
+        kept = keptByDay(goal.startsOn, today, rows.groupingBy { it.txn.day }.fold(0.0) { sum, row -> sum + (row.txn.signedRial ?: 0L) }),
     )
+}
+
+/** A running net from [start] to [last] out of each day's own, floored at zero on each day as the card's figure is. */
+internal fun keptByDay(start: Long, last: Long, byDay: Map<Long, Double>): List<Double> {
+    var net = 0.0
+    return (start..last).map { day ->
+        net += byDay[day] ?: 0.0
+        net.coerceAtLeast(0.0)
+    }
 }
 
 /** [goalProgress] for a goal in another unit: the same questions, asked in the unit. */
 private fun goalProgressInUnit(
     goal: Goal,
     rows: List<LedgerEntry>,
+    today: Long,
     daysLeft: Int?,
     ownerName: String,
     rateToday: Double?,
     dayRates: Map<Long, Double>,
 ): GoalProgress {
-    val today = rateToday?.takeIf { it > 0.0 && it.isFinite() }
+    val rateNow = rateToday?.takeIf { it > 0.0 && it.isFinite() }
     var net = 0.0
     var atToday = false
     var unpriced = false
+    // Each day's net in the unit, for the chart.
+    val byDay = HashMap<Long, Double>()
     for (row in rows) {
         val rial = row.txn.signedRial ?: continue
         if (rial == 0L) continue
-        val rate = rateOn(dayRates, row.txn.day) ?: today?.also { atToday = true }
+        val rate = rateOn(dayRates, row.txn.day) ?: rateNow?.also { atToday = true }
         if (rate == null) {
             unpriced = true
             break
         }
-        net += rial / 10.0 / rate
+        val units = rial / 10.0 / rate
+        net += units
+        byDay.merge(row.txn.day, units, Double::plus)
     }
     val current = if (unpriced) null else net.coerceAtLeast(0.0)
     val target = goal.unitAmount
@@ -486,7 +508,7 @@ private fun goalProgressInUnit(
         ?.takeIf { daysLeft != null && !done && daysLeft >= JALALI_MONTH_DAYS && it > 0.0 }
         ?.let { ceil(it / (daysLeft!! / JALALI_MONTH_DAYS) * step - 1e-9) / step }
     // Its Toman today; zero units is zero Toman, which [rialAt] would call unpriced.
-    fun toman(units: Double): Long? = if (units == 0.0) 0L else rialAt(units, today)
+    fun toman(units: Double): Long? = if (units == 0.0) 0L else rialAt(units, rateNow)
     return GoalProgress(
         goal = goal,
         currentRial = current?.let(::toman),
@@ -500,6 +522,7 @@ private fun goalProgressInUnit(
         expired = daysLeft != null && daysLeft <= 0 && !done,
         ownerName = ownerName,
         units = GoalInUnit(current, remaining, perMonth, atToday),
+        kept = if (unpriced) null else keptByDay(goal.startsOn, today, byDay),
     )
 }
 
