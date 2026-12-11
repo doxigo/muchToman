@@ -13,6 +13,17 @@ import org.junit.Test
 class DiagnosticsTest {
 
     @Test
+    fun `a feedback that did not go says whose side it failed on`() {
+        assertTrue(feedbackFailureFa(java.net.UnknownHostException("rates.muchtoman.com")).contains("اینترنت رو نگاه کن"))
+        assertTrue(feedbackFailureFa(WorkerRefused(429)).startsWith("پشت هم زیاد فرستادی"))
+        assertTrue(feedbackFailureFa(WorkerRefused(502)).contains("مشکل از اینترنتت نیست"))
+        // Her draft is kept on every failure, so every message says so.
+        listOf(null, WorkerRefused(429), WorkerRefused(503)).forEach {
+            assertTrue(feedbackFailureFa(it).endsWith("متنت سر جاشه."))
+        }
+    }
+
+    @Test
     fun `a release failure line names the class and never the message`() {
         val e = NumberFormatException("For input string: \"4,666,251,136\"")
         val line = failureLine("categorise failed", e, debug = false)

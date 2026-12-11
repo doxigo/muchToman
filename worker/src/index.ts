@@ -1936,33 +1936,55 @@ const crashLimiter = new TokenBucket(10, 10 / (60 * 60 * 1000));
 const MAX_FEEDBACK_BYTES = 8 * 1024;
 const MAX_FEEDBACK_CHARS = 2_000;
 const MAX_CONTACT_CHARS = 100;
-// ponytail: per address, and the PWA's messages all arrive from the sync Worker's proxy, so its
-// browsers share one bucket — the same ceiling the wallet lookup names. Pass the client's address
-// through an authenticated header if the PWA ever outgrows ten an hour.
+// Per address. The PWA's messages come through the sync Worker's proxy, which hands on the
+// browser's own address (sync/src/index.ts), so each iPhone gets its own ten an hour too.
 const feedbackLimiter = new TokenBucket(10, 10 / (60 * 60 * 1000));
 const PLAIN_EMAIL = /^[^\s@<>()",;:]+@[^\s@<>()",;:]+\.[^\s@<>()",;:]+$/;
+// The form asks for an email or a Telegram ID; a Telegram username is 5–32 of these, a letter first.
+const TELEGRAM_ID = /^@?([A-Za-z][A-Za-z0-9_]{4,31})$/;
 
 /**
- * Her words, the way back to her if she left one, and which build sent them — nothing the
- * request did not say. Control characters go (a newline stays in the message, where it is hers),
- * and her contact only becomes the Reply-To when it is plainly an address, so a crafted one can
- * never reach a header. Null when there is nothing to send.
+ * Her words, the way back to her if she left one, and which build and phone sent them — nothing
+ * the request did not say. Control characters go (a newline stays in the message, where it is
+ * hers), and her contact only becomes the Reply-To when it is plainly an address, so a crafted one
+ * can never reach a header. The HTML part is what a mail app shows: right to left, the Latin
+ * fields isolated so «نسخه: dev-1.5.1» keeps its order, every field escaped so nothing she typed
+ * becomes markup. Null when there is nothing to send.
  */
 export function feedbackEmail(body: unknown): EmailMessageBuilder | null {
   const record = asRecord(body);
   const text = (value: unknown): string => (typeof value === 'string' ? value : '');
+  const line = (value: unknown): string =>
+    text(value).replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').trim().slice(0, MAX_CONTACT_CHARS);
   const message = text(record.message).replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/g, '')
     .trim().slice(0, MAX_FEEDBACK_CHARS);
   if (message === '') return null;
-  const contact = text(record.contact).replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').trim()
-    .slice(0, MAX_CONTACT_CHARS);
+  const contact = line(record.contact);
+  // Absent from builds before the field existed; the row is left out rather than guessed.
+  const device = line(record.device);
   const version = usageField(text(record.version));
+  const isEmail = PLAIN_EMAIL.test(contact);
+  const telegram = TELEGRAM_ID.exec(contact)?.[1];
+  const ltr = (html: string) => `<span dir="ltr">${html}</span>`;
+  const contactHtml = isEmail ? ltr(`<a href="mailto:${escapeHtml(contact)}">${escapeHtml(contact)}</a>`)
+    : telegram ? ltr(`<a href="https://t.me/${telegram}">@${telegram}</a>`)
+    : contact ? ltr(escapeHtml(contact)) : 'نذاشته';
+  const row = (label: string, html: string) =>
+    `<tr><td style="padding:3px 0 3px 20px;color:#888;white-space:nowrap">${label}</td><td>${html}</td></tr>`;
   return {
     from: { email: 'feedback@muchtoman.com', name: 'چقدر تومن' },
     to: 'hey@muchtoman.com',
     subject: `بازخورد چقدر تومن · ${version}`,
-    ...(PLAIN_EMAIL.test(contact) ? { replyTo: contact } : {}),
-    text: `${message}\n\n—\nراه تماس: ${contact || 'نذاشته'}\nنسخه: ${version}\n`,
+    ...(isEmail ? { replyTo: contact } : {}),
+    text: `${message}\n\n—\nراه تماس: ${contact || 'نذاشته'}\nنسخه: ${version}\n${device ? `دستگاه: ${device}\n` : ''}`,
+    html: '<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"></head>' +
+      '<body dir="rtl" style="margin:0;padding:16px;font-family:Vazirmatn,system-ui,Tahoma,sans-serif">' +
+      '<div dir="auto" style="font-size:16px;line-height:1.9;border-right:3px solid #9fe870;padding:2px 14px 2px 0">' +
+      `${escapeHtml(message).replace(/\n/g, '<br>')}</div>` +
+      '<table dir="rtl" style="margin-top:20px;font-size:13px;line-height:1.6;border-collapse:collapse">' +
+      row('راه تماس', contactHtml) + row('نسخه', ltr(escapeHtml(version))) +
+      (device ? row('دستگاه', ltr(escapeHtml(device))) : '') +
+      '</table></body></html>',
   };
 }
 

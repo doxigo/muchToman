@@ -763,14 +763,40 @@ function CachePage() {
 const MAX_FEEDBACK_CHARS = 2_000;
 
 /**
+ * The phone, as far as the browser tells it — «iPhone · iOS 26.1» — for the feedback mail, where the
+ * app sends its maker and model (Diagnostics.kt postFeedback). Safari's own version is the iOS one:
+ * since iOS 26 the «OS 18_x» field is frozen on purpose, so it is only the fallback. Chrome on Android
+ * reports a frozen «Android 10», so Android goes without a number.
+ */
+export function deviceOf(ua: string): string {
+  const apple = /\((iPhone|iPad|iPod)\b/.exec(ua)?.[1];
+  const ios = /Version\/(\d+(?:\.\d+)?)/.exec(ua)?.[1] ?? /OS (\d+)_(\d+)/.exec(ua)?.slice(1).join('.');
+  if (apple) return ios ? `${apple} · iOS ${ios}` : apple;
+  if (/Android/.test(ua)) return 'Android';
+  return /Macintosh|Windows|Linux/.exec(ua)?.[0] ?? 'unknown';
+}
+
+/**
+ * What «بازخورد» says when a message did not go, by whose side it failed on (Diagnostics.kt
+ * feedbackFailureFa, same words): null is no answer at all, her connection; 429 is the rates
+ * Worker's ten an hour; anything else, the proxy's 502 included, is ours.
+ */
+export function feedbackFailureFa(status: number | null): string {
+  if (status == null) return 'فرستاده نشد. اینترنت رو نگاه کن و دوباره بزن؛ متنت سر جاشه.';
+  if (status === 429) return 'پشت هم زیاد فرستادی. چند دقیقه دیگه دوباره بزن؛ متنت سر جاشه.';
+  return 'فرستاده نشد، ولی مشکل از اینترنتت نیست. یه کم دیگه دوباره بزن؛ متنت سر جاشه.';
+}
+
+/**
  * «بازخورد» (Settings.kt FeedbackPage): a message to hey@muchtoman.com, carried to the rates
- * Worker that mails it by this origin's own proxy. Her words, the contact she chose to leave and
- * the version go, as the note says, and nothing else; only a sent draft clears.
+ * Worker that mails it by this origin's own proxy. Her words, the contact she chose to leave, the
+ * version and the phone go, as the note says, and nothing else; only a sent draft clears.
  */
 function FeedbackPage() {
   const [message, setMessage] = useState('');
   const [contact, setContact] = useState('');
   const [sending, setSending] = useState<'IDLE' | 'SENDING' | 'SENT' | 'FAILED'>('IDLE');
+  const [failure, setFailure] = useState('');
   // Raised by a send tap with nothing written: the pill stays live, so the refusal needs words.
   const [missingMessage, setMissingMessage] = useState(false);
   const send = async (): Promise<void> => {
@@ -778,19 +804,23 @@ function FeedbackPage() {
     setMissingMessage(!message.trim());
     if (!message.trim()) return;
     setSending('SENDING');
-    let ok = false;
+    let status: number | null = null;
     try {
       const res = await fetch('/feedback', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json; charset=utf-8' },
-        body: JSON.stringify({ message: message.trim(), contact: contact.trim(), version: `${VERSION}-pwa` }),
+        body: JSON.stringify({
+          message: message.trim(), contact: contact.trim(), version: `${VERSION}-pwa`, device: deviceOf(navigator.userAgent),
+        }),
         redirect: 'manual',
         cache: 'no-store',
         signal: timeoutSignal(20_000),
       });
-      ok = res.ok;
-    } catch { /* offline or timed out: the same «فرستاده نشد» */ }
+      status = res.status;
+    } catch { /* offline or timed out: no answer, so the connection is what she checks */ }
+    const ok = status != null && status >= 200 && status < 300;
     if (ok) setMessage('');
+    setFailure(feedbackFailureFa(status));
     setSending(ok ? 'SENT' : 'FAILED');
   };
   return (
@@ -804,14 +834,14 @@ function FeedbackPage() {
           onInput={(v) => { setMessage(v); if (sending !== 'SENDING') setSending('IDLE'); }} />
         <TextField label="اگه جواب می‌خوای: ایمیل یا آیدی تلگرام" value={contact} maxLength={100} inputMode="email" onInput={setContact} />
       </div>
-      <Note>فقط همین‌ها و شمارهٔ نسخهٔ برنامه به <bdi>hey@muchtoman.com</bdi> فرستاده می‌شه.</Note>
+      <Note>فقط همین‌ها، شمارهٔ نسخهٔ برنامه و مدل گوشیت به <bdi>hey@muchtoman.com</bdi> فرستاده می‌شه.</Note>
       <div style={{ height: 'var(--xl)' }} />
       {/* Dimmed only while it is on its way, so one message is never sent twice. */}
       <PillButton label={sending === 'SENDING' ? 'در حال فرستادن…' : 'فرستادن'} voice="primary" block
         disabled={sending === 'SENDING'} onClick={() => void send()} />
       <Live>
         {sending === 'SENT' && <Note tone="strong">فرستاده شد.</Note>}
-        {sending === 'FAILED' && <Note tone="error">فرستاده نشد. اینترنت رو نگاه کن و دوباره بزن؛ متنت سر جاشه.</Note>}
+        {sending === 'FAILED' && <Note tone="error">{failure}</Note>}
       </Live>
     </SettingsPage>
   );

@@ -157,7 +157,9 @@ const val MAX_FEEDBACK_CHARS = 2_000
 
 /**
  * What she wrote in تنظیمات ← درباره ← بازخورد, to the Worker that mails it to hey@muchtoman.com:
- * her words, the contact she chose to leave, and the version — exactly what the page says goes.
+ * her words, the contact she chose to leave, the version and the phone's model — exactly what the
+ * page says goes. The model is the crash report's, for the same reason: a bank's SMS or a layout
+ * that breaks on one maker's phones.
  */
 suspend fun postFeedback(ratesUrl: String, message: String, contact: String): Result<Unit> =
     postToWorker(
@@ -168,8 +170,23 @@ suspend fun postFeedback(ratesUrl: String, message: String, contact: String): Re
             put("message", message.trim())
             put("contact", contact.trim())
             put("version", BuildConfig.VERSION_NAME)
+            put("device", "${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE}")
         }.toString(),
     )
+
+/** The Worker answered, but not with a 2xx: the request got there, so it was not her connection. */
+class WorkerRefused(val code: Int) : Exception("HTTP $code")
+
+/**
+ * What «بازخورد» says when a message did not go. Whose side it failed on decides what she does
+ * next, so it is named: no answer is her connection, 429 is the Worker's ten an hour (one more
+ * every six minutes), anything else is ours. Her text stays either way. Same words in the PWA.
+ */
+fun feedbackFailureFa(error: Throwable?): String = when ((error as? WorkerRefused)?.code) {
+    null -> "فرستاده نشد. اینترنت رو نگاه کن و دوباره بزن؛ متنت سر جاشه."
+    429 -> "پشت هم زیاد فرستادی. چند دقیقه دیگه دوباره بزن؛ متنت سر جاشه."
+    else -> "فرستاده نشد، ولی مشکل از اینترنتت نیست. یه کم دیگه دوباره بزن؛ متنت سر جاشه."
+}
 
 private suspend fun postToWorker(
     ratesUrl: String,
@@ -192,7 +209,7 @@ private suspend fun postToWorker(
         try {
             conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
             val code = conn.responseCode
-            if (code !in 200..299) error("HTTP $code")
+            if (code !in 200..299) throw WorkerRefused(code)
         } finally {
             conn.disconnect()
         }
