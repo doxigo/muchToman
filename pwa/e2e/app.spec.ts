@@ -388,6 +388,43 @@ test('a manual transaction is filed, opened, deleted and brought back', async ({
   await expect(row).toContainText(signed('−۲۵۰', 'هزار'));
 });
 
+test('«خروجی اکسل» comes back into a fresh browser through «ورود از اکسل», once', async ({ page, browser }) => {
+  await onboard(page);
+  await addManual(page, '250000', 'میوه‌فروشی', 'خواربار');
+  await addManual(page, '90000', 'تاکسی', 'حمل و نقل');
+  const backupRoom = async (p: Page) => {
+    await p.getByRole('button', { name: 'تنظیمات' }).click();
+    await p.getByRole('button', { name: 'پشتیبان‌گیری', exact: true }).click();
+  };
+  await backupRoom(page);
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: /^خروجی اکسل/ }).click()]);
+  const file = (await download.path())!;
+
+  // The iPhone she moved to: a browser that has never seen this ledger.
+  const context = await browser.newContext();
+  await context.route('**/rates', (route) => route.fulfill({ json: { updatedAt: Date.now(), toman: { usd: 60000 }, coins: [] } }));
+  await context.route(/\/(wallet-balance|coin-icon)/, (route) => route.abort());
+  await context.route('**/v1/**', (route) => route.abort());
+  const phone = await context.newPage();
+  await onboard(phone);
+  await backupRoom(phone);
+  const picker = phone.locator('input[type=file]').last();
+  await picker.setInputFiles(file);
+  await expect(phone.getByText('۲ تراکنش به دفتر اضافه شد.')).toBeVisible();
+  // Twice is once: what is already in دفتر is not added again.
+  await picker.setInputFiles(file);
+  await expect(phone.getByText('تراکنش تازه‌ای توی این فایل نبود. ۲ تاش از قبل توی دفتر بود.')).toBeVisible();
+
+  await phone.goto('/?tab=LEDGER');
+  for (const [merchant, category, figure] of [['میوه‌فروشی', 'خواربار', '−۲۵۰'], ['تاکسی', 'حمل و نقل', '−۹۰']]) {
+    const row = phone.getByRole('button').filter({ hasText: merchant });
+    await expect(row).toHaveCount(1);
+    await expect(row).toContainText(category);
+    await expect(row).toContainText(signed(figure, 'هزار'));
+  }
+  await context.close();
+});
+
 test('holding a row in دفتر selects it; the picks are filed, deleted and brought back together', async ({ page }) => {
   await onboard(page);
   await addManual(page, '250000', 'میوه‌فروشی', 'خواربار');
