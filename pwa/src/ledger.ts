@@ -10,7 +10,9 @@ import { editable, parseSplit, splitLead, splitValue } from './edits';
 import type { SplitSpec } from './edits';
 import { tehranDay } from './jalali';
 import { LinkKind, Verdict, linkDecision } from './links';
-import { CAT_TRANSFER, DecisionKind, MAX_NOTE_CHARS, customCategory, ruleFrom } from './rules';
+import { PICKABLE_GLYPHS } from './categoryIcon';
+import type { CsvRow } from './csv';
+import { CAT_TRANSFER, CAT_UNCATEGORISED, CategoryKind, DecisionKind, MAX_NOTE_CHARS, customCategory, ruleFrom } from './rules';
 import { MAX_PLAUSIBLE_RIAL } from './sms';
 import { forgetMarkId, ledger, manualRef, mineId } from './derived';
 import { bodyToStore, severalMessages } from './paste';
@@ -136,6 +138,25 @@ export function addManualTxn(
     if (cleanNote) put('decisions', decision(ref, DecisionKind.NOTE, cleanNote, now, familyRef));
   });
   return ref;
+}
+
+/**
+ * «ورود از اکسل»: rows read off a spreadsheet export (csv.ts `readLedgerCsv`) typed in as she would
+ * type them — on no bank, so no balance moves — in one write. A category the file names and this
+ * browser lacks is made first, once (AppVm.kt `importLedgerCsv`).
+ */
+export function addCsvRows(csvRows: readonly CsvRow[]): void {
+  const ids = new Map(rows('categories').map((c) => [c.nameFa, c.id]));
+  batch(() => {
+    for (const r of csvRows) {
+      let id = r.categoryFa.trim() ? ids.get(r.categoryFa) ?? null : null;
+      if (id == null && r.categoryFa.trim()) {
+        id = addCategory(r.categoryFa, r.rial < 0 ? CategoryKind.EXPENSE : CategoryKind.INCOME, PICKABLE_GLYPHS[0]).id;
+        ids.set(r.categoryFa, id);
+      }
+      addManualTxn(r.rial, id === CAT_UNCATEGORISED ? null : id, r.merchant, r.note, r.at);
+    }
+  });
 }
 
 /**

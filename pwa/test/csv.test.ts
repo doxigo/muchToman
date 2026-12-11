@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { csvField, csvText, csvToman, ledgerCsv, ledgerCsvName } from '../src/csv';
+import { csvField, csvImportFa, csvRecords, csvText, csvToman, ledgerCsv, ledgerCsvName, readLedgerCsv } from '../src/csv';
 import { jalaliDay, tehranDayStart } from '../src/jalali';
 import type { LedgerEntry, SplitPart } from '../src/model';
 
@@ -83,5 +83,77 @@ describe('the spreadsheet export', () => {
 
   it('names the file for today in Tehran, Jalali, Latin digits', () => {
     expect(ledgerCsvName(afternoon)).toBe('muchtoman-1405-07-11.csv');
+  });
+});
+
+describe('the spreadsheet import', () => {
+  const header = 'تاریخ,ساعت,مبلغ (ریال),مبلغ (تومان),موجودی (ریال),موجودی (تومان),بانک,طرف حساب,دسته,یادداشت,نوع,صاحب تراکنش';
+  const sheet = (...lines: string[]): string => [header, ...lines].map((l) => `${l}\r\n`).join('');
+
+  it('reads back what the export wrote, as rows to type in', () => {
+    const csv = ledgerCsv([
+      entry({ merchant: 'کافه دنج', signed: -60_000_000, balance: 845_000_000,
+        split: [{ categoryId: 'cat_smokes', categoryFa: 'دخانیات', rial: 53_500_000 }, { categoryId: 'cat_cafe', categoryFa: 'کافی‌شاپ', rial: 6_500_000 }] }),
+      entry({ signed: -10_000_000, transfer: true }),
+      entry({ merchant: '=HYPERLINK("x")', signed: 12_345, note: 'قسط, "دوم"' }),
+      entry({ signed: -12_340, at: tehranDayStart(day), bank: 'MANUAL', sourceKind: 'manual' }),
+      entry({ signed: null }),
+    ], [{ name: 'سهیل', items: [{ name: 'حساب‌های بانکی', toman: 108_400_000 }] }], afternoon);
+    expect(readLedgerCsv(csv, [], '')).toEqual({
+      rows: [
+        // A split payment comes back as its parts; the مانده and the موجودی line stay out.
+        { at: afternoon, rial: -53_500_000, merchant: 'کافه دنج', categoryFa: 'دخانیات', note: '' },
+        { at: afternoon, rial: -6_500_000, merchant: 'کافه دنج', categoryFa: 'کافی‌شاپ', note: '' },
+        // A message that named nobody keeps its bank as its title.
+        { at: afternoon, rial: -10_000_000, merchant: 'بانک سامان', categoryFa: 'انتقال بین حساب‌ها', note: '' },
+        { at: afternoon, rial: 12_345, merchant: '=HYPERLINK("x")', categoryFa: 'خوراکی', note: 'قسط, "دوم"' },
+        { at: tehranDayStart(day), rial: -12_340, merchant: '', categoryFa: 'خوراکی', note: '' },
+      ],
+      already: 0, others: 0, unread: 0,
+    });
+  });
+
+  it('adds nothing that is already in the ledger, counting twins', () => {
+    const twice = [entry({ signed: -500_000 }), entry({ signed: -500_000 })];
+    const csv = ledgerCsv(twice, [], afternoon);
+    expect(readLedgerCsv(csv, twice, '')).toMatchObject({ rows: [], already: 2 });
+    // One of two real twins already here: the other still comes in.
+    expect(readLedgerCsv(csv, twice.slice(0, 1), '')).toMatchObject({ rows: [{ rial: -500_000 }], already: 1 });
+  });
+
+  it("leaves another member's rows, and rows it cannot read, out", () => {
+    const read = readLedgerCsv(sheet(
+      '1405/07/11,14:03,-10,-1,,,بانک سامان,,خوراکی,,خرج,مریم',
+      '1405/07/11,14:03,-20,-2,,,بانک سامان,,خوراکی,,خرج,سهیل',
+      // No side was read; the day is not a day; the minute is not a minute; no figure.
+      '1405/07/11,14:03,-30,-3,,,بانک سامان,,خوراکی,,,',
+      '1405/13/01,14:03,-40,-4,,,بانک سامان,,خوراکی,,خرج,',
+      '1405/07/11,25:00,-50,-5,,,بانک سامان,,خوراکی,,خرج,',
+      '1405/07/11,14:03,abc,,,,بانک سامان,,خوراکی,,خرج,',
+    ), [], 'سهیل');
+    expect(read).toMatchObject({ rows: [{ rial: -20 }], others: 1, unread: 4 });
+  });
+
+  it('takes a file Excel saved back without its BOM or CRs', () => {
+    const lf = sheet('1405/07/11,09:05,-70,-7,,,ورود دستی,نون,خوراکی,,خرج,').replace(/\r/g, '');
+    expect(readLedgerCsv(lf, [], '')?.rows).toEqual([
+      { at: tehranDayStart(day) + (9 * 60 + 5) * 60_000, rial: -70, merchant: 'نون', categoryFa: 'خوراکی', note: '' },
+    ]);
+  });
+
+  it('turns down a file that is not an export', () => {
+    expect(readLedgerCsv('date,amount\r\n2024-01-01,5\r\n', [], '')).toBeNull();
+    expect(readLedgerCsv('', [], '')).toBeNull();
+  });
+
+  it('says what it did', () => {
+    expect(csvImportFa({ rows: [], already: 0, others: 0, unread: 0 })).toBe('تراکنش تازه‌ای توی این فایل نبود.');
+    const row = { at: 0, rial: -1, merchant: '', categoryFa: '', note: '' };
+    expect(csvImportFa({ rows: [row, row], already: 3, others: 1, unread: 4 }))
+      .toBe('۲ تراکنش به دفتر اضافه شد. ۳ تاش از قبل توی دفتر بود. ۱ تاش به اسم کس دیگه‌ای بود. ۴ تاش خونده نشد.');
+  });
+
+  it('undoes RFC 4180 quoting', () => {
+    expect(csvRecords('\uFEFFa,"b,c","say ""hi""","two\r\nlines"\r\n,\r\n')).toEqual([['a', 'b,c', 'say "hi"', 'two\r\nlines'], ['', '']]);
   });
 });

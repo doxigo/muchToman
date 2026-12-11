@@ -7,7 +7,8 @@
  * UTF-8 with a BOM, CRLF lines, RFC 4180 quoting, Latin digits in the figures so a number lands as one.
  */
 import type { AssetShareItem } from './data';
-import { jalaliOf, tehranDay, tehranDayStart } from './jalali';
+import { faNumber } from './format';
+import { jalaliDay, jalaliOf, tehranDay, tehranDayStart } from './jalali';
 import type { LedgerEntry } from './model';
 import { bankFa } from './sms';
 import { ledgerCategoryFa, ledgerRows } from './timeline';
@@ -93,6 +94,114 @@ export const csvText = (s: string): string => csvField(/^[=+\-@\t\r]/.test(s) ? 
 
 /** RFC 4180: quoted when it holds a comma, a quote, CR or LF, inner quotes doubled. */
 export const csvField = (s: string): string => (/[,"\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
+
+/** One row of a spreadsheet export, read back to be typed in again (`readLedgerCsv`). */
+export interface CsvRow { at: number; rial: number; merchant: string; categoryFa: string; note: string }
+
+/** What a spreadsheet export holds that this ledger does not: `rows` to add, and why the rest stayed out. */
+export interface CsvImport { rows: CsvRow[]; already: number; others: number; unread: number }
+
+/**
+ * A file `ledgerCsv` wrote, read back for «ورود از اکسل» — null when it is not one (no تاریخ or
+ * مبلغ (ریال) in its header). Only what moved money comes back, as rows she typed: a «موجودی» line
+ * or a مانده with no مبلغ says what was, not what happened. A row whose side nobody read stays out
+ * rather than be guessed, and a row under a name other than `myName` is another member's, theirs to
+ * bring. What `existing` already lists is not added again — matched on day, minute and Rial against
+ * this ledger written out by `ledgerCsv` itself, so the two cannot disagree on a format, and counted,
+ * so two real coffees in one minute stay two. Csv.kt `readLedgerCsv`.
+ */
+export function readLedgerCsv(text: string, existing: LedgerEntry[], myName: string): CsvImport | null {
+  const records = csvRecords(text);
+  const header = records[0];
+  if (!header) return null;
+  const col = (name: string): number => header.indexOf(name);
+  const date = col('تاریخ'), amount = col('مبلغ (ریال)');
+  if (date < 0 || amount < 0) return null;
+  const clock = col('ساعت'), bank = col('بانک'), merchant = col('طرف حساب'), category = col('دسته'), note = col('یادداشت');
+  const kind = col('نوع'), owner = col('صاحب تراکنش');
+  // HEADER's order: تاریخ, ساعت, مبلغ (ریال).
+  const have = new Map<string, number>();
+  for (const r of csvRecords(ledgerCsv(existing)).slice(1)) {
+    const key = `${r[0]}|${r[1]}|${r[2]}`;
+    have.set(key, (have.get(key) ?? 0) + 1);
+  }
+  const out: CsvImport = { rows: [], already: 0, others: 0, unread: 0 };
+  for (const r of records.slice(1)) {
+    const cell = (i: number): string => r[i] ?? '';
+    if (!cell(amount)) continue;
+    const day = csvDay(cell(date));
+    const minute = csvMinute(cell(clock));
+    const rial = /^-?\d{1,15}$/.test(cell(amount)) ? Number(cell(amount)) : 0;
+    if (day == null || minute == null || rial === 0 || (kind >= 0 && !cell(kind))) { out.unread++; continue; }
+    const whose = csvUntext(cell(owner));
+    if (whose && whose !== myName.trim()) { out.others++; continue; }
+    const key = `${cell(date)}|${cell(clock)}|${cell(amount)}`;
+    const left = have.get(key) ?? 0;
+    if (left > 0) { have.set(key, left - 1); out.already++; continue; }
+    // A message that named nobody is titled by its bank in دفتر; typed in, the bank goes where the title is read.
+    const from = csvUntext(cell(bank));
+    out.rows.push({
+      at: tehranDayStart(day) + minute * 60_000,
+      rial,
+      merchant: csvUntext(cell(merchant)) || (from === 'ورود دستی' ? '' : from),
+      categoryFa: csvUntext(cell(category)),
+      note: csvUntext(cell(note)),
+    });
+  }
+  return out;
+}
+
+/** What «ورود از اکسل» did, in words: what was added, then why anything else was not. */
+export function csvImportFa(read: CsvImport): string {
+  return [
+    read.rows.length ? `${faNumber(read.rows.length)} تراکنش به دفتر اضافه شد.` : 'تراکنش تازه‌ای توی این فایل نبود.',
+    read.already ? `${faNumber(read.already)} تاش از قبل توی دفتر بود.` : null,
+    read.others ? `${faNumber(read.others)} تاش به اسم کس دیگه‌ای بود.` : null,
+    read.unread ? `${faNumber(read.unread)} تاش خونده نشد.` : null,
+  ].filter((s) => s != null).join(' ');
+}
+
+/** RFC 4180 back into cells: BOM dropped, CRLF or bare LF, quotes undoubled. */
+export function csvRecords(text: string): string[][] {
+  const records: string[][] = [];
+  let row: string[] = [];
+  let cell = '';
+  let quoted = false;
+  for (let i = text.startsWith('\uFEFF') ? 1 : 0; i < text.length; i++) {
+    const c = text[i];
+    if (quoted) {
+      if (c !== '"') cell += c;
+      else if (text[i + 1] === '"') { cell += '"'; i++; } else quoted = false;
+    } else if (c === '"') quoted = true;
+    else if (c === ',') { row.push(cell); cell = ''; }
+    // A CR in a cell is always quoted (csvField), so one out here ends a line.
+    else if (c === '\n') { row.push(cell); cell = ''; records.push(row); row = []; } else if (c !== '\r') cell += c;
+  }
+  if (cell || row.length) { row.push(cell); records.push(row); }
+  return records;
+}
+
+/** `csvText` undone: the ' that kept a formula a formula comes off. */
+const csvUntext = (s: string): string => (/^'[=+\-@\t\r]/.test(s) ? s.slice(1) : s);
+
+/** `1405/07/11` back to its day, or null when it names none. */
+function csvDay(s: string): number | null {
+  const m = /^(\d{4})\/(\d{1,2})\/(\d{1,2})$/.exec(s.trim());
+  if (!m) return null;
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const day = jalaliDay(y, mo, d);
+  const back = jalaliOf(day);
+  return back.year === y && back.month === mo && back.day === d ? day : null;
+}
+
+/** `14:03` as minutes past midnight; blank is a row entered from a bare date, on its midnight. */
+function csvMinute(s: string): number | null {
+  if (!s.trim()) return 0;
+  const m = /^(\d{1,2}):(\d{2})$/.exec(s.trim());
+  if (!m) return null;
+  const [h, mi] = [Number(m[1]), Number(m[2])];
+  return h < 24 && mi < 60 ? h * 60 + mi : null;
+}
 
 function csvDate(day: number): string {
   const d = jalaliOf(day);

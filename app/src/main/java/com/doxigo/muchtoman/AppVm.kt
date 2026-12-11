@@ -1164,6 +1164,43 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /**
+     * «ورود از اکسل»: a spreadsheet export ([readLedgerCsv]) read off [uri], and what it holds that
+     * دفتر does not typed in as she would type it — on no bank, so no balance moves — in one
+     * transaction. A category the file names and this phone lacks is made first, once. Null when
+     * the file is not an export; throws when it cannot be read or written. Run past the screen
+     * that asked, so leaving the page does not cut it in half.
+     */
+    internal suspend fun importLedgerCsv(uri: Uri): CsvImport? = viewModelScope.async(Dispatchers.Default) {
+        val app = getApplication<Application>()
+        val bytes = withContext(Dispatchers.IO) {
+            app.contentResolver.openInputStream(uri)?.use { it.readBytesLimited(MAX_CSV_FILE_BYTES) }
+        } ?: error("no stream for $uri")
+        val current = _state.value
+        val read = readLedgerCsv(bytes.toString(Charsets.UTF_8), current.ledger.entries, current.family.memberName)
+        if (read == null || read.rows.isEmpty()) return@async read
+        val durable = DurableDb.get(app)
+        val derived = DerivedDb.get(app)
+        val member = loadSession(durable)?.member
+        val now = System.currentTimeMillis()
+        durable.withTransaction {
+            val ids = durable.categories().all().associateTo(HashMap()) { it.nameFa to it.id }
+            for (row in read.rows) {
+                val categoryId = row.categoryFa.takeIf { it.isNotBlank() }?.let { name ->
+                    ids.getOrPut(name) {
+                        val kind = if (row.rial < 0) CategoryKind.EXPENSE else CategoryKind.INCOME
+                        customCategory(name, kind, PICKABLE_GLYPHS.first(), now).also { durable.categories().putAll(listOf(it)) }.id
+                    }
+                }?.takeIf { it != CAT_UNCATEGORISED }
+                putManualTxn(durable, uuid7(now), now, row.rial, categoryId, row.merchant, row.note, row.at, null, member)
+            }
+        }
+        derive(durable, derived, extraLookup(store.extraBankNumbers))
+        publishLedger(durable, derived)
+        requestFamilySync(silent = true)
+        read
+    }.await()
+
     /** A row she typed against a bank — the rows whose every change moves that bank's figure. */
     private val LedgerEntry.movesBank get() = txn.ref.startsWith("m:") && txn.accountId != "MANUAL"
 
@@ -3267,6 +3304,8 @@ data class BackupUi(
 
 /** A backup is a few MB; a "backup" that will not fit in memory is an attack or a mistake. */
 private const val MAX_BACKUP_FILE_BYTES = 256 * 1024 * 1024
+/** A spreadsheet export runs ~150 bytes a row: this is a lifetime of rows, and still fits in memory as text. */
+private const val MAX_CSV_FILE_BYTES = 32 * 1024 * 1024
 
 private fun InputStream.readBytesLimited(maxBytes: Int = MAX_BACKUP_FILE_BYTES): ByteArray {
     val out = ByteArrayOutputStream(DEFAULT_BUFFER_SIZE)
