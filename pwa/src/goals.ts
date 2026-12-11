@@ -155,6 +155,12 @@ export interface GoalProgress {
   shared: boolean;
   /** A goal in another unit's own figures. Absent on a goal in Toman. */
   units?: GoalInUnit;
+  /**
+   * What she had kept by each day from startsOn to today — the card's chart (Goals.kt `kept`): the
+   * figure's own count run day by day, floored at zero on each as the figure is, so its last point is
+   * the figure. In Rial on a goal in Toman, in the unit on one in another; null where it is unknown.
+   */
+  kept?: number[] | null;
 }
 
 /** A savings goal in another unit, in that unit (Goals.kt GoalInUnit). Its target is `unitAmount`. */
@@ -191,7 +197,7 @@ export function goalProgress(
   const rows = scopedTo(spendable(entries), mineId, goal.shared).filter((e) => e.txn.day >= goal.startsOn);
   // Today counts: a zero on the deadline itself would read as "the time is up" on a day it is not.
   const daysLeft = goal.endsOn != null ? goal.endsOn - today + 1 : null;
-  if (inUnit(goal)) return goalProgressInUnit(goal, rows, daysLeft, ownerName, rates[goal.unitId!], dayRates);
+  if (inUnit(goal)) return goalProgressInUnit(goal, rows, today, daysLeft, ownerName, rates[goal.unitId!], dayRates);
   const net = rows.reduce((sum, e) => sum + (e.txn.signedRial ?? 0), 0);
   const current = Math.max(net, 0);
   const remaining = Math.max(goal.targetRial - current, 0);
@@ -215,18 +221,38 @@ export function goalProgress(
     expired: daysLeft != null && daysLeft <= 0 && !done,
     ownerName,
     shared: goal.shared,
+    kept: keptByDay(goal.startsOn, today, netByDay(rows.map((e) => [e.txn.day, e.txn.signedRial ?? 0]))),
   };
+}
+
+const netByDay = (rows: Array<[day: number, net: number]>): Map<number, number> => {
+  const out = new Map<number, number>();
+  for (const [day, net] of rows) out.set(day, (out.get(day) ?? 0) + net);
+  return out;
+};
+
+/** A running net from [start] to [last] out of each day's own, floored at zero on each day as the card's figure is. */
+export function keptByDay(start: number, last: number, byDay: ReadonlyMap<number, number>): number[] {
+  const out: number[] = [];
+  let net = 0;
+  for (let day = start; day <= last; day++) {
+    net += byDay.get(day) ?? 0;
+    out.push(Math.max(net, 0));
+  }
+  return out;
 }
 
 /** goalProgress for a goal in another unit: the same questions, asked in the unit. */
 function goalProgressInUnit(
-  goal: Goal, rows: LedgerEntry[], daysLeft: number | null, ownerName: string, rateToday: number | undefined,
+  goal: Goal, rows: LedgerEntry[], todayDay: number, daysLeft: number | null, ownerName: string, rateToday: number | undefined,
   dayRates: Readonly<Record<string, number>>,
 ): GoalProgress {
   const today = rateToday != null && rateToday > 0 && Number.isFinite(rateToday) ? rateToday : null;
   let net = 0;
   let atToday = false;
   let unpriced = false;
+  // Each day's net in the unit, for the chart.
+  const days: Array<[number, number]> = [];
   for (const row of rows) {
     const rial = row.txn.signedRial;
     if (rial == null || rial === 0) continue;
@@ -234,6 +260,7 @@ function goalProgressInUnit(
     if (rate == null && today != null) { rate = today; atToday = true; }
     if (rate == null) { unpriced = true; break; }
     net += rial / 10 / rate;
+    days.push([row.txn.day, rial / 10 / rate]);
   }
   const current = unpriced ? null : Math.max(net, 0);
   const target = goal.unitAmount ?? 0;
@@ -259,6 +286,7 @@ function goalProgressInUnit(
     ownerName,
     shared: goal.shared,
     units: { current, remaining, perMonth, atToday },
+    kept: unpriced ? null : keptByDay(goal.startsOn, todayDay, netByDay(days)),
   };
 }
 

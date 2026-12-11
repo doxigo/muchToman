@@ -95,6 +95,13 @@ describe('savings goals', () => {
     expect(GoalHorizon.OPEN.endsOn(late)).toBeNull();
   });
 
+  it("the chart runs day by day to today and ends on the card's figure", () => {
+    const p = goalProgress(goal(50_000_000), [entry(first, 10_000_000), entry(first + 1, -25_000_000), entry(first + 3, 40_000_000)], first + 4);
+    // Under water on the second day reads as nothing kept, as the figure would, never a negative point.
+    expect(p.kept).toEqual([10_000_000, 0, 0, 25_000_000, 25_000_000]);
+    expect(p.kept!.at(-1)).toBe(p.currentRial);
+  });
+
   it('a typed deadline is any day from today on, or the one the goal already has', () => {
     const today = jalaliDay(1405, 9, 20);
     expect(typedDeadline('۱۴۰۶۰۳۱۵', today, null)).toBe(jalaliDay(1406, 3, 15));

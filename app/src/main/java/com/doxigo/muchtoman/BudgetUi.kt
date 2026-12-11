@@ -955,20 +955,26 @@ private fun GoalCard(progress: GoalProgress, shape: Shape, divided: Boolean, onO
             style = figureStyle(MaterialTheme.colorScheme.onSurface, FontWeight.ExtraBold),
         )
         Spacer(Modifier.height(Space.s))
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(8.dp)
-                .clip(RoundedCornerShape(4.dp))
-                .background(MaterialTheme.colorScheme.surface),
-        ) {
+        // The days so far as a line, once there are two of them; a goal set today has only its bar.
+        val kept = progress.kept
+        if (kept != null && kept.size > 1) {
+            GoalChart(progress, kept, tone)
+        } else {
             Box(
                 Modifier
-                    .fillMaxWidth(progress.share)
-                    .fillMaxHeight()
+                    .fillMaxWidth()
+                    .height(8.dp)
                     .clip(RoundedCornerShape(4.dp))
-                    .background(tone),
-            )
+                    .background(MaterialTheme.colorScheme.surface),
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxWidth(progress.share)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(tone),
+                )
+            }
         }
         // What progress is counted from, always. A goal set on the 28th opens at whatever the month
         // had already netted, which is the behaviour she wants — this month's saving counts — and is

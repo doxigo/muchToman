@@ -1,0 +1,14 @@
+/* A goal's line (goalChart.tsx, GoalChart.kt). Sizes are the Compose dp as px. */
+
+.goal-chart { position: relative; display: block; direction: ltr; height: 96px; }
+.goal-chart svg { display: block; overflow: visible; }
+.goal-chart-rule { stroke: var(--on-surface-variant); stroke-width: 1; }
+.goal-chart-ahead { stroke: var(--on-surface-variant); stroke-width: 2; stroke-linecap: round; }
+/* Today, ringed as the asset chart rings it; the hole is the band's own ground. */
+.goal-chart-now {
+  position: absolute; width: 22px; height: 22px; border-radius: 50%; transform: translate(-50%, -50%);
+  background: color-mix(in srgb, var(--tone) 22%, transparent);
+}
+.goal-chart-now::before, .goal-chart-now::after { content: ""; position: absolute; border-radius: 50%; }
+.goal-chart-now::before { inset: 5px; background: var(--surface-variant); }
+.goal-chart-now::after { inset: 7px; background: var(--tone); }

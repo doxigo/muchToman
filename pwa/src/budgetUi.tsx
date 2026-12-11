@@ -91,6 +91,7 @@ import {
 import { WISHLIST_FA, wantedMissingFa, wantedName, wantedTotals } from './wishlist';
 import './wishlistUi';
 import { BinPair, SheetActs } from './editsUi';
+import { GoalChart } from './goalChart';
 import './budgetUi.css';
 
 // ─────────────────────────── shared reads ───────────────────────────
@@ -498,7 +499,10 @@ function GoalCard({ progress, radius, divided, onOpen }: { progress: GoalProgres
       <span class="plan-figure-row mt-s">
         <FitFigure text={bidi(goalFigureFa(progress))} />
       </span>
-      <span class="mt-s"><Bar share={progress.share} /></span>
+      {/* The days so far as a line, once there are two of them; a goal set today has only its bar. */}
+      <span class="mt-s">
+        {progress.kept && progress.kept.length > 1 ? <GoalChart progress={progress} kept={progress.kept} tone={tone} /> : <Bar share={progress.share} />}
+      </span>
       {/* What progress is counted from, always — or a goal set on the 28th reads as a made-up number. */}
       <span class="plan-sub mt-s">{goalWindowFa(progress)}</span>
       {note && <span class={`plan-note quiet mt-xs${note[1] ? ' loud' : ''}`}>{note[0]}</span>}
