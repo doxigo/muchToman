@@ -1534,7 +1534,7 @@ function releaseNotesFa(body: unknown): string[] {
 
 /**
  * The APK itself, streamed through this origin. github.com and objects.githubusercontent.com
- * are as unreachable from Iran as workers.dev is (see wrangler.jsonc), so the update note used
+ * are as unreachable from Iran as workers.dev is (see cloudflare.config.ts), so the update note used
  * to announce a new build and then hand her a link that hangs. This host she can reach — she is
  * talking to it already, or she would not know an update existed.
  *
@@ -1900,7 +1900,7 @@ async function coalescedRates(cache: Cache, key: Request, ctx: ExecutionContext)
  * What the phones say about themselves, and all of it. The day's first rates request carries
  * `X-MuchToman-Daily: <version> <installer>` (the PWA's installer is `pwa`, forwarded by the sync
  * Worker's proxy), and a crash report is a POST she agreed to. Each is one data point in its own
- * Analytics Engine dataset (`USAGE`, `CRASHES` in wrangler.jsonc). This Worker can only write them;
+ * Analytics Engine dataset (`USAGE`, `CRASHES` in cloudflare.config.ts). This Worker can only write them;
  * /usage reads the daily one back over the SQL API with a read-only token, and the crashes are only
  * ever read by hand (DEVELOPMENT.md § Usage and crash reports). A point is two tokens, not a phone:
  * there is no id to fill.
@@ -1930,39 +1930,61 @@ const MAX_CRASH_REPORT_BYTES = 8 * 1024;
 const crashLimiter = new TokenBucket(10, 10 / (60 * 60 * 1000));
 
 // What she writes in تنظیمات ← درباره ← بازخورد, mailed through a binding pinned at both ends
-// (wrangler.jsonc): this endpoint can only ever write to the one inbox, from the one address, so
+// (cloudflare.config.ts): this endpoint can only ever write to the one inbox, from the one address, so
 // it is a form and not a relay. The app caps a message at 2,000 characters — Persian is two bytes
 // a character, so 8 KB holds it and the JSON around it.
 const MAX_FEEDBACK_BYTES = 8 * 1024;
 const MAX_FEEDBACK_CHARS = 2_000;
 const MAX_CONTACT_CHARS = 100;
-// ponytail: per address, and the PWA's messages all arrive from the sync Worker's proxy, so its
-// browsers share one bucket — the same ceiling the wallet lookup names. Pass the client's address
-// through an authenticated header if the PWA ever outgrows ten an hour.
+// Per address. The PWA's messages come through the sync Worker's proxy, which hands on the
+// browser's own address (sync/src/index.ts), so each iPhone gets its own ten an hour too.
 const feedbackLimiter = new TokenBucket(10, 10 / (60 * 60 * 1000));
 const PLAIN_EMAIL = /^[^\s@<>()",;:]+@[^\s@<>()",;:]+\.[^\s@<>()",;:]+$/;
+// The form asks for an email or a Telegram ID; a Telegram username is 5–32 of these, a letter first.
+const TELEGRAM_ID = /^@?([A-Za-z][A-Za-z0-9_]{4,31})$/;
 
 /**
- * Her words, the way back to her if she left one, and which build sent them — nothing the
- * request did not say. Control characters go (a newline stays in the message, where it is hers),
- * and her contact only becomes the Reply-To when it is plainly an address, so a crafted one can
- * never reach a header. Null when there is nothing to send.
+ * Her words, the way back to her if she left one, and which build and phone sent them — nothing
+ * the request did not say. Control characters go (a newline stays in the message, where it is
+ * hers), and her contact only becomes the Reply-To when it is plainly an address, so a crafted one
+ * can never reach a header. The HTML part is what a mail app shows: right to left, the Latin
+ * fields isolated so «نسخه: dev-1.5.1» keeps its order, every field escaped so nothing she typed
+ * becomes markup. Null when there is nothing to send.
  */
 export function feedbackEmail(body: unknown): EmailMessageBuilder | null {
   const record = asRecord(body);
   const text = (value: unknown): string => (typeof value === 'string' ? value : '');
+  const line = (value: unknown): string =>
+    text(value).replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').trim().slice(0, MAX_CONTACT_CHARS);
   const message = text(record.message).replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/g, '')
     .trim().slice(0, MAX_FEEDBACK_CHARS);
   if (message === '') return null;
-  const contact = text(record.contact).replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').trim()
-    .slice(0, MAX_CONTACT_CHARS);
+  const contact = line(record.contact);
+  // Absent from builds before the field existed; the row is left out rather than guessed.
+  const device = line(record.device);
   const version = usageField(text(record.version));
+  const isEmail = PLAIN_EMAIL.test(contact);
+  const telegram = TELEGRAM_ID.exec(contact)?.[1];
+  const ltr = (html: string) => `<span dir="ltr">${html}</span>`;
+  const contactHtml = isEmail ? ltr(`<a href="mailto:${escapeHtml(contact)}">${escapeHtml(contact)}</a>`)
+    : telegram ? ltr(`<a href="https://t.me/${telegram}">@${telegram}</a>`)
+    : contact ? ltr(escapeHtml(contact)) : 'نذاشته';
+  const row = (label: string, html: string) =>
+    `<tr><td style="padding:3px 0 3px 20px;color:#888;white-space:nowrap">${label}</td><td>${html}</td></tr>`;
   return {
     from: { email: 'feedback@muchtoman.com', name: 'چقدر تومن' },
     to: 'hey@muchtoman.com',
     subject: `بازخورد چقدر تومن · ${version}`,
-    ...(PLAIN_EMAIL.test(contact) ? { replyTo: contact } : {}),
-    text: `${message}\n\n—\nراه تماس: ${contact || 'نذاشته'}\nنسخه: ${version}\n`,
+    ...(isEmail ? { replyTo: contact } : {}),
+    text: `${message}\n\n—\nراه تماس: ${contact || 'نذاشته'}\nنسخه: ${version}\n${device ? `دستگاه: ${device}\n` : ''}`,
+    html: '<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"></head>' +
+      '<body dir="rtl" style="margin:0;padding:16px;font-family:Vazirmatn,system-ui,Tahoma,sans-serif">' +
+      '<div dir="auto" style="font-size:16px;line-height:1.9;border-right:3px solid #9fe870;padding:2px 14px 2px 0">' +
+      `${escapeHtml(message).replace(/\n/g, '<br>')}</div>` +
+      '<table dir="rtl" style="margin-top:20px;font-size:13px;line-height:1.6;border-collapse:collapse">' +
+      row('راه تماس', contactHtml) + row('نسخه', ltr(escapeHtml(version))) +
+      (device ? row('دستگاه', ltr(escapeHtml(device))) : '') +
+      '</table></body></html>',
   };
 }
 
@@ -2159,7 +2181,7 @@ async function usagePage(request: Request, env: Env, ctx: ExecutionContext): Pro
 }
 
 /**
- * The landing page's static files (see `assets` in wrangler.jsonc for why the code serves them),
+ * The landing page's static files (see `assets` in cloudflare.config.ts for why the code serves them),
  * and the usage datasets. All of those are optional so a Worker without them still serves prices;
  * /usage then says it has nothing yet.
  */
@@ -2167,7 +2189,7 @@ interface Env {
   ASSETS: Fetcher;
   USAGE?: AnalyticsEngineDataset;
   CRASHES?: AnalyticsEngineDataset;
-  /** Pinned to hey@muchtoman.com, from feedback@ (wrangler.jsonc). Absent in tests and local dev. */
+  /** Pinned to hey@muchtoman.com, from feedback@ (cloudflare.config.ts). Absent in tests and local dev. */
   FEEDBACK?: SendEmail;
   /** Read-only (Account Analytics: Read), for /usage's SQL query. Secrets, not vars. */
   ANALYTICS_ACCOUNT_ID?: string;

@@ -19,7 +19,7 @@ import type { Change } from './data';
 import { ledger, useLedger } from './derived';
 import type { LedgerView } from './derived';
 import { setReportExcluded, useFamily } from './family';
-import { MONTHS, WEEKDAYS, bidi, faChange, faCompact, faDecimal, faNumber, faRate, faShare, faUsd, faWeekday, spokenFa, tomanOf, usdOf, moneyUnit, shownOf } from './format';
+import { MONTHS, WEEKDAYS, bidi, faChange, faCompact, faDecimal, faNumber, faRate, faScaledSigned, faShare, faUsd, faWeekday, spokenFa, tomanOf, usdOf, moneyUnit, shownOf } from './format';
 import { isTotal, worthItAnswers, worthItSummary } from './goals';
 import type { WorthItSummary } from './goals';
 import { Chevron, TrendCaret } from './icons';
@@ -869,6 +869,16 @@ function MonthBars({ cash, onWindow, usd }: { cash: CashFlowReport; onWindow: On
   const barWidth = crowded ? 7 : 12;
   // Only worth marking where there is something outside the window to tell it apart from.
   const markWindow = !weekly && cash.series.length > cash.range.count;
+  // What each column came to — the one thing two bars cannot say is how far apart they are — on one
+  // magnitude named once under the key (Report.kt MonthBars). None for an empty column, which the
+  // ledger may not have watched, nor for one with no dollar rate on file.
+  const [nets, netWord] = faScaledSigned(cash.series.map((r, i) =>
+    r.incomeRial === 0 && r.spentRial === 0 ? null
+      : !usd ? shownOf(tomanOf(r.netRial))
+        : rates[i] != null ? tomanOf(r.netRial) / rates[i]! : null), crowded ? 0 : 1);
+  const zero = faNumber(0);
+  const unit = usd ? 'دلار' : moneyUnit();
+  const unfinished = cash.series.some((r) => r.range.contains(cash.today));
   return (
     <div>
       <div class="rp-row-head">
@@ -879,6 +889,10 @@ function MonthBars({ cash, onWindow, usd }: { cash: CashFlowReport; onWindow: On
         <BarKey label="درآمد" tone={INCOME_TINT} />
         <BarKey label="خرج" tone={SPEND_TINT} />
       </div>
+      {/* The card above calls the same figure «مانده» or «کسری», so the chart does too. */}
+      {nets.some((n) => n != null) && (
+        <p class="rp-note rp-net-key">{`عدد بالای هر ${weekly ? 'هفته' : 'ماه'}: مانده یا کسری‌اش، به ${[netWord, unit].filter(Boolean).join(' ')}`}</p>
+      )}
       <div class="rp-bars" role="tablist">
         {cash.series.map((report, i) => {
           // Read alone is a selection; counted into a longer window is not. A week is compared
@@ -888,16 +902,26 @@ function MonthBars({ cash, onWindow, usd }: { cash: CashFlowReport; onWindow: On
           const inWindow = cash.range.containsMonth(report.month);
           const name = weekly ? report.range.fa : report.month.fa;
           const rate = rates[i];
+          // The column still being written: a salary landing on the 28th makes its net a کسری for
+          // most of the month, so it says «تا امروز» and its figure takes no colour calling it either.
+          const now = report.range.contains(cash.today);
+          const net = nets[i];
+          const gap = report.netRial >= 0 ? 'مانده' : 'کسری';
           const label = (!usd
-            ? `${name}: درآمد ${faCompact(tomanOf(report.incomeRial))} ${moneyUnit()}، خرج ${faCompact(tomanOf(report.spentRial))} ${moneyUnit()}`
+            ? `${name}: درآمد ${faCompact(tomanOf(report.incomeRial))} ${moneyUnit()}، خرج ${faCompact(tomanOf(report.spentRial))} ${moneyUnit()}، ${gap} ${faCompact(tomanOf(Math.abs(report.netRial)))} ${moneyUnit()}`
             : rate != null
-              ? `${name}: درآمد ${faRate(tomanOf(report.incomeRial) / rate)} دلار، خرج ${faRate(tomanOf(report.spentRial) / rate)} دلار`
+              ? `${name}: درآمد ${faRate(tomanOf(report.incomeRial) / rate)} دلار، خرج ${faRate(tomanOf(report.spentRial) / rate)} دلار، ${gap} ${faRate(tomanOf(Math.abs(report.netRial)) / rate)} دلار`
               : `${name}: نرخ دلارش ثبت نشده`) +
+            (now ? '، تا امروز' : '') +
             (inWindow && markWindow ? '، در بازهٔ انتخاب‌شده' : '');
+          // Green and red only confirm the sign beside the digits; «۰» and the unfinished column take neither.
+          const netTone = net == null || net === zero || now ? SPEND_TINT : report.netRial > 0 ? INCOME_TINT : 'var(--error)';
           return (
             <button type="button" role="tab" aria-selected={only} aria-label={label}
               class={`rp-bar-col${only || (inWindow && markWindow) ? ' marked' : ''}${only ? ' only' : ''}`}
               onClick={() => onWindow(report.range.startDay, weekly ? ReportSpan.WEEK : ReportSpan.MONTH)}>
+              {/* On every column, empty or not, so the figures share a baseline and read as a row. */}
+              <span class="figure rp-bar-net" style={{ color: netTone }}>{net ?? ''}</span>
               <span class="rp-bar-box">
                 <Bar value={shown(i, report.incomeRial)} top={top} tone={INCOME_TINT} width={barWidth} />
                 <Bar value={shown(i, report.spentRial)} top={top} tone={SPEND_TINT} width={barWidth} />
@@ -908,6 +932,8 @@ function MonthBars({ cash, onWindow, usd }: { cash: CashFlowReport; onWindow: On
                 {weekly ? faNumber(jalaliOf(report.range.startDay).day)
                   : crowded ? faNumber(report.month.month) : MONTHS[report.month.month - 1]}
               </span>
+              {/* On every column once one is unfinished, so the marked grounds end on one line. */}
+              {unfinished && <span class="rp-bar-now">{now ? 'تا امروز' : ''}</span>}
             </button>
           );
         })}

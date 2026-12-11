@@ -3,16 +3,17 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "wrangler dev",
-    "deploy": "sh ../tools/deploy-guard.sh sync pwa && pnpm --dir ../pwa install --frozen-lockfile && pnpm --dir ../pwa run build && wrangler deploy --message \"$(git rev-parse --short HEAD)\"",
-    "tail": "wrangler tail",
+    "dev": "cf dev",
+    "deploy": "sh ../tools/deploy-guard.sh sync pwa && pnpm --dir ../pwa install --frozen-lockfile && pnpm --dir ../pwa run build && cf deploy --message \"$(git rev-parse --short HEAD)\"",
+    "tail": "cf observability tail --worker muchtoman-sync",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "check": "pnpm run typecheck && pnpm run test && wrangler deploy --dry-run"
+    "check": "pnpm run typecheck && pnpm run test && cf deploy --dry-run"
   },
   "devDependencies": {
     "@cloudflare/vitest-pool-workers": "^0.23.0",
     "@types/node": "^26.6.11",
+    "cf": "^1.0.0",
     "typescript": "^7.0.2",
     "vitest": "^4.1.12",
     "wrangler": "^4.169.0"

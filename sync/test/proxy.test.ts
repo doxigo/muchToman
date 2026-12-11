@@ -117,12 +117,14 @@ describe('rates proxies', () => {
     const upstream = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(null, { status: 204 }));
     const body = JSON.stringify({ message: 'سلام', contact: '', version: 'pwa' });
     const res = await SELF.fetch('https://sync.test/feedback', {
-      method: 'POST', headers: { 'content-type': 'application/json' }, body,
+      method: 'POST', headers: { 'content-type': 'application/json', 'cf-connecting-ip': '203.0.113.7' }, body,
     });
     expect(res.status).toBe(204);
     const [url, init] = upstream.mock.calls[0] as [string, RequestInit];
     expect(url).toBe('https://rates.muchtoman.com/feedback');
     expect(init.body).toBe(body);
+    // The browser's address, so the rates Worker's throttle counts her and not every PWA at once.
+    expect(new Headers(init.headers).get('x-real-ip')).toBe('203.0.113.7');
     const big = await SELF.fetch('https://sync.test/feedback', {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: 'x'.repeat(9000),
     });

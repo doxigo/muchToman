@@ -1687,6 +1687,10 @@ private const val BAR_FLOOR = 0.03f
  * lands on the left — the same side its «ماه بعد» arrow sits on — and the category sheet's own
  * ماه به ماه strip already flows this way, so the row simply inherits the shell's direction.
  *
+ * Bars alone, with no axis, said only which side was taller. Each column carries its net over it
+ * — the card's «مانده» or «کسری», month by month, on one magnitude ([faScaledSigned]) — and the
+ * month still being written says «تا امروز» under its name.
+ *
  * Each month is a control, not a picture: tapping one reads that month on its own — with the
  * span dropping back to «۱ ماه», visibly, so the report never changes what it covers without the
  * picker above saying so — and the whole group carries a single spoken sentence, because six bars
@@ -1723,6 +1727,23 @@ private fun MonthBars(
     // Never over weeks: the window is exactly one of them, and that one is already the
     // selection.
     val markWindow = !weekly && cash.series.size > cash.range.count
+    // What each column came to: the one thing two bars side by side cannot say is how far apart
+    // they are. On one magnitude, named once under the key, so every column reads at one scale
+    // with no axis to look across to. None for a column with nothing in it, which the ledger may
+    // simply not have watched, nor for one with no dollar rate on file.
+    val (nets, netWord) = faScaledSigned(
+        cash.series.mapIndexed { i, r ->
+            when {
+                r.incomeRial == 0L && r.spentRial == 0L -> null
+                !inUsd -> shownOf(tomanOf(r.netRial))
+                else -> rates[i]?.let { tomanOf(r.netRial) / it }
+            }
+        },
+        dec = if (crowded) 0 else 1,
+    )
+    val zero = faNumber(0.0)
+    val unit = if (inUsd) "دلار" else moneyUnit
+    val unfinished = cash.series.any { cash.today in it.range }
 
     Column {
         Text(
@@ -1738,6 +1759,17 @@ private fun MonthBars(
             BarKey("درآمد", INCOME_TINT)
             Spacer(Modifier.width(Space.m))
             BarKey("خرج", spend)
+        }
+        if (nets.any { it != null }) {
+            // The card above calls the same figure «مانده» or «کسری», so the chart does too.
+            Text(
+                "عدد بالای هر ${if (weekly) "هفته" else "ماه"}: مانده یا کسری‌اش، به " +
+                    listOfNotNull(netWord, unit).joinToString(" "),
+                fontSize = 12.sp,
+                lineHeight = 19.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = Space.xs),
+            )
         }
         Spacer(Modifier.height(Space.m))
         Row(
@@ -1757,6 +1789,11 @@ private fun MonthBars(
                     if (weekly) report.range.startDay == cash.range.startDay
                     else cash.range.count == 1 && report.month == cash.selected
                 val inWindow = report.month in cash.range
+                // The column still being written: a salary that lands on the 28th makes its
+                // net a کسری for most of the month, so it is said to be unfinished, in words,
+                // and its figure takes no colour that would call it either.
+                val now = cash.today in report.range
+                val net = nets[i]
                 Column(
                     Modifier
                         .weight(1f)
@@ -1788,18 +1825,39 @@ private fun MonthBars(
                         .padding(vertical = Space.s)
                         .semantics(mergeDescendants = true) {
                             val name = if (weekly) report.range.fa else report.month.fa
+                            val gap = if (report.netRial >= 0) "مانده" else "کسری"
                             contentDescription = if (inUsd) {
                                 rates[i]?.let { rate ->
                                     "$name: درآمد ${faRate(tomanOf(report.incomeRial) / rate)} دلار، " +
-                                        "خرج ${faRate(tomanOf(report.spentRial) / rate)} دلار"
+                                        "خرج ${faRate(tomanOf(report.spentRial) / rate)} دلار، " +
+                                        "$gap ${faRate(tomanOf(abs(report.netRial)) / rate)} دلار"
                                 } ?: "$name: نرخ دلارش ثبت نشده"
                             } else {
                                 "$name: درآمد ${faCompact(tomanOf(report.incomeRial))} $moneyUnit، " +
-                                    "خرج ${faCompact(tomanOf(report.spentRial))} $moneyUnit"
-                            } + if (inWindow && markWindow) "، در بازهٔ انتخاب‌شده" else ""
+                                    "خرج ${faCompact(tomanOf(report.spentRial))} $moneyUnit، " +
+                                    "$gap ${faCompact(tomanOf(abs(report.netRial)))} $moneyUnit"
+                            } + (if (now) "، تا امروز" else "") +
+                                if (inWindow && markWindow) "، در بازهٔ انتخاب‌شده" else ""
                         },
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
+                    // One line on every column, empty or not, so the figures share a baseline
+                    // and read across as a row of a statement. Green and red only confirm the
+                    // sign beside the digits; a bare «۰» and the unfinished month take neither.
+                    BasicText(
+                        net ?: "",
+                        style = figureStyle(
+                            color = when {
+                                net == null || net == zero || now -> MaterialTheme.colorScheme.onSurfaceVariant
+                                report.netRial > 0 -> INCOME_TINT
+                                else -> MaterialTheme.colorScheme.error
+                            },
+                            weight = FontWeight.Bold,
+                        ),
+                        maxLines = 1,
+                        autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = 12.sp),
+                    )
+                    Spacer(Modifier.height(Space.s))
                     Row(
                         Modifier.height(BAR_BOX),
                         horizontalArrangement = Arrangement.spacedBy(3.dp),
@@ -1837,6 +1895,19 @@ private fun MonthBars(
                         // its column, where the auto-size can see the width it has to fit.
                         modifier = if (numeral) Modifier.wrapContentWidth(unbounded = true) else Modifier,
                     )
+                    // On every column once any column is unfinished, empty on the rest, so the
+                    // marked columns' grounds all end on one line.
+                    if (unfinished) {
+                        Text(
+                            if (now) "تا امروز" else "",
+                            fontSize = 10.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            // A twelfth of a phone is narrower than the words; like a numeral
+                            // label it may overspill a hair rather than lose «امروز».
+                            modifier = Modifier.wrapContentWidth(unbounded = true),
+                        )
+                    }
                 }
             }
         }

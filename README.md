@@ -289,7 +289,7 @@ request is TSETMC, and only when the stock picker is opened or a stock is alread
 
 ## Building it yourself
 
-See [DEVELOPMENT.md](DEVELOPMENT.md).
+The rates Worker in `worker/` and the sync Worker in `sync/` each have their own `cloudflare.config.ts`. Run `pnpm run check` in each package for its tests and Cloudflare CLI deployment dry run. Build the PWA before checking sync. See [DEVELOPMENT.md](DEVELOPMENT.md) for the commands.
 
 ## Credits
 

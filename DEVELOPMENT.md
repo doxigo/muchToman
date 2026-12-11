@@ -48,7 +48,7 @@ Both builds talk to the deployed Worker, so a debug install behaves like the shi
 same prices, same wallet lookups. Point it somewhere else with `-Pmuchtoman.ratesUrl`:
 
 ```bash
-cd worker && pnpm exec wrangler dev --port 8787
+cd worker && pnpm exec cf dev -- --port 8787
 ./gradlew installFullDebug -Pmuchtoman.ratesUrl=http://10.0.2.2:8787/rates
 ```
 
@@ -183,13 +183,15 @@ Everything the app reports about itself, which `Diagnostics.kt` holds on the pho
 - **Feedback.** Not about the app but from her: تنظیمات ← درباره ← بازخورد posts
   `{message, contact, version}` to `POST /feedback` (the PWA through the sync Worker's proxy), and
   the Worker emails it to the developer through the `FEEDBACK` `send_email` binding, pinned in
-  `wrangler.jsonc` to that one recipient and to `feedback@muchtoman.com` as the sender. A contact
-  that is plainly an address becomes the Reply-To. Nothing is stored and the message is never
-  logged. Before the first deploy with it, onboard muchtoman.com to Email Sending (dashboard →
-  Email → Email Sending — `wrangler email sending enable` needs a token with the email scope) and
-  make sure hey@ is a real inbox under Email Routing; until then every send fails
-  `E_SENDER_NOT_VERIFIED` and the form says «فرستاده نشد». Deploy this Worker before `sync/` and
-  before any app release that has the form, or the form answers «فرستاده نشد» against a 404.
+  `cloudflare.config.ts` to that one recipient and to `feedback@muchtoman.com` as the sender. A contact
+  that is plainly an address becomes the Reply-To. The phone's model goes too (the app's maker and
+  model, the PWA's iPhone and iOS version), and the page says so. Nothing is stored and the message
+  is never logged. The zone has only Email Routing, so the binding can send only to a *verified
+  destination address*: hey@ is one (`wrangler email routing addresses list`). A forwarding rule for
+  hey@ alone does not make it one: until it was verified, every send failed with «destination
+  address is not a verified address» and the form said «فرستاده نشد». A newly verified address took
+  a few minutes to start working. Deploy this Worker before `sync/` and before any app release
+  that has the form, or the form answers «فرستاده نشد» against a 404.
 
 The Worker can only write the two datasets. Reading needs an API token with *Account Analytics:
 Read* and nothing else, set once as secrets so the page can use it:

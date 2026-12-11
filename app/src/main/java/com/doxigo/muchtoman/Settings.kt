@@ -1896,8 +1896,8 @@ private enum class Sending { IDLE, SENDING, SENT, FAILED }
  *
  * A form rather than a mailto: link, because most phones here have no mail app signed in, and
  * the Worker that already answers from Iran is the one address the app knows it can reach. What
- * goes is said above the button — her words, the contact she chose to leave, the version — and
- * nothing else goes. The draft outlives a failed send and a rotated phone; only a sent one clears.
+ * goes is said above the button — her words, the contact she chose to leave, the version, the
+ * phone's model — and nothing else goes. The draft outlives a failed send and a rotated phone; only a sent one clears.
  */
 @Composable
 private fun FeedbackPage(onBack: () -> Unit) {
@@ -1905,6 +1905,7 @@ private fun FeedbackPage(onBack: () -> Unit) {
     var message by rememberSaveable { mutableStateOf("") }
     var contact by rememberSaveable { mutableStateOf("") }
     var sending by rememberSaveable { mutableStateOf(Sending.IDLE) }
+    var failure by rememberSaveable { mutableStateOf("") }
     // Raised by a send tap with nothing written: the pill stays live, so the refusal needs words.
     var missingMessage by remember { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
@@ -1954,7 +1955,7 @@ private fun FeedbackPage(onBack: () -> Unit) {
             modifier = Modifier.fillMaxWidth(),
         )
         Text(
-            "فقط همین‌ها و شمارهٔ نسخهٔ برنامه به ${bidi("hey@muchtoman.com")} فرستاده می‌شه.",
+            "فقط همین‌ها، شمارهٔ نسخهٔ برنامه و مدل گوشیت به ${bidi("hey@muchtoman.com")} فرستاده می‌شه.",
             fontSize = 13.sp,
             lineHeight = 20.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1970,9 +1971,10 @@ private fun FeedbackPage(onBack: () -> Unit) {
                 if (!missingMessage) {
                     sending = Sending.SENDING
                     scope.launch {
-                        val sent = postFeedback(BuildConfig.RATES_URL, message, contact).isSuccess
-                        if (sent) message = ""
-                        sending = if (sent) Sending.SENT else Sending.FAILED
+                        val result = postFeedback(BuildConfig.RATES_URL, message, contact)
+                        if (result.isSuccess) message = ""
+                        failure = feedbackFailureFa(result.exceptionOrNull())
+                        sending = if (result.isSuccess) Sending.SENT else Sending.FAILED
                     }
                 }
             },
@@ -1984,7 +1986,7 @@ private fun FeedbackPage(onBack: () -> Unit) {
         )
         val outcome = when (sending) {
             Sending.SENT -> "فرستاده شد."
-            Sending.FAILED -> "فرستاده نشد. اینترنت رو نگاه کن و دوباره بزن؛ متنت سر جاشه."
+            Sending.FAILED -> failure
             else -> null
         }
         if (outcome != null) {

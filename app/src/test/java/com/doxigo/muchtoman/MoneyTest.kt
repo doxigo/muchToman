@@ -292,6 +292,20 @@ class MoneyTest {
     }
 
     @Test
+    fun `a row of month nets shares the largest figure's magnitude, cut toward zero`() {
+        val (figures, word) = faScaledSigned(listOf(-42_590_000.0, 12_000_000.0, 300_000.0, 40_000.0, null))
+        assertEquals("میلیون", word)
+        assertEquals(
+            // 40 هزار is nothing at a million's scale: a bare «۰», never «+۰».
+            listOf("⁦−۴۲٫۵⁩", "⁦+۱۲⁩", "⁦+۰٫۳⁩", "۰", null),
+            figures,
+        )
+        // A crowded year drops the decimal; under a thousand (dollars) the digits are whole.
+        assertEquals(listOf("⁦−۴۲⁩"), faScaledSigned(listOf(-42_590_000.0), dec = 0).first)
+        assertEquals(listOf("⁦+۸۳۲⁩") to null, faScaledSigned(listOf(832.9)))
+    }
+
+    @Test
     fun `dollars put the sign on the left of the digits, magnitude outside`() {
         assertEquals("\u2066\$۸۳۲\u2069", faUsd(832.9))
         assertEquals("\u2066\$۱٫۲\u2069 میلیون", faUsd(1_200_000.0))

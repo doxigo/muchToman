@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import SYNC_WRANGLER from '../../sync/wrangler.jsonc?raw';
+import syncConfig from '../../sync/cloudflare.config.ts?raw';
 import worker, { renderUsage } from '../src/index';
-import RATES_WRANGLER from '../wrangler.jsonc?raw';
+import ratesConfig from '../cloudflare.config.ts?raw';
 
 /**
  * The count, the crash endpoint, the feedback form and the public page. What is pinned is the
@@ -41,8 +41,8 @@ describe('the daily count', () => {
 
   it('is not also kept in Cloudflare invocation logs, by either Worker', () => {
     // Invocation logs store each request's headers and geo — the daily header among them.
-    for (const config of [RATES_WRANGLER, SYNC_WRANGLER]) {
-      expect(config).toMatch(/"observability":\s*\{[^}]*"logs":\s*\{\s*"invocation_logs":\s*false\s*\}/);
+    for (const config of [ratesConfig, syncConfig]) {
+      expect(config).toMatch(/observability:\s*\{[^}]*logs:\s*\{\s*invocationLogs:\s*false\b/);
     }
   });
 });
@@ -99,7 +99,7 @@ describe('POST /feedback', () => {
     await post(env, JSON.stringify({ message: 'سلام', contact: 'x@y.z\r\nBcc: a@b.c', version: '<b>' }), 'f1');
     await post(env, JSON.stringify({ message: 'بدون راه تماس' }), 'f1');
 
-    expect(mail.sent).toEqual([
+    expect(mail.sent.map((m) => ({ ...(m as object), html: undefined }))).toEqual([
       { from, to: 'hey@muchtoman.com', subject: 'بازخورد چقدر تومن · 1.2.7-lite', replyTo: 'maryam@example.com',
         text: 'نرخ سکه\nدیر میاد\n\n—\nراه تماس: maryam@example.com\nنسخه: 1.2.7-lite\n' },
       { from, to: 'hey@muchtoman.com', subject: 'بازخورد چقدر تومن · b',
@@ -107,6 +107,25 @@ describe('POST /feedback', () => {
       { from, to: 'hey@muchtoman.com', subject: 'بازخورد چقدر تومن · unknown',
         text: 'بدون راه تماس\n\n—\nراه تماس: نذاشته\nنسخه: unknown\n' },
     ]);
+  });
+
+  it('shows the mail right to left, with the phone, and nothing she typed as markup', async () => {
+    const mail = mailbox();
+    const env = { ASSETS: {} as Fetcher, FEEDBACK: mail.binding };
+    await post(env, JSON.stringify({ message: 'دمت گرم\n<b>x</b>', contact: '@doxigo', version: 'dev-1.5.1', device: 'Google Pixel 8 · Android 16\n<i>' }), 'f5');
+    await post(env, JSON.stringify({ message: 'سلام', contact: 'a"b<c' }), 'f5');
+
+    const [first, second] = mail.sent as Array<{ text: string; html: string }>;
+    expect(first.text).toBe('دمت گرم\n<b>x</b>\n\n—\nراه تماس: @doxigo\nنسخه: dev-1.5.1\nدستگاه: Google Pixel 8 · Android 16 <i>\n');
+    expect(first.html).toContain('<html lang="fa" dir="rtl">');
+    expect(first.html).toContain('دمت گرم<br>&lt;b&gt;x&lt;/b&gt;</div>');
+    expect(first.html).toContain('<a href="https://t.me/doxigo">@doxigo</a>');
+    expect(first.html).toContain('<span dir="ltr">dev-1.5.1</span>');
+    expect(first.html).toContain('<span dir="ltr">Google Pixel 8 · Android 16 &lt;i&gt;</span>');
+    // No device row from a build that did not send one, and a contact that is neither stays text.
+    expect(second.html).not.toContain('دستگاه');
+    expect(second.html).toContain('<span dir="ltr">a&quot;b&lt;c</span>');
+    expect(second.html).not.toContain('<a ');
   });
 
   it('refuses an empty, malformed or oversized message before anything is sent', async () => {

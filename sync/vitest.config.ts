@@ -13,7 +13,7 @@ export default defineConfig({
   plugins: [
     cloudflareTest({
       singleWorker: true,
-      wrangler: { configPath: './wrangler.jsonc' },
+      wrangler: { configPath: './wrangler.test.jsonc' },
     }),
   ],
 });

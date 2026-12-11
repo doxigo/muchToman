@@ -107,6 +107,8 @@ button.rp-side:active { background: color-mix(in srgb, var(--on-surface) 6%, tra
 .rp-key { display: inline-flex; align-items: center; gap: var(--xs); font-size: calc(12px * var(--text)); color: var(--on-surface-variant); }
 .rp-key > span { width: 8px; height: 8px; border-radius: 50%; }
 .rp-bars { display: flex; gap: var(--xs); }
+/* What the figure over each column is: tucked under the key as Report.kt sets it, a group gap over the bars. */
+.rp-net-key { margin: calc(var(--m) * -1 + var(--xs)) 0 var(--m); font-size: calc(12px * var(--text)); line-height: calc(19px * var(--text)); }
 .rp-bar-col { flex: 1 1 0; min-width: 0; container-type: inline-size; min-height: 48px; display: flex; flex-direction: column; align-items: center; gap: var(--s); padding: var(--s) 0; border: 0; border-radius: var(--r-field); background: transparent; color: var(--on-surface-variant); }
 .rp-bar-col.marked { background: var(--surface-container); }
 .rp-bar-col.only { color: var(--on-surface); }
@@ -117,6 +119,9 @@ button.rp-side:active { background: color-mix(in srgb, var(--on-surface) 6%, tra
 /* A name steps down to fit its column rather than being cut: «اردیبهشت» is ~4.2em wide. */
 .rp-bar-label.name { font-size: clamp(calc(8px * var(--text)), 24cqi, calc(11px * var(--text))); }
 .rp-bar-col.only .rp-bar-label { font-weight: 800; }
+/* Each column's net: steps down with its column (8–12px), the empty ones still hold the line. */
+.rp-bar-net { min-height: 1.4em; font-size: clamp(calc(8px * var(--text)), 22cqi, calc(12px * var(--text))); font-weight: 700; line-height: 1.4; white-space: nowrap; }
+.rp-bar-now { min-height: 1.4em; margin-top: calc(-1 * var(--s)); font-size: calc(10px * var(--text)); line-height: 1.4; white-space: nowrap; color: var(--on-surface-variant); }
 
 .rp-share { display: block; padding: var(--s) 0; border-radius: var(--r-field); }
 .rp-share-row { display: flex; align-items: center; }

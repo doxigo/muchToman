@@ -1054,7 +1054,7 @@ export class Household extends DurableObject<Env> {
 }
 
 /**
- * Cloudflare's own counters (wrangler.jsonc `ratelimits`): how many calls one key may make a
+ * Cloudflare's own counters (cloudflare.config.ts `ratelimits`): how many calls one key may make a
  * minute, counted per location. Friction, not a wall — permissive and eventually consistent by
  * design, so a flood spread across locations gets further; the caps inside the Durable Object
  * are what bounds a household's cost. Requests that never crossed the edge carry no
@@ -1131,9 +1131,11 @@ export default {
       // only talk to its own origin. The body is capped here at the rates Worker's own cap, so an
       // oversized one never costs a subrequest.
       //
-      // Ceiling, named: the rates Worker throttles /wallet-balance and /feedback per
-      // CF-Connecting-IP, and from there every proxied request comes from this Worker — the
-      // browsers share one bucket.
+      // The rates Worker throttles both per CF-Connecting-IP, and from there every proxied request
+      // would come from this Worker, every browser in one bucket. Between two Workers on the same
+      // zone, Cloudflare sets the far side's CF-Connecting-IP from the caller's x-real-ip, so the
+      // browser's own address goes as that. Nobody else can do it: a subrequest from another zone
+      // arrives with Cloudflare's fixed Workers address, and a browser cannot set the header at all.
       if (path === '/wallet-balance' || path === '/feedback') {
         if (request.method !== 'POST') return textResponse('POST only\n', 405, 'POST');
         let body: string;
@@ -1144,13 +1146,17 @@ export default {
           throw error;
         }
         const origin = env.RATES_ORIGIN ?? DEFAULT_RATES_ORIGIN;
+        const clientIp = request.headers.get('cf-connecting-ip');
         let upstream: Response;
         try {
           upstream = await fetch(`${origin}${path}`, {
             method: 'POST',
             // Passed on as sent, which isJson has already checked; a default here is how a typeless
             // cross-site POST used to arrive upstream looking like JSON.
-            headers: { 'content-type': request.headers.get('content-type')! },
+            headers: {
+              'content-type': request.headers.get('content-type')!,
+              ...(clientIp == null ? {} : { 'x-real-ip': clientIp }),
+            },
             body,
             signal: AbortSignal.timeout(15_000),
           });

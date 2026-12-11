@@ -80,18 +80,40 @@ export function faCompact(toman: number, dec = 1, pad = false): string {
 
 /** faCompact for a figure that is not Toman — a dollar, which showRial must never multiply. */
 function faMagnitude(value: number, dec = 1, pad = false): string {
-  const n = Math.abs(value);
-  let unit: string; let div: number;
-  if (n >= 1e12) { unit = 'همت'; div = 1e12; }
-  else if (n >= 1e9) { unit = 'میلیارد'; div = 1e9; }
-  else if (n >= 1e6) { unit = 'میلیون'; div = 1e6; }
-  else if (n >= 1e3) { unit = 'هزار'; div = 1e3; }
-  else return faNumber(value);
+  const scale = magnitudeOf(Math.abs(value));
+  if (!scale) return faNumber(value);
+  const [unit, div] = scale;
   const q = value / div;
   if (!Number.isFinite(q)) return `${faNumber(q)} ${unit}`;
   const cut = settleDown(q, dec);
   const whole = !/\.\d*[1-9]/.test(cut);
   return `${faPlain(cut, pad && !whole ? 'all' : 'trim')} ${unit}`;
+}
+
+/** The word a figure of size n is said in, and what it divides by; null under a thousand. */
+function magnitudeOf(n: number): [string, number] | null {
+  if (n >= 1e12) return ['همت', 1e12];
+  if (n >= 1e9) return ['میلیارد', 1e9];
+  if (n >= 1e6) return ['میلیون', 1e6];
+  if (n >= 1e3) return ['هزار', 1e3];
+  return null;
+}
+
+/**
+ * Signed figures on one magnitude, the word said once for all of them: the مانده or کسری over each
+ * column of ماه به ماه (Format.kt faScaledSigned). The largest figure picks the magnitude; each is cut
+ * toward zero, and one that comes to nothing at that scale is a bare «۰», never «+۰». Under a
+ * thousand the digits are whole. Values are already in her unit (shownOf, or dollars).
+ */
+export function faScaledSigned(values: (number | null)[], dec = 1): [(string | null)[], string | null] {
+  const scale = magnitudeOf(Math.max(0, ...values.map((v) => Math.abs(v ?? 0))));
+  const div = scale?.[1] ?? 1;
+  const places = scale ? dec : 0;
+  return [values.map((v) => {
+    if (v == null) return null;
+    const cut = settleDown(Math.abs(v) / div, places);
+    return /[1-9]/.test(cut) ? ltrFigure((v > 0 ? '+' : '−') + faPlain(cut)) : faNumber(0);
+  }), scale?.[0] ?? null];
 }
 
 const ONES = ['', 'یک', 'دو', 'سه', 'چهار', 'پنج', 'شش', 'هفت', 'هشت', 'نه'];
