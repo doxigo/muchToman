@@ -160,8 +160,8 @@ fun BudgetScreen(
      */
     onAddBudget: (Category?, BudgetPeriod, Long, Boolean, String, Double) -> Unit,
     onEditBudget: (String, BudgetPeriod, Long, Boolean, String, Double) -> Unit,
-    onAddGoal: (String, Long, GoalHorizon, Boolean, String, Double) -> Unit,
-    onEditGoal: (String, String, Long, GoalHorizon?, Boolean, String, Double) -> Unit,
+    onAddGoal: (String, Long, Long?, Boolean, String, Double) -> Unit,
+    onEditGoal: (String, String, Long, Long?, Boolean, String, Double) -> Unit,
     installments: List<InstallmentProgress>,
     /**
      * Name, one payment in Rial, how many are left, the day of the month they fall due, the unit and
@@ -455,9 +455,9 @@ fun BudgetScreen(
             hasHousehold = hasHousehold,
             units = installmentUnits,
             rates = rates,
-            onSave = { name, target, horizon, shared, unit, units ->
+            onSave = { name, target, endsOn, shared, unit, units ->
                 addingGoal = false
-                onAddGoal(name, target, horizon, shared, unit, units)
+                onAddGoal(name, target, endsOn, shared, unit, units)
             },
             onDismiss = { addingGoal = false },
         )
@@ -471,9 +471,9 @@ fun BudgetScreen(
             onSave = { _, _, _, _, _, _ -> },
             onDismiss = { editingGoal = null },
             editing = progress,
-            onUpdate = { name, target, horizon, shared, unit, units ->
+            onUpdate = { name, target, endsOn, shared, unit, units ->
                 editingGoal = null
-                onEditGoal(progress.goal.id, name, target, horizon, shared, unit, units)
+                onEditGoal(progress.goal.id, name, target, endsOn, shared, unit, units)
             },
             onDelete = {
                 editingGoal = null
@@ -1712,15 +1712,15 @@ private fun BudgetSheet(
 /**
  * A goal, in three answers: what for, how much, and by when.
  *
- * «تا کِی» is four pills rather than a date picker, and it is the field that turned this card from
- * a progress bar into a plan — [GoalProgress.perMonthRial] cannot exist without a deadline. A
- * Jalali date picker would be a screen, a keyboard and four ways to pick a date in the past, for an
- * answer that is «۶ ماه» nine times out of ten. «بی‌مهلت» is there because it is a real answer.
+ * «تا کِی» is three lengths, «بی‌مهلت» and «تاریخ», and it is the field that turned this card from
+ * a progress bar into a plan — [GoalProgress.perMonthRial] cannot exist without a deadline. The
+ * lengths are one tap for an answer that is «۶ ماه» nine times out of ten; «تاریخ» opens the
+ * cheque's eight-digit field for a deadline none of them fits, filled with the date already showing,
+ * and a month's grid under it to pick the day from instead ([DayPicker]) — the two write one date.
+ * «بی‌مهلت» is there because it is a real answer.
  *
- * Editing arrives with her answers filled in, and «تا کِی؟» filled with **nothing**: the pills
- * measure from today, so re-selecting «۶ ماه» on a four-month-old goal would quietly move its
- * deadline, and a control that changes the answer by restating it cannot be pre-selected. Left
- * alone, the deadline she has stands and the line under the pills keeps saying it.
+ * Editing arrives on «تاریخ» holding the deadline she has, or on «بی‌مهلت»: the lengths measure
+ * from today, so pre-selecting «۶ ماه» on a four-month-old goal would quietly move its deadline.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -1730,12 +1730,11 @@ private fun GoalSheet(
     /** What the target can be stated in besides Toman — [installmentUnits]. Empty asks in Toman only. */
     units: List<AssetType> = emptyList(),
     rates: Map<String, Double> = emptyMap(),
-    /** The target in Rial today, then its unit and the amount in it (blank and 0 for Toman). */
-    onSave: (String, Long, GoalHorizon, Boolean, String, Double) -> Unit,
+    /** The target in Rial today, the deadline (null for none), then its unit and the amount in it. */
+    onSave: (String, Long, Long?, Boolean, String, Double) -> Unit,
     onDismiss: () -> Unit,
     editing: GoalProgress? = null,
-    /** The horizon is null when she left «تا کِی؟» alone and the deadline she has stands. */
-    onUpdate: (String, Long, GoalHorizon?, Boolean, String, Double) -> Unit = { _, _, _, _, _, _ -> },
+    onUpdate: (String, Long, Long?, Boolean, String, Double) -> Unit = { _, _, _, _, _, _ -> },
     onDelete: () -> Unit = {},
 ) {
     val guard = remember { SheetGuard() }
@@ -1753,7 +1752,18 @@ private fun GoalSheet(
     val unitType = offered.firstOrNull { it.id == unit }
     // Toman, as in [BudgetSheet]: stored in Rial, never typed in it. In a unit, the amount in it.
     var amount by rememberSaveable { mutableStateOf(row?.let(::amountFieldOf) ?: "") }
-    var horizon by rememberSaveable { mutableStateOf(if (editing == null) GoalHorizon.HALF else null) }
+    val today = tehranDay(System.currentTimeMillis())
+    // Null is «تاریخ», the typed date. A new goal opens on «۶ ماه»; an edited one on what it has.
+    var horizon by rememberSaveable {
+        mutableStateOf(if (row == null) GoalHorizon.HALF else if (row.endsOn == null) GoalHorizon.OPEN else null)
+    }
+    var dateDigits by rememberSaveable { mutableStateOf(chequeDateDigits(row?.endsOn ?: GoalHorizon.HALF.endsOn(today)!!)) }
+    val deadline = horizon.let { if (it != null) it.endsOn(today) else typedDeadline(dateDigits, today, row?.endsOn) }
+    val dateError = when {
+        horizon != null || deadline != null -> null
+        parseChequeDate(dateDigits) == null -> "تاریخ رو هشت‌رقمی بنویس، مثل ۱۴۰۵/۰۹/۱۵."
+        else -> "این روز گذشته."
+    }
     val unitAmount = remember(amount, unitType) { unitAmountOf(amount, unitType) }
     val todayRial = remember(amount, unitType, rates) { todayRialOf(amount, unitType, unitAmount, rates) }
     val targetRial = todayRial ?: souvenirRial(row, unit, unitAmount)
@@ -1766,7 +1776,7 @@ private fun GoalSheet(
         shape = RoundedCornerShape(topStart = Radius.sheet, topEnd = Radius.sheet),
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         guard = guard,
-        dirty = changedSinceOpen(shared, name, unit, amount, horizon),
+        dirty = changedSinceOpen(shared, name, unit, amount, horizon, dateDigits),
     ) {
         Column(
             Modifier
@@ -1815,26 +1825,42 @@ private fun GoalSheet(
 
             SheetLabel("تا کِی؟")
             SegmentedChoice(
-                options = GoalHorizon.entries.toList(),
+                options = GoalHorizon.entries + null,
                 selected = horizon,
-                label = { it?.fa.orEmpty() },
+                label = { it?.fa ?: "تاریخ" },
                 onSelect = { horizon = it },
                 fontSize = 14.sp,
             )
+            if (horizon == null) {
+                OutlinedTextField(
+                    value = dateDigits,
+                    onValueChange = { dateDigits = clockDigits(it).take(8) },
+                    label = { Text("تاریخ مهلت") },
+                    singleLine = true,
+                    visualTransformation = ChequeDateMask,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    isError = dateError != null,
+                    supportingText = dateError?.let { ({ FieldError(it) }) },
+                    shape = RoundedCornerShape(Radius.field),
+                    // Clear of the pills, as [AmountField] is of the unit chips: the label rides its top edge.
+                    modifier = Modifier.fillMaxWidth().padding(top = Space.xl),
+                )
+                // Or off the calendar: a tapped day is written into the field, so both say one date.
+                Spacer(Modifier.height(Space.m))
+                DayPicker(parseChequeDate(dateDigits), today) { dateDigits = chequeDateDigits(it) }
+            }
             // The deadline written out, so «۶ ماه» is never a length she has to convert into a
-            // date in her head — and so the answer she is about to store is on screen before she
-            // stores it. The end of the month, not today plus ninety days: [jalaliMonthsAheadEnd].
-            // While editing with the pills untouched, this is the deadline she already has.
-            val chosen = horizon
-            val deadline =
-                if (chosen != null) chosen.endsOn(tehranDay(System.currentTimeMillis()))
-                else editing?.goal?.endsOn
-            Text(
-                if (deadline == null) "بدون مهلت، هر وقت رسید." else "مهلت: ${faDate(deadline)}",
-                fontSize = 12.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = Space.s, start = Space.xs),
-            )
+            // date in her head and a typed date's slipped digit shows — the answer she is about to
+            // store is on screen before she stores it. The end of the month, not today plus ninety
+            // days: [jalaliMonthsAheadEnd]. Unsaid while the typed date is not one; the field says why.
+            if (dateError == null) {
+                Text(
+                    if (deadline == null) "بدون مهلت، هر وقت رسید." else "مهلت: ${faDate(deadline)}",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = Space.s, start = Space.xs),
+                )
+            }
             Text(
                 GOAL_COUNTING_FA,
                 fontSize = 12.sp,
@@ -1867,13 +1893,13 @@ private fun GoalSheet(
                         focus.clearFocus()
                         tried = true
                         val target = targetRial ?: return@PillButton
-                        if (name.isBlank()) return@PillButton
+                        if (name.isBlank() || dateError != null) return@PillButton
                         val unitId = unitType?.id.orEmpty()
                         val inIt = unitAmount ?: 0.0
                         if (editing != null) {
-                            close { onUpdate(name.trim(), target, horizon, shared, unitId, inIt) }
+                            close { onUpdate(name.trim(), target, deadline, shared, unitId, inIt) }
                         } else {
-                            close { onSave(name.trim(), target, horizon ?: GoalHorizon.HALF, shared, unitId, inIt) }
+                            close { onSave(name.trim(), target, deadline, shared, unitId, inIt) }
                         }
                     },
                     Modifier.fillMaxWidth(),

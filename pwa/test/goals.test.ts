@@ -1,5 +1,6 @@
 /** GoalsTest.kt, literally: savings goals and «آیا ارزشش را داشت؟». */
 import { describe, expect, it } from 'vitest';
+import { typedDeadline } from '../src/cheques';
 import {
   GoalHorizon, GoalKind, GoalPeriod, WORTH_IT_PER_WEEK, WorthIt, goalNoteFa, goalProgress, goalWindowFa,
   largeSpendThreshold, worthItAnswers, worthItCandidates, worthItSummary,
@@ -92,6 +93,17 @@ describe('savings goals', () => {
     expect(jalaliOf(end)).toEqual({ year: 1405, month: 8, day: 30 });
     expect(jalaliOf(end + 1)).toEqual({ year: 1405, month: 9, day: 1 });
     expect(GoalHorizon.OPEN.endsOn(late)).toBeNull();
+  });
+
+  it('a typed deadline is any day from today on, or the one the goal already has', () => {
+    const today = jalaliDay(1405, 9, 20);
+    expect(typedDeadline('۱۴۰۶۰۳۱۵', today, null)).toBe(jalaliDay(1406, 3, 15));
+    expect(typedDeadline('14050920', today, null)).toBe(today);
+    // Gone is refused, unless it is the deadline she already has: a rename must still save.
+    expect(typedDeadline('14050919', today, null)).toBeNull();
+    expect(typedDeadline('14050919', today, today - 1)).toBe(today - 1);
+    expect(typedDeadline('1405092', today, null)).toBeNull();
+    expect(typedDeadline('14050931', today, null)).toBeNull();
   });
 
   it("the card's words state what is true, in order", () => {

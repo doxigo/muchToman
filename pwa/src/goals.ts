@@ -117,7 +117,7 @@ const horizon = <N extends string>(name: N, months: number | null, fa: string) =
   endsOn: (today: number): number | null => (months == null ? null : jalaliMonthsAheadEnd(today, months)),
 });
 
-/** How long a savings goal may run for, offered as four pills instead of a date picker. */
+/** How long a savings goal may run for, offered before any date: one the pills miss is typed (typedDeadline) or picked (DayPicker). */
 export const GoalHorizon = {
   QUARTER: horizon('QUARTER', 3, '۳ ماه'),
   HALF: horizon('HALF', 6, '۶ ماه'),

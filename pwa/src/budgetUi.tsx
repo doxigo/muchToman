@@ -26,7 +26,7 @@ import type { BudgetProgress } from './budget';
 import { carNoteFa } from './cars';
 import { catalog, resolveType } from './catalog';
 import type { AssetType } from './catalog';
-import { chequeDateDigits, chequeTitleFa, chequeWarningFa, chequeWhenFa, parseChequeDate } from './cheques';
+import { chequeDateDigits, chequeTitleFa, chequeWarningFa, chequeWhenFa, parseChequeDate, typedDeadline } from './cheques';
 import { currentEffective } from './data';
 import { CategoryGrid } from './categoryGrid';
 import { CategoryIcon, customGlyphs, glyphOf, hueCss } from './categoryIcon';
@@ -55,7 +55,7 @@ import type { InstallmentProgress, InstallmentSummary } from './installments';
 import { jalaliMonthsAfter, jalaliOf, tehranDay } from './jalali';
 import { installmentWindow } from './duesCalendar';
 import type { WindowPayment } from './duesCalendar';
-import { DuesDoor, soonDays, toneOf } from './duesCalendarUi';
+import { DayPicker, DuesDoor, soonDays, toneOf } from './duesCalendarUi';
 import {
   FUTURE_ADD_FA, FUTURE_ADD_LABEL_FA, FUTURE_ADD_WORD_FA, FUTURE_BUDGETS_FA, FUTURE_CHOICES, FUTURE_DUES_FA, FUTURE_EMPTY_FA,
   FUTURE_EMPTY_TITLE_FA, FUTURE_GOALS_FA, budgetsByUrgency, futureDues, goalsByUrgency,
@@ -835,9 +835,11 @@ function BudgetSheet({ id }: { id?: string }) {
 // ─────────────────────────── a goal ───────────────────────────
 
 /**
- * A goal in three answers: what for, how much, by when. «تا کِی» is four pills, not a date picker.
- * Editing arrives with «تا کِی؟» filled with nothing: the pills measure from today, so re-selecting
- * «۶ ماه» on an old goal would quietly move its deadline. Left alone, the deadline she has stands.
+ * A goal in three answers: what for, how much, by when. «تا کِی» is three lengths, «بی‌مهلت» and
+ * «تاریخ», which opens the cheque's eight-digit field filled with the date already showing and a
+ * month's grid under it to pick the day from instead (DayPicker) — the two write one date. Editing
+ * arrives on «تاریخ» holding the deadline she has, or on «بی‌مهلت»: the lengths measure from today,
+ * so pre-selecting «۶ ماه» on an old goal would quietly move its deadline.
  */
 function GoalSheet({ id }: { id?: string }) {
   const { plans } = usePlans();
@@ -854,8 +856,12 @@ function GoalSheet({ id }: { id?: string }) {
   // Blank for Toman, the default; otherwise a catalog id. In a unit the field holds the amount in it.
   const [unit, setUnit] = useState(row?.unitId ?? '');
   const [amount, setAmount] = useState(row ? amountFieldOf(row) : '');
-  const [horizon, setHorizon] = useState<GoalHorizon | null>(editing ? null : GoalHorizon.HALF);
-  const dirty = useChangedSinceOpen(shared, name, unit, amount, horizon);
+  const today = tehranDay(Date.now());
+  // Null is «تاریخ», the typed date. A new goal opens on «۶ ماه»; an edited one on what it has.
+  const [horizon, setHorizon] = useState<GoalHorizon | null>(
+    !row ? GoalHorizon.HALF : row.endsOn == null ? GoalHorizon.OPEN : null);
+  const [dateDigits, setDateDigits] = useState(() => chequeDateDigits(row?.endsOn ?? GoalHorizon.HALF.endsOn(today)!));
+  const dirty = useChangedSinceOpen(shared, name, unit, amount, horizon, dateDigits);
   // Raised by a save tap that could not save, as in BudgetSheet.
   const [tried, setTried] = useState(false);
   if (id != null && editing == null) return null;
@@ -866,19 +872,19 @@ function GoalSheet({ id }: { id?: string }) {
   const targetRial = todayRial ?? souvenirRial(row, unit, unitAmount);
   // «چقدر، به دلار» once she picks dollars: the label follows the unit.
   const unitWord = unitType ? installmentUnitWordFa(unitType) : moneyUnit();
-  // Written out, so «۶ ماه» is never a length to convert in her head — and while editing with the
-  // pills untouched, the deadline she already has.
-  const deadline = horizon != null ? horizon.endsOn(tehranDay(Date.now())) : editing?.goal.endsOn ?? null;
+  const deadline = horizon != null ? horizon.endsOn(today) : typedDeadline(dateDigits, today, row?.endsOn ?? null);
+  const dateError = horizon != null || deadline != null ? null
+    : parseChequeDate(dateDigits) == null ? 'تاریخ رو هشت‌رقمی بنویس، مثل ۱۴۰۵/۰۹/۱۵.' : 'این روز گذشته.';
   const title = editing ? 'ویرایش هدف' : 'هدف تازه';
   const save = () => {
     // Never dimmed: a tap that cannot save says why, as BudgetSheet's does.
     (document.activeElement as HTMLElement | null)?.blur();
     setTried(true);
-    if (targetRial == null || name.trim() === '') return;
+    if (targetRial == null || name.trim() === '' || dateError != null) return;
     const unitId = unitType?.id ?? '';
     const inIt = unitAmount ?? 0;
-    if (editing) close(synced(paired, () => editGoal(editing.goal.id, name.trim(), targetRial, horizon, shared, unitId, inIt)));
-    else close(synced(paired, () => addGoal(name.trim(), targetRial, horizon ?? GoalHorizon.HALF, shared, unitId, inIt)));
+    if (editing) close(synced(paired, () => editGoal(editing.goal.id, name.trim(), targetRial, deadline, shared, unitId, inIt)));
+    else close(synced(paired, () => addGoal(name.trim(), targetRial, deadline, shared, unitId, inIt)));
   };
 
   return (
@@ -896,9 +902,20 @@ function GoalSheet({ id }: { id?: string }) {
       </div>
       {unitType && todayRial != null && <SheetNote>{installmentUnitTodayFa(todayRial)}</SheetNote>}
       <SheetLabel>تا کِی؟</SheetLabel>
-      <SegmentedChoice<GoalHorizon | null> options={[...GOAL_HORIZONS]} selected={horizon} label={(h) => h?.fa ?? ''}
+      <SegmentedChoice<GoalHorizon | null> options={[...GOAL_HORIZONS, null]} selected={horizon} label={(h) => h?.fa ?? 'تاریخ'}
         onSelect={setHorizon} fontSize={14} />
-      <SheetNote>{deadline == null ? 'بدون مهلت، هر وقت رسید.' : `مهلت: ${faDate(deadline)}`}</SheetNote>
+      {horizon == null && (
+        <div class="under-chips">
+          <DigitsField digits={dateDigits} onDigits={setDateDigits} length={8} sep="/" at={[4, 6]} label="تاریخ مهلت"
+            ariaLabel="تاریخ مهلت" hint={dateError} />
+          {/* Or off the calendar: a tapped day is written into the field, so both say one date. */}
+          <DayPicker selected={parseChequeDate(dateDigits)} from={today} label="تاریخ مهلت"
+            onPick={(day) => setDateDigits(chequeDateDigits(day))} />
+        </div>
+      )}
+      {/* Written out, so «۶ ماه» is never a length to convert in her head and a typed date's slipped
+          digit shows. Unsaid while the typed date is not one; the field says why. */}
+      {dateError == null && <SheetNote>{deadline == null ? 'بدون مهلت، هر وقت رسید.' : `مهلت: ${faDate(deadline)}`}</SheetNote>}
       <SheetNote>{GOAL_COUNTING_FA}</SheetNote>
       {/* In a unit, what «progress» means there: each day at its own rate (goals.ts). */}
       {unitType && <SheetNote>{goalUnitCountingFa(unitType)}</SheetNote>}

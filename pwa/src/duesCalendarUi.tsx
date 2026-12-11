@@ -6,21 +6,22 @@
  * Words carry every state — the rows say «عقب افتاده», each day cell is one spoken sentence — and
  * colour only confirms: `error` once late, amber while near, the selection colour ahead, muted once paid.
  */
-import { useState } from 'preact/hooks';
+import type { ComponentChildren } from 'preact';
+import { useEffect, useState } from 'preact/hooks';
 import { usePlans } from './budgetUi';
 import { CategoryIcon } from './categoryIcon';
 import {
   DUES_AHEAD_FA, duesBounds, duesDayFa, duesEmptyFa, duesHomeFa, duesMonth, duesPaidFa, dueStateFa,
 } from './duesCalendar';
 import type { DueState, DuesMonth, MonthDue } from './duesCalendar';
-import { MONTHS, WEEKDAYS, bidi, faCompact, faNumber, faWeekday, moneyUnit, today as tehranToday, tomanOf } from './format';
+import { MONTHS, WEEKDAYS, bidi, faCompact, faNumber, faWeekday, faWeekdayDate, moneyUnit, today as tehranToday, tomanOf } from './format';
 import { Chevron } from './icons';
 import { installmentsUnpricedFa } from './installments';
 import { jalaliOf, weekStart } from './jalali';
 import { openPage, openSheet, registerPage } from './nav';
 import type { Plans } from './plans';
 import { StepButton } from './report';
-import { reportMonthOf } from './reports';
+import { ReportMonth, reportMonthOf } from './reports';
 import { bankFa } from './sms';
 import { pref } from './state';
 import { PillButton, Screen } from './ui';
@@ -70,13 +71,7 @@ function DuesPage() {
 
   return (
     <Screen title="تقویم سررسیدها" back tabs={false}>
-      {/* The month between its steps, as a calendar heads its grid: the earlier month on the start side. */}
-      <div class="dc-nav">
-        <StepButton label="ماه قبل" enabled={month.compareTo(bounds.first) > 0} previous onClick={() => setShown(month.previous().startDay)} />
-        <h2 class="figure dc-month">{bidi(month.fa)}</h2>
-        <StepButton label="ماه بعد" enabled={month.compareTo(bounds.last) < 0} onClick={() => setShown(month.next().startDay)} />
-      </div>
-      {!month.equals(here) && <div class="dc-back"><PillButton label="برگشت به این ماه" onClick={() => setShown(here.startDay)} /></div>}
+      <MonthStepper month={month} here={here} first={bounds.first} last={bounds.last} onMonth={(m) => setShown(m.startDay)} />
 
       <MonthGrid month={dues} today={today} />
 
@@ -102,6 +97,22 @@ function DuesPage() {
   );
 }
 
+/** The month between its steps, as a calendar heads its grid: the earlier month on the start side (MonthStepper). */
+function MonthStepper({ month, here, first, last, onMonth }: {
+  month: ReportMonth; here: ReportMonth; first: ReportMonth; last: ReportMonth; onMonth: (month: ReportMonth) => void;
+}) {
+  return (
+    <>
+      <div class="dc-nav">
+        <StepButton label="ماه قبل" enabled={month.compareTo(first) > 0} previous onClick={() => onMonth(month.previous())} />
+        <h2 class="figure dc-month">{bidi(month.fa)}</h2>
+        <StepButton label="ماه بعد" enabled={month.compareTo(last) < 0} onClick={() => onMonth(month.next())} />
+      </div>
+      {!month.equals(here) && <div class="dc-back"><PillButton label="برگشت به این ماه" onClick={() => onMonth(here)} /></div>}
+    </>
+  );
+}
+
 /**
  * شنبه first, laid right to left by the page's own direction (DuesCalendarUi.kt MonthGrid). The letters
  * are not read out: every cell says its date. [compact] is خانه's reading, inside a card: a smaller disc,
@@ -110,14 +121,52 @@ function DuesPage() {
 export function MonthGrid({ month, today, compact = false, onDay }: {
   month: DuesMonth; today: number; compact?: boolean; onDay?: () => void;
 }) {
-  const start = month.month.startDay;
+  return (
+    <Weeks month={month.month} compact={compact}
+      cell={(day) => <DayCell key={day} day={day} dues={month.dues.filter((d) => d.day === day)} today={today} onOpen={onDay} />} />
+  );
+}
+
+/** The weekday letters, then [month]'s days in شنبه-first weeks, each drawn by [cell] (Weeks). */
+function Weeks({ month, compact = false, cell }: { month: ReportMonth; compact?: boolean; cell: (day: number) => ComponentChildren }) {
+  const start = month.startDay;
   const lead = start - weekStart(start);
-  const days = Array.from({ length: month.month.endDay - start }, (_, i) => start + i);
   return (
     <div class={`dc-grid${compact ? ' compact' : ''}`}>
       {WEEKDAYS.map((w) => <span key={w} class="dc-weekday" aria-hidden="true">{w.slice(0, 1)}</span>)}
       {Array.from({ length: lead }, (_, i) => <span key={`lead${i}`} aria-hidden="true" />)}
-      {days.map((day) => <DayCell key={day} day={day} dues={month.dues.filter((d) => d.day === day)} today={today} onOpen={onDay} />)}
+      {Array.from({ length: month.endDay - start }, (_, i) => cell(start + i))}
+    </div>
+  );
+}
+
+/**
+ * A day picked off this page's own grid (DuesCalendarUi.kt DayPicker) — the goal sheet's «تاریخ», beside
+ * the digits she can type instead. It opens on [selected]'s month and follows a date typed in that field.
+ * A day before [from] cannot be picked, except [selected] itself: the deadline an overdue goal has. The
+ * months run to the end of ۱۴۹۹, the last year the typed field reads (parseChequeDate).
+ */
+export function DayPicker({ selected, from, label, onPick }: {
+  selected: number | null; from: number; label: string; onPick: (day: number) => void;
+}) {
+  const here = reportMonthOf(from);
+  const [shown, setShown] = useState(selected ?? from);
+  useEffect(() => { if (selected != null) setShown(selected); }, [selected]);
+  const month = reportMonthOf(shown);
+  const first = reportMonthOf(Math.min(from, selected ?? from));
+  return (
+    <div class="dc-picker">
+      <MonthStepper month={month} here={here} first={first.compareTo(here) < 0 ? first : here} last={new ReportMonth(1499, 12)}
+        onMonth={(m) => setShown(m.startDay)} />
+      <div role="radiogroup" aria-label={label}>
+        <Weeks month={month} cell={(day) => (
+          <button key={day} type="button" role="radio" aria-checked={day === selected} aria-label={faWeekdayDate(day)}
+            disabled={day < from && day !== selected} onClick={() => onPick(day)}
+            class={`dc-day${day === from ? ' today' : ''}${day === selected ? ' picked' : ''}`}>
+            <span class="figure dc-num" aria-hidden="true">{faNumber(jalaliOf(day).day)}</span>
+          </button>
+        )} />
+      </div>
     </div>
   );
 }

@@ -286,13 +286,13 @@ internal fun rateOn(series: Map<Long, Double>, day: Long): Double? =
         ?.value
 
 /**
- * How long a savings goal may run for, offered instead of a date picker.
+ * How long a savings goal may run for, offered before any date.
  *
  * A deadline is what makes a goal something she can pace — [GoalProgress.perMonthRial] cannot
  * exist without one — and it was the field that made the difference between the goal card being
- * a progress bar and being a plan. A picker was the obvious way to ask for it and the wrong one:
- * four pills are one tap, and a Jalali date picker is a screen, a keyboard, and four ways to
- * choose a date in the past.
+ * a progress bar and being a plan. These are one tap for the answer that is «۶ ماه» nine times out
+ * of ten; a deadline none of them fits — a wedding, a term's fees — is typed as a date beside them
+ * ([typedDeadline]) or picked off a month's grid ([DayPicker]).
  *
  * Each lands on the **last day** of its own month, so «۶ ماه» chosen on the 28th is six whole
  * months and not five and two days — see [jalaliMonthsAheadEnd].

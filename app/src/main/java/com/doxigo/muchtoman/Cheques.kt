@@ -230,3 +230,11 @@ fun parseChequeDate(text: String): Long? {
 
 /** A stored date back in the field, as she would have typed it: «14050915». */
 fun chequeDateDigits(day: Long): String = clockDigits(jalaliOf(day).toString())
+
+/**
+ * A savings goal's deadline typed in this same field (`GoalSheet`'s «تاریخ»), or null when it is not
+ * one: unreadable, or a day already gone — a goal overdue the moment it is saved. The deadline the
+ * goal already has stands even once passed, so an overdue goal can be renamed without a new date.
+ */
+fun typedDeadline(digits: String, today: Long, kept: Long?): Long? =
+    parseChequeDate(digits)?.takeIf { it >= today || it == kept }

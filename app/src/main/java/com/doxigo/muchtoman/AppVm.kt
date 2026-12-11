@@ -2150,12 +2150,12 @@ class AppVm(app: Application) : AndroidViewModel(app) {
      * `startsOn` is the first of the current Jalali month rather than today, which is deliberate and
      * is the one thing about a goal that could look invented: what she has already kept this month
      * counts towards it. The card states the date it counts from, so the figure can be checked
-     * rather than taken on faith.
+     * rather than taken on faith. [endsOn] is the deadline the sheet showed her, null for none.
      */
     fun addGoal(
         name: String,
         targetRial: Long,
-        horizon: GoalHorizon,
+        endsOn: Long?,
         shared: Boolean,
         /** Blank for Toman; else the unit [unitAmount] is in, and [targetRial] its price today. */
         unitId: String = "",
@@ -2178,7 +2178,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
                         unitAmount = if (unitId.isBlank()) 0.0 else unitAmount,
                         period = GoalPeriod.ONCE,
                         startsOn = jalaliMonthStart(today),
-                        endsOn = horizon.endsOn(today),
+                        endsOn = endsOn,
                         createdAt = now,
                         updatedAt = now,
                         shared = shared && mineId.isNotBlank(),
@@ -2260,15 +2260,15 @@ class AppVm(app: Application) : AndroidViewModel(app) {
      * what she has kept since she set it stays counted, which is the whole reason to edit
      * rather than start over.
      *
-     * [horizon] is null when she left «تا کِی؟» alone and the deadline she already has stands.
-     * When she picks one it is measured from today, exactly as on a new goal: the pill says
-     * «۶ ماه», and six months from some day she cannot see would be the sheet lying.
+     * [endsOn] is the deadline the sheet showed her, null for none: one she left alone is the one
+     * she had, and a length she picked was measured from today, exactly as on a new goal — the
+     * pill says «۶ ماه», and six months from some day she cannot see would be the sheet lying.
      */
     fun editGoal(
         id: String,
         name: String,
         targetRial: Long,
-        horizon: GoalHorizon?,
+        endsOn: Long?,
         shared: Boolean,
         unitId: String = "",
         unitAmount: Double = 0.0,
@@ -2287,7 +2287,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
                     targetRial = keptTargetRial(goal, targetRial, unitId, inIt),
                     unitId = unitId,
                     unitAmount = inIt,
-                    endsOn = if (horizon != null) horizon.endsOn(tehranDay(now)) else goal.endsOn,
+                    endsOn = endsOn,
                     shared = shared && mineId.isNotBlank(),
                 )
                 if (next == goal) return@runCatching
