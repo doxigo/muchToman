@@ -81,14 +81,7 @@ fun faCompact(toman: Double, dec: Int = 1, pad: Boolean = false): String = faMag
 
 /** [faCompact] for a figure that is not Toman — a dollar, which [showRial] must never multiply. */
 private fun faMagnitude(value: Double, dec: Int = 1, pad: Boolean = false): String {
-    val n = abs(value)
-    val (unit, div) = when {
-        n >= 1_000_000_000_000.0 -> "همت" to 1_000_000_000_000.0   // هزار میلیارد
-        n >= 1_000_000_000.0 -> "میلیارد" to 1_000_000_000.0
-        n >= 1_000_000.0 -> "میلیون" to 1_000_000.0
-        n >= 1_000.0 -> "هزار" to 1_000.0
-        else -> return faNumber(value)
-    }
+    val (unit, div) = magnitudeOf(abs(value)) ?: return faNumber(value)
     // Truncated, never rounded. Rounding is what made 10.8 million read as "۱۱ میلیون", and
     // rounding to one decimal still turns 2.95 into "۳". For money there is only one safe
     // direction: never show more than she has. The exact figure sits alongside.
@@ -110,13 +103,47 @@ private fun faMagnitude(value: Double, dec: Int = 1, pad: Boolean = false): Stri
     // directly renders «۱٫۱۴ میلیون»: ten thousand Toman she really has, eaten by
     // representation error. Settling at SETTLE_SCALE first erases the noise; DOWN then
     // enforces the one safe direction.
-    val q = value / div
-    val t = if (!q.isFinite()) q // NaN/∞ cannot enter BigDecimal; formatted as before
+    val t = cutDown(value / div, dec)
+    return "${faDecimal(t, dec, pad && t % 1.0 != 0.0)} $unit"
+}
+
+/** The word a figure of size [n] is said in, and what it divides by; null under a thousand. */
+private fun magnitudeOf(n: Double): Pair<String, Double>? = when {
+    n >= 1_000_000_000_000.0 -> "همت" to 1_000_000_000_000.0   // هزار میلیارد
+    n >= 1_000_000_000.0 -> "میلیارد" to 1_000_000_000.0
+    n >= 1_000_000.0 -> "میلیون" to 1_000_000.0
+    n >= 1_000.0 -> "هزار" to 1_000.0
+    else -> null
+}
+
+/** Settled at [SETTLE_SCALE], then truncated to [dec] places — see [faMagnitude] for why both. */
+private fun cutDown(q: Double, dec: Int): Double =
+    if (!q.isFinite()) q // NaN/∞ cannot enter BigDecimal; formatted as before
     else BigDecimal(q)
         .setScale(SETTLE_SCALE, RoundingMode.HALF_UP)
         .setScale(dec, RoundingMode.DOWN)
         .toDouble()
-    return "${faDecimal(t, dec, pad && t % 1.0 != 0.0)} $unit"
+
+/**
+ * A row of signed figures on one magnitude, the word said once for all of them: the مانده or
+ * کسری over each column of ماه به ماه. The magnitude is the largest figure's, so «−۴۲٫۵» and
+ * «+۰٫۳» read at one scale and stay short enough for a column a sixth of a phone wide. Cut toward
+ * zero like every figure; one that comes to nothing at this scale is a bare «۰», because «+۰»
+ * claims a direction nothing on screen can show. Under a thousand the digits are whole.
+ *
+ * [values] are already in the unit she reads in ([shownOf], or dollars); a null stays null.
+ * Returns the figures, and the magnitude word — null under a thousand.
+ */
+fun faScaledSigned(values: List<Double?>, dec: Int = 1): Pair<List<String?>, String?> {
+    val scale = magnitudeOf(values.maxOfOrNull { abs(it ?: 0.0) } ?: 0.0)
+    val div = scale?.second ?: 1.0
+    val places = if (scale == null) 0 else dec
+    return values.map { v ->
+        v?.let {
+            val cut = cutDown(abs(it) / div, places)
+            if (cut == 0.0) faNumber(0.0) else ltrFigure((if (it > 0) "+" else "−") + faDecimal(cut, places))
+        }
+    } to scale?.first
 }
 
 private val ONES = arrayOf("", "یک", "دو", "سه", "چهار", "پنج", "شش", "هفت", "هشت", "نه")

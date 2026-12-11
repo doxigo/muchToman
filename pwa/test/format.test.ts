@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { adjustOutcomeFa, adjustedField, faChange, faCompact, faHeld, faNumber, faOrdinal, faShare, faSignedCompact, faSignedParts, faUsd, faWords, faWordsToman, fieldNumber, groupDigits, ltrFigure, moneyUnit, parseAmount, readShowRialFrom, spokenFa, tomanOfShown } from '../src/format';
+import { adjustOutcomeFa, adjustedField, faChange, faCompact, faHeld, faScaledSigned, faNumber, faOrdinal, faShare, faSignedCompact, faSignedParts, faUsd, faWords, faWordsToman, fieldNumber, groupDigits, ltrFigure, moneyUnit, parseAmount, readShowRialFrom, spokenFa, tomanOfShown } from '../src/format';
 import { rialToField, tomanFieldToRial } from '../src/installments';
 
 /** The phone's own FormatTest expectations, verbatim where they are literal. */
@@ -76,6 +76,14 @@ describe('format', () => {
     expect(faSignedParts(832, true)).toEqual(['⁦+۸۳۲⁩', null]);
     expect(faUsd(832.9)).toBe('\u2066$۸۳۲\u2069');
     expect(faUsd(1_200_000)).toBe('\u2066$۱٫۲\u2069 میلیون');
+  });
+
+  it("a row of month nets shares the largest figure's magnitude, cut toward zero (MoneyTest)", () => {
+    expect(faScaledSigned([-42_590_000, 12_000_000, 300_000, 40_000, null])).toEqual([
+      ['\u2066−۴۲٫۵\u2069', '\u2066+۱۲\u2069', '\u2066+۰٫۳\u2069', '۰', null], 'میلیون',
+    ]);
+    expect(faScaledSigned([-42_590_000], 0)[0]).toEqual(['\u2066−۴۲\u2069']);
+    expect(faScaledSigned([832.9])).toEqual([['\u2066+۸۳۲\u2069'], null]);
   });
 
   it('in Rial every Toman figure and field gains its zero, and dollars do not (MoneyTest.kt)', () => {

@@ -200,7 +200,11 @@ Radius scale: field 14 · card 18 · group 22 · sheet 28 · hero 34 · pill ∞
   window before draws only when the ledger watched all of it. Holding the chart (hovering, on a
   desktop) reads one lived day: a hairline through both lines, and the two figures become what
   each window spent on that day under its weekday and date («سه‌شنبه ۱۴ مهر»), «بدون خرج» for
-  none; letting go puts the totals back. Longer spans keep «ماه به ماه».
+  none; letting go puts the totals back. Longer spans keep «ماه به ماه», and its bars are not
+  bare: over each column its net, the card's «مانده» or «کسری» as a signed figure, all on one
+  magnitude named once under the key («عدد بالای هر ماه: مانده یا کسری‌اش، به میلیون تومان»;
+  `faScaledSigned`). Green or red only beside the sign; a bare «۰» and the month still being
+  written take neither, and that month says «تا امروز» under its name.
 - **A category's sheet says whose it is** on a household's window: «نفر به نفر», each member's
   part as the report's own share row, in whole percents that add up to ۱۰۰ (truncated, the
   leftover points to the largest remainders). While the report reads Toman, the sheet's total
