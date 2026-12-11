@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -65,6 +66,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalFocusManager
@@ -817,7 +819,7 @@ private fun BudgetCard(budget: BudgetProgress, shape: Shape, divided: Boolean, o
                 else CategoryIcon(budget.categoryFa, hue, size = 20.dp)
             }
             Spacer(Modifier.width(Space.m))
-            Column(Modifier.weight(1f)) {
+            Column(Modifier.weight(1f).alignByBaseline()) {
                 Text(
                     budget.categoryFa,
                     fontWeight = FontWeight.Bold,
@@ -929,7 +931,7 @@ private fun GoalCard(progress: GoalProgress, shape: Shape, divided: Boolean, onO
     }
     BandCard(shape = shape, divided = divided, onOpen = onOpen) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
+            Column(Modifier.weight(1f).alignByBaseline()) {
                 Text(
                     progress.goal.nameFa,
                     fontWeight = FontWeight.Bold,
@@ -1023,7 +1025,9 @@ private fun goalWindowFa(progress: GoalProgress): String {
  * — so where she stands in the run is on the card, not one sheet away. A bill has no whole and no run,
  * so no figure, no bar and no window: its name, what it costs a month, and the one sentence about this
  * month, [installmentNoteFa]. On a plan the window says what that sentence said about the next
- * payment, so the sentence stays only when it is loud: behind, or paid off.
+ * payment, so the sentence stays only when the window cannot say it: more than one payment behind
+ * (in ink, the sum of them), or paid off. Red is said once on a card, on the due row's countdown; a
+ * bill, with no row, says it in its sentence. The bar is what is paid and is never red.
  *
  * The card opens on «پرداخت‌ها», not «ویرایش»: what she comes back to it for each month is to say
  * which transaction paid it, and the sheet behind it leads with that question. The due row opens the
@@ -1039,37 +1043,44 @@ private fun InstallmentCard(
     onOpen: () -> Unit,
     onRecord: () -> Unit,
 ) {
-    val tone = when {
-        progress.done -> MaterialTheme.colorScheme.tertiary
-        progress.behind -> MaterialTheme.colorScheme.error
-        else -> MaterialTheme.colorScheme.primary
-    }
+    val ink = MaterialTheme.colorScheme.onSurface
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val window = installmentWindow(progress, today, soonDays)
+    // Behind is said once in red, where it can be acted on: the due row's countdown. A bill has no row,
+    // so its sentence carries the tone; on a plan the sentence stays in ink, and only while it adds a
+    // sum the window cannot show — one payment behind is the due row and the monthly line already.
+    val note = installmentNoteFa(progress, today)?.takeIf { (_, loud) ->
+        window.isEmpty() || (loud && progress.overdueCount > 1)
+    }
     BandCard(shape = shape, divided = divided, onOpen = onOpen, openLabel = "پرداخت‌ها") {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
+            Column(Modifier.weight(1f).alignByBaseline()) {
                 Text(
                     progress.plan.nameFa,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = ink,
                 )
-                Text(
-                    installmentMonthlyFa(progress),
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Text(installmentMonthlyFa(progress), fontSize = 12.sp, color = muted)
             }
             EditHint("پرداخت‌ها")
         }
         installmentPaidOfFa(progress)?.let { figure ->
-            Spacer(Modifier.height(Space.s))
+            Spacer(Modifier.height(Space.m))
+            // What is paid in ink, «از» the whole a step back: on a plan with nothing paid yet the
+            // whole is not the news, and «۰ از ۲۴۰ دلار» set at one weight was the card's loudest line.
+            val text = bidi(figure)
+            val of = text.indexOf(" از ")
             BasicText(
-                text = bidi(figure),
+                text = buildAnnotatedString {
+                    append(text)
+                    if (of >= 0) addStyle(SpanStyle(color = muted, fontWeight = FontWeight.SemiBold), of, text.length)
+                },
                 maxLines = 1,
                 autoSize = TextAutoSize.StepBased(minFontSize = 14.sp, maxFontSize = 20.sp),
-                style = figureStyle(MaterialTheme.colorScheme.onSurface, FontWeight.ExtraBold),
+                style = figureStyle(ink, FontWeight.ExtraBold),
             )
             Spacer(Modifier.height(Space.s))
+            // What is paid, never red: being behind is the due row's to say, not the progress made.
             Box(
                 Modifier
                     .fillMaxWidth()
@@ -1082,22 +1093,29 @@ private fun InstallmentCard(
                         .fillMaxWidth(progress.share)
                         .fillMaxHeight()
                         .clip(RoundedCornerShape(4.dp))
-                        .background(tone),
+                        .background(
+                            if (progress.done) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
+                        ),
                 )
             }
         }
         installmentLeftFa(progress)?.let {
             Spacer(Modifier.height(Space.s))
-            Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(it, fontSize = 12.sp, color = muted)
         }
-        installmentNoteFa(progress, today)?.takeIf { window.isEmpty() || it.second }?.let { (text, loud) ->
+        note?.let { (text, loud) ->
             Spacer(Modifier.height(Space.xs))
             Text(
                 text,
                 fontSize = 13.sp,
                 lineHeight = 22.sp,
-                fontWeight = if (loud) FontWeight.Bold else FontWeight.Normal,
-                color = if (loud) tone else MaterialTheme.colorScheme.onSurfaceVariant,
+                fontWeight = if (loud && window.isEmpty()) FontWeight.SemiBold else FontWeight.Normal,
+                color = when {
+                    !loud -> muted
+                    window.isNotEmpty() -> ink
+                    progress.done -> MaterialTheme.colorScheme.tertiary
+                    else -> MaterialTheme.colorScheme.error
+                },
             )
         }
         if (window.isNotEmpty()) {
@@ -1109,7 +1127,7 @@ private fun InstallmentCard(
 
 /**
  * A plan's three payments on its card ([installmentWindow]): the one just paid, quiet, «پرداخت شد»;
- * the one due, on the paper, its countdown in the calendar's tone; the one after, «بعدی». Each leads
+ * the one due, on the tonal pill's wash, its countdown in the calendar's tone; the one after, «بعدی». Each leads
  * with a mark in the app's one pen — the tick on a muted disc, the ring still open, a hairline ring —
  * and names itself as the schedule does, «قسط پانزدهم، ۱۲ مرداد».
  *
@@ -1121,7 +1139,20 @@ private fun InstallmentCard(
 private fun InstallmentWindow(rows: List<WindowPayment>, today: Long, onRecord: () -> Unit) {
     val ink = MaterialTheme.colorScheme.onSurface
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    val wash = inkWash()
+    // Wider than the card's text by the rows' own inset, so every mark stands in the name's column
+    // and the due row's wash reaches a step past it on both sides, as a pressed row would.
+    val bleed = Space.s
+    Column(
+        Modifier.layout { measurable, constraints ->
+            val extra = (bleed * 2).roundToPx()
+            val placeable = measurable.measure(
+                constraints.copy(minWidth = constraints.minWidth + extra, maxWidth = constraints.maxWidth + extra),
+            )
+            layout(placeable.width - extra, placeable.height) { placeable.place(-extra / 2, 0) }
+        },
+        verticalArrangement = Arrangement.spacedBy(Space.xs),
+    ) {
         rows.forEach { p ->
             val late = p.state == DueState.LATE
             // The due row says its day in the calendar's colour; the others stay quiet unless gone by.
@@ -1134,17 +1165,19 @@ private fun InstallmentWindow(rows: List<WindowPayment>, today: Long, onRecord: 
                 Modifier
                     .fillMaxWidth()
                     .then(
+                        // The tonal pill's wash, not the paper: it is an act, and the paper was a
+                        // black slot in the card on the dark theme.
                         if (p.current) {
                             Modifier
                                 .clip(RoundedCornerShape(Radius.field))
-                                .background(MaterialTheme.colorScheme.background)
+                                .background(wash)
                                 .clickable(role = Role.Button, onClickLabel = "ثبت پرداختش", onClick = onRecord)
                                 .heightIn(min = 48.dp)
                         } else {
-                            Modifier.heightIn(min = 36.dp)
+                            Modifier.heightIn(min = 40.dp)
                         },
                     )
-                    .padding(horizontal = Space.m, vertical = Space.xs),
+                    .padding(horizontal = bleed, vertical = Space.xs),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 WindowMark(p, tone)
@@ -1249,13 +1282,12 @@ private fun InstallmentSummaryLines(summary: InstallmentSummary) {
  * the reminder's window — whether the account holds it, in words.
  *
  * It leads with the bank's logo where a budget leads with its category's disc: a cheque is the
- * account it draws on. The warning is set as a budget's caution line is — the sentence in ink, amber
- * on the countdown beside the figure the way it sits on a budget's percent — and said out loud, bold
- * in error, only once the date has gone by uncovered, as a budget over its cap and a late installment
- * are.
+ * account it draws on. The warning is the sentence in ink; the colour that confirms it is on the
+ * countdown, which follows the date — amber, bold in error once the date has gone by uncovered.
  *
  * «پاس شد» sits on the card rather than in the sheet: it is the one thing she does with a cheque, and
- * a stray tap is taken back from the notice it leaves. Its row's one equal cell, full width.
+ * a stray tap is taken back from the notice it leaves. An in-place act, so a 44dp pill ending the
+ * figure's line.
  */
 @Composable
 private fun ChequeCard(
@@ -1273,14 +1305,21 @@ private fun ChequeCard(
         Row(verticalAlignment = Alignment.CenterVertically) {
             BankLogo(cheque.categoryId.orEmpty(), size = 36.dp)
             Spacer(Modifier.width(Space.m))
-            Column(Modifier.weight(1f)) {
+            Column(Modifier.weight(1f).alignByBaseline()) {
                 Text(
                     chequeTitleFa(cheque),
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
+                // The countdown follows its date, as a row of the dues calendar says its state: the
+                // figure's line belongs to «پاس شد». Toned, and bold, only while there is a warning.
                 Text(
-                    "از ${bankNameOf(cheque.categoryId.orEmpty())} • ${faDate(cheque.startsOn)}",
+                    buildAnnotatedString {
+                        append("از ${bankNameOf(cheque.categoryId.orEmpty())} • ${faDate(cheque.startsOn)}، ")
+                        withStyle(
+                            if (warning != null) SpanStyle(color = tone, fontWeight = FontWeight.Bold) else SpanStyle(),
+                        ) { append(chequeWhenFa(cheque.startsOn, today)) }
+                    },
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1288,7 +1327,9 @@ private fun ChequeCard(
             EditHint()
         }
         Spacer(Modifier.height(Space.m))
-        Row(verticalAlignment = Alignment.Bottom) {
+        // «پاس شد» ends the figure's line, an in-place act's 44dp pill: full width, it was the card's
+        // biggest thing, and a list of cheques read as a column of buttons.
+        Row(verticalAlignment = Alignment.CenterVertically) {
             BasicText(
                 text = bidi("${faCompact(tomanOf(cheque.targetRial), dec = 2)} $moneyUnit"),
                 maxLines = 1,
@@ -1296,26 +1337,19 @@ private fun ChequeCard(
                 style = figureStyle(MaterialTheme.colorScheme.onSurface, FontWeight.ExtraBold),
                 modifier = Modifier.weight(1f),
             )
-            Spacer(Modifier.width(Space.s))
-            Text(
-                chequeWhenFa(cheque.startsOn, today),
-                fontSize = 13.sp,
-                fontWeight = if (warning != null) FontWeight.Bold else FontWeight.Normal,
-                color = if (warning != null) tone else MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Spacer(Modifier.width(Space.m))
+            PillButton("پاس شد", onPass)
         }
+        // The words in ink; the countdown above is the colour that confirms them.
         warning?.let {
             Spacer(Modifier.height(Space.xs))
             Text(
                 it,
                 fontSize = 13.sp,
                 lineHeight = 22.sp,
-                fontWeight = if (late) FontWeight.Bold else FontWeight.Normal,
-                color = if (late) tone else MaterialTheme.colorScheme.onSurface,
+                color = MaterialTheme.colorScheme.onSurface,
             )
         }
-        Spacer(Modifier.height(Space.m))
-        PillButton("پاس شد", onPass, Modifier.fillMaxWidth())
     }
 }
 
@@ -1326,14 +1360,17 @@ private fun ChequeCard(
  * would be the same action announced twice. It replaced a «حذف» that sat here, one stray tap
  * from a list she scrolls; delete now lives inside the sheet this word leads to, behind the
  * same two-tap confirm the asset rows use.
+ *
+ * It sits on the name's line (the name's column takes `alignByBaseline` too): centred on a two-line
+ * head it floated between the name and the line under it, belonging to neither.
  */
 @Composable
-private fun EditHint(label: String = "ویرایش") {
+private fun RowScope.EditHint(label: String = "ویرایش") {
     Text(
         label,
         fontSize = 12.sp,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(vertical = Space.xs, horizontal = Space.s),
+        modifier = Modifier.alignByBaseline().padding(horizontal = Space.s),
     )
 }
 

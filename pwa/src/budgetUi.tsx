@@ -394,12 +394,15 @@ function EditHint({ label = 'ویرایش' }: { label?: string }) {
  * «۳۲ از ۵۰ میلیون» on one line, stepping down from 20px to 14px rather than wrapping: broken over
  * two lines it reads as two amounts instead of one out of the other. The step is an estimate from
  * its length against the row's width, the same kind the transaction page's figure makes (`--fit`).
+ * [quiet] follows it a step back, in the muted ink: a plan's «از» the whole.
  */
-function FitFigure({ text }: { text: string }) {
-  const chars = [...text.replace(/[⁦-⁩]/g, '')].length;
+function FitFigure({ text, quiet }: { text: string; quiet?: string }) {
+  const chars = [...(text + (quiet ?? '')).replace(/[⁦-⁩]/g, '')].length;
   return (
     <span class="plan-fit">
-      <span class="figure plan-figure" style={{ '--fit': Math.max(1, chars * FIT_EM_PER_CHAR) }}>{text}</span>
+      <span class="figure plan-figure" style={{ '--fit': Math.max(1, chars * FIT_EM_PER_CHAR) }}>
+        {text}{quiet && <span class="plan-of">{quiet}</span>}
+      </span>
     </span>
   );
 }
@@ -517,19 +520,27 @@ function GoalCard({ progress, radius, divided, onOpen }: { progress: GoalProgres
  * and what is left, then three payments of it (InstallmentWindow) — the one just paid, the one due, the
  * one after. A bill has no whole and no run: no figure, no bar, no window — its name, its month and its
  * one line. On a plan the window says what that line said about the next payment, so the line stays
- * only when it is loud: behind, or paid off. The card opens on «پرداخت‌ها»; the due row opens the same
+ * only when the window cannot say it: more than one behind (in ink, their sum), or paid off. Red is
+ * said once, on the due row's countdown; a bill says it in its line. The card opens on «پرداخت‌ها»; the due row opens the same
  * sheet at its question. A button cannot hold a button, so the card's open target is one of its own,
  * as a cheque's is beside «پاس شد».
  */
 function InstallmentCard({ progress, today, radius, onOpen, onRecord }: {
   progress: InstallmentProgress; today: number; radius: string; onOpen: () => void; onRecord: () => void;
 }) {
-  const tone = progress.done ? 'var(--tertiary)' : progress.behind ? 'var(--error)' : 'var(--primary)';
   const rows = installmentWindow(progress, today, soonDays());
+  // The bar is what is paid, never red: being behind is the due row's to say. Red is for a bill's
+  // sentence, which has no row to say it — and no bar.
+  const tone = progress.done ? 'var(--tertiary)' : progress.behind && rows.length === 0 ? 'var(--error)' : 'var(--primary)';
+  // Behind is said once in red, on the due row's countdown. On a plan the sentence stays in ink, and
+  // only while it adds a sum the window cannot show: one payment behind is the due row and the monthly line.
   const note = installmentNoteFa(progress, today);
-  const shown = note && (rows.length === 0 || note[1]) ? note : null;
+  const shown = note && (rows.length === 0 || (note[1] && progress.overdueCount > 1)) ? note : null;
+  const voice = !shown?.[1] ? ' quiet' : rows.length > 0 ? '' : ' loud';
   const left = installmentLeftFa(progress);
   const figure = installmentPaidOfFa(progress);
+  // What is paid in ink, «از» the whole a step back: with nothing paid yet the whole is not the news.
+  const of = figure?.indexOf(' از ') ?? -1;
   return (
     <div class="plan-row divided" style={{ borderRadius: radius, '--tone': tone }}>
       <button type="button" class="cheque-open" onClick={onOpen}>
@@ -542,14 +553,14 @@ function InstallmentCard({ progress, today, radius, onOpen, onRecord }: {
         </span>
         {figure != null && (
           <>
-            <span class="plan-figure-row mt-s">
-              <FitFigure text={bidi(figure)} />
+            <span class="plan-figure-row mt-m">
+              {of < 0 ? <FitFigure text={bidi(figure)} /> : <FitFigure text={figure.slice(0, of)} quiet={figure.slice(of)} />}
             </span>
             <span class="mt-s"><Bar share={progress.share} /></span>
           </>
         )}
         {left && <span class="plan-sub mt-s">{left}</span>}
-        {shown && <span class={`plan-note quiet mt-xs${shown[1] ? ' loud' : ''}`}>{shown[0]}</span>}
+        {shown && <span class={`plan-note mt-xs${voice}`}>{shown[0]}</span>}
       </button>
       {rows.length > 0 && <InstallmentWindow rows={rows} today={today} onRecord={onRecord} />}
     </div>
@@ -558,7 +569,7 @@ function InstallmentCard({ progress, today, radius, onOpen, onRecord }: {
 
 /**
  * A plan's three payments on its card (BudgetUi.kt InstallmentWindow): the one just paid, quiet,
- * «پرداخت شد»; the one due, on the paper, its countdown in the calendar's tone; the one after, «بعدی».
+ * «پرداخت شد»; the one due, on the tonal wash, its countdown in the calendar's tone; the one after, «بعدی».
  * Each leads with a mark — the tick on a muted disc, the ring still open, a hairline ring — and names
  * itself as the schedule does. The due row is never a tick: it opens the payments sheet at «کدوم تراکنش
  * پرداخت … بود؟», where a transaction or «نقدی یا از جای دیگه دادم» records it — a ledger row, linked.
@@ -596,10 +607,10 @@ function WindowMark({ p }: { p: WindowPayment }) {
 /**
  * One cheque (ChequeCard, BudgetUi.kt): who for, from which account, on which day and how far off,
  * and — inside the reminder's window — whether the account holds it, in words. It leads with the
- * bank's logo where a budget leads with its disc. The warning is a budget's caution line: ink, with
- * amber on the countdown as on a budget's percent; bold in error only once the date has gone by.
- * «پاس شد» sits beside the row's own button, since a button cannot hold one — its row's one equal
- * cell — and a stray tap is taken back from the notice it leaves.
+ * bank's logo where a budget leads with its disc. The warning is the sentence in ink; the colour that
+ * confirms it is on the countdown after the date — amber, bold in error once the date has gone by.
+ * «پاس شد», an in-place act, is a 44px pill ending the figure's line, and a stray tap is taken back
+ * from the notice it leaves.
  */
 function ChequeCard({ cheque, warning, today, radius, onOpen }: {
   cheque: Goal; warning: string | null; today: number; radius: string; onOpen: () => void;
@@ -610,24 +621,28 @@ function ChequeCard({ cheque, warning, today, radius, onOpen }: {
     setChequePassed(cheque.id, true);
     showNotice('چک پاس شد', { label: 'برگردون', run: () => setChequePassed(cheque.id, false) });
   };
+  // The open target is the name, stretched over the whole row (`.stretch`), so «پاس شد» can end the
+  // figure's line — a button cannot hold a button.
   return (
-    <div class="plan-row divided" style={{ borderRadius: radius, '--tone': tone }}>
-      <button type="button" class="cheque-open" onClick={onOpen}>
-        <span class="plan-head">
-          <BankLogo bank={cheque.categoryId ?? ''} size={36} />
-          <span class="grow">
-            <span class="plan-name">{chequeTitleFa(cheque)}</span>
-            <span class="plan-sub">از {bankFa(cheque.categoryId ?? '')} • {faDate(cheque.startsOn)}</span>
+    <div class="plan-row divided cheque-row" style={{ borderRadius: radius, '--tone': tone }}>
+      <span class="plan-head">
+        <BankLogo bank={cheque.categoryId ?? ''} size={36} />
+        <span class="grow">
+          <button type="button" class="plan-name stretch" onClick={onOpen}>{chequeTitleFa(cheque)}</button>
+          {/* The countdown follows its date, as a dues-calendar row says its state; toned while warned. */}
+          <span class="plan-sub">
+            از {bankFa(cheque.categoryId ?? '')} • {faDate(cheque.startsOn)}،{' '}
+            <span class={`cheque-when${warning ? ' warned' : ''}`}>{chequeWhenFa(cheque.startsOn, today)}</span>
           </span>
-          <EditHint />
         </span>
-        <span class="plan-figure-row mt-m">
-          <FitFigure text={bidi(`${faCompact(tomanOf(cheque.targetRial), 2)} ${moneyUnit()}`)} />
-          <span class={`cheque-when${warning ? ' warned' : ''}`}>{chequeWhenFa(cheque.startsOn, today)}</span>
-        </span>
-        {warning && <span class={`plan-note mt-xs${late ? ' loud' : ''}`}>{warning}</span>}
-      </button>
-      <div class="cheque-acts"><PillButton label="پاس شد" onClick={pass} /></div>
+        <EditHint />
+      </span>
+      <span class="plan-figure-row mt-m">
+        <FitFigure text={bidi(`${faCompact(tomanOf(cheque.targetRial), 2)} ${moneyUnit()}`)} />
+        <PillButton label="پاس شد" onClick={pass} />
+      </span>
+      {/* The words in ink; the countdown is the colour that confirms them. */}
+      {warning && <span class="plan-note mt-xs">{warning}</span>}
     </div>
   );
 }

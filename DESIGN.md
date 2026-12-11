@@ -248,19 +248,35 @@ Radius scale: field 14 · card 18 · group 22 · sheet 28 · hero 34 · pill ∞
   cap at «بودجه‌ها» (`FutureLanding`, `openFuture`).
 - **A row on آینده leads with what it is**: a budget with its category's disc, a cheque with
   the logo of the bank it draws on (`BankLogo`, 36dp, the disc's slot). Goals and installments
-  have no such mark and lead with their name. A cheque's caution follows the budget's: the
-  sentence in ink, amber on the countdown beside its figure, bold `error` only once the date has
-  passed uncovered. A chip that names a bank carries its logo (`bank-chip`, `Chip(lead = …)`).
+  have no such mark and lead with their name. A cheque's caution is the sentence in ink; the
+  colour that confirms it sits on the countdown, which on آینده follows the date in the line under
+  the name («از بانک سامان • ۱۶ آذر ۱۴۰۵، ۴ روز گذشته», as a calendar row says its state): amber
+  while there is a warning, bold `error` once the date has passed uncovered. The figure's line ends
+  in «پاس شد», an in-place act's 44dp `TONAL` pill — full width, it was the card's biggest thing and a
+  list of cheques read as a column of buttons. (خانه's cheque row keeps the countdown beside its
+  figure: it has no act to make room for.) A chip that names a bank carries its logo (`bank-chip`,
+  `Chip(lead = …)`).
+- **One red per due card** (2026-12 polish): «late» is said in red once, where it can be acted on — a
+  plan's due-row countdown, a cheque's countdown, and only on a bill, which has neither, its
+  sentence (SemiBold, not Bold). Every other caution on the card is words in ink. A plan's bar is
+  what is paid and is never red (`primary`, `tertiary` once paid off); its figure sets what is paid
+  in ink and «از» the whole in `onSurfaceVariant` SemiBold, so «۰ از ۲۴۰ دلار» does not shout. The
+  head's «ویرایش» / «پرداخت‌ها» sits on the name's baseline on every آینده card, not centred on the
+  two-line head.
 - **An installment's card places her in the run** (`InstallmentWindow`, `.inst-window`): under the
   figure, bar and «… قسط مونده» line, three payments — the last paid, quiet, a tick on a muted disc
-  and «پرداخت شد»; the one due, on the paper (`background`, `Radius.field`, 48dp), its ring open in
+  and «پرداخت شد»; the one due, on the tonal pill's wash (`inkWash()` / `--wash`, `Radius.field`,
+  48dp, the others 40dp, `Space.xs` apart; the paper was a black slot in the card on the dark
+  theme), its ring open in
   the calendar's tone and its countdown in the cheque card's words («۳ روز مونده», «فردا», «۲ روز
   گذشته»), with a chevron; the one after, a hairline ring and «بعدی» (or its own countdown once its
   day has come too). Each names itself as the schedule does, «قسط هشتم، ۱۶ آذر». The due row is the
   card's one target of its own and never a tick: it opens the payments sheet, which leads with
   «کدوم تراکنش پرداخت قسط هشتم بود؟», where a transaction or «نقدی یا از جای دیگه دادم» records it.
-  The card's «قسط هشتم: …» line went, since the window says it; behind and paid off stay said in
-  words. A bill has no window: no run to place her in, and its one sentence already says this month
+  The window is wider than the card's text by the rows' `Space.s` inset, so every mark stands in the
+  name's column. The card's «قسط هشتم: …» line went, since the window says it; paid off stays said
+  in words, and behind too once more than one payment is (in ink, their sum) — one payment behind is
+  the due row and the monthly line already. A bill has no window: no run to place her in, and its one sentence already says this month
   and the next.
 - **A plan's sheet asks before it tells** (`PaymentPicker`, `.pay-row`): from every door — the card,
   its due row, the calendar — the question that records the due still open comes first, then
