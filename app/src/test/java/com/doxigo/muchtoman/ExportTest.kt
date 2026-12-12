@@ -297,7 +297,7 @@ class ExportTest {
                 // The voice she chose for her notes is hers; which lines this phone said is not.
                 "quipTone",
                 // Toman or Rial is how she reads every figure; left behind, a restored phone quietly reverts.
-                "showRial",
+                "showRial", "fullAmounts", "analysisSettings", "refundLinks",
                 // So is the size she reads it at.
                 "textSize",
                 // «می‌خوام بخرم»: her list, which nothing could fetch back.
@@ -327,7 +327,7 @@ class ExportTest {
             listOf(
                 "sync_base", "sync_token", "sync_token_at", "sync_device", "sync_member",
                 "sync_scope", "sync_key", "sync_seq", "sync_identity_ok", "sync_share_sms",
-                "sync_rotation", "sync_read",
+                "sync_rotation", "sync_read", "sync_pairing",
             ),
             BACKUP_STRIPPED_META,
         )

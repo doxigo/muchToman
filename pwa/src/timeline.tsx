@@ -8,6 +8,7 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import './timeline.css';
+import { isPurchase, RefundPanel } from './refunds';
 import { bankOfKey, useLedger, ledger } from './derived';
 import type { LedgerView } from './derived';
 import { categoriseAll, categorise, deleteTxn, learnSimilarNow, restoreTxn, setNote } from './ledger';
@@ -70,18 +71,17 @@ export const ledgerMarkFa = (entry: LedgerEntry): string =>
  */
 export function matchesLedgerSearch(entry: LedgerEntry, query: string): boolean {
   const q = searchFold(query);
-  if (!q) return true;
-  if (searchFold(txnTitleFa(entry.txn)).includes(q)) return true;
-  if (searchFold(ledgerCategoryFa(entry)).includes(q)) return true;
-  if (entry.note.trim() && searchFold(entry.note).includes(q)) return true;
-  // Not on manual rows: their bank is the MANUAL placeholder, and matching its fallback name
-  // would sweep every hand-entered row into an unrelated search.
-  if (entry.txn.sourceKind !== 'manual' && searchFold(bankFa(entry.txn.bank)).includes(q)) return true;
-  if (entry.ownerName.trim() && searchFold(entry.ownerName).includes(q)) return true;
-  if (entry.txn.refNo.trim() && searchFold(entry.txn.refNo).includes(q)) return true;
-  const digits = q.replace(/[^0-9]/g, '');
-  return digits !== '' && entry.txn.amountRial != null && String(entry.txn.amountRial).includes(digits);
+  return !q || searchableText(entry).includes(q) || amountMatches(entry, q.replace(/[^0-9]/g, ''));
 }
+
+function searchableText(entry: LedgerEntry, fold = searchFold): string {
+  const bank = entry.txn.sourceKind === 'manual' ? '' : bankFa(entry.txn.bank);
+  return [txnTitleFa(entry.txn), ledgerCategoryFa(entry), entry.note, bank, entry.ownerName, entry.txn.refNo]
+    .map((field) => field ? fold(field) : '').join('\0');
+}
+
+const amountMatches = (entry: LedgerEntry, digits: string) =>
+  digits !== '' && entry.txn.amountRial != null && String(entry.txn.amountRial).includes(digits);
 
 /**
  * What a start leaves out of دفتر and where it comes back. The room's name is held together with a
@@ -116,10 +116,33 @@ export function ledgerRows(
   /** A [memberPicks] id, '' for everyone; an [accountPicks] id — a `txn.accountId` — '' for every account. */
   member = '', account = '',
 ): LedgerEntry[] {
-  return entries.flatMap(splitParts).filter((e) => lensMatches(lens, e) &&
-    (!filter.length || filter.includes(e.categoryId)) &&
-    (!member || e.ownerMemberId === member) && (!account || e.txn.accountId === account) &&
-    matchesLedgerSearch(e, query));
+  return new LedgerSearch(entries).rows(lens, filter, query, member, account);
+}
+
+export class LedgerSearch {
+  private parts: LedgerEntry[];
+  private text: string[] = [];
+
+  constructor(entries: LedgerEntry[]) { this.parts = entries.flatMap(splitParts); }
+
+  rows(lens: Lens, filter: readonly string[], query: string, member = '', account = ''): LedgerEntry[] {
+    const q = searchFold(query);
+    const digits = q.replace(/[^0-9]/g, '');
+    if (lens === 'ALL' && !filter.length && !member && !account && !q) return this.parts;
+    // Bank names, categories and merchants repeat. Bound the cache for unique notes and reference numbers.
+    const folded = new Map<string, string>();
+    const fold = (field: string) => {
+      const known = folded.get(field);
+      if (known !== undefined) return known;
+      const value = searchFold(field);
+      if (folded.size < 256) folded.set(field, value);
+      return value;
+    };
+    return this.parts.filter((e, i) => lensMatches(lens, e) &&
+      (!filter.length || filter.includes(e.categoryId)) &&
+      (!member || e.ownerMemberId === member) && (!account || e.txn.accountId === account) &&
+      (!q || (this.text[i] ??= searchableText(e, fold)).includes(q) || amountMatches(e, digits)));
+  }
 }
 
 /** One way to narrow دفتر beside the categories: whose rows or which account's (Timeline.kt `LedgerPick`). */
@@ -345,16 +368,10 @@ function TimelineScreen() {
   // By id: the picks are rebuilt whenever the ledger is, and a sync landing must not scroll her to the top.
   const memberId = member?.id ?? '';
   const accountId = account?.id ?? '';
-  const visible = useMemo(() => ledgerRows(everything, lens, filter, query, memberId, accountId),
-    [everything, lens, filter, query, memberId, accountId]);
-  const grouped = useMemo(() => {
-    const days = new Map<number, LedgerEntry[]>();
-    for (const e of visible) {
-      const list = days.get(e.txn.day);
-      if (list) list.push(e); else days.set(e.txn.day, [e]);
-    }
-    return [...days].sort((a, b) => b[0] - a[0]);
-  }, [visible]);
+  const index = useMemo(() => new LedgerSearch(everything), [everything]);
+  const visible = useMemo(() => index.rows(lens, filter, query, memberId, accountId),
+    [index, lens, filter, query, memberId, accountId]);
+  const pages = useMemo(() => timelinePages(visible), [visible]);
   const waiting = view.review.length;
 
   // The rows she is holding on to (selectionUi.tsx). Read off every row, so no search or filter
@@ -432,28 +449,100 @@ function TimelineScreen() {
               : <Answer title={LENS_EMPTY_FA[lens]} action="همه رو نشون بده" onAction={() => setLens('ALL')} />
         ) : (
           <div class={`ledger-list${selecting ? ' selecting' : ''}`}>
-            {grouped.map(([day, entries]) => {
-              const refs = entries.map((e) => e.txn.ref);
-              return (
-                <section key={day}>
-                  <DayHeading day={day} today={today} rows={entries}
-                    pick={selecting ? { state: dayPick(picks, refs), toggle: () => setPicked(toggleDay(picks, refs)) } : undefined} />
-                  {/* Ref and category: the parts of a split row share the ref — and the pick, so they light together. */}
-                  {entries.map((e) => (
-                    <TimelineRow key={`${e.txn.ref}:${e.categoryId}`} entry={e} picked={selecting ? picks.has(e.txn.ref) : undefined}
-                      onHold={() => toggle(e.txn.ref)} onClick={() => (selecting ? toggle(e.txn.ref) : openTxn(e.txn.ref))} />
-                  ))}
-                </section>
-              );
-            })}
-            {/* Where the list stops because she chose where it starts — a ledger that simply
-                ends reads as money gone missing. */}
-            {view.health.startsOn > 0 && <p class="ledger-aside">{setAsideFa(view.health.startsOn)}</p>}
+            <TimelineWindow key={JSON.stringify([lens, filter, query, memberId, accountId])}
+              pages={pages} picks={picks} selecting={selecting} today={today} toggle={toggle} startsOn={view.health.startsOn} />
           </div>
         )}
       {summary && <SelectBar summary={summary} />}
     </Screen>
   );
+}
+
+interface DayPart { day: number; header: LedgerEntry[] | null; rows: LedgerEntry[] }
+const PAGE_ROWS = 48;
+
+/** A day can span pages. Its total and selection always cover all of its matches. */
+export function timelinePages(visible: LedgerEntry[]): DayPart[][] {
+  const days = new Map<number, LedgerEntry[]>();
+  for (const e of visible) {
+    const list = days.get(e.txn.day);
+    if (list) list.push(e); else days.set(e.txn.day, [e]);
+  }
+  const pages: DayPart[][] = [];
+  let page: DayPart[] = [];
+  let space = 0;
+  for (const [day, entries] of [...days].sort((a, b) => b[0] - a[0])) {
+    for (let i = 0; i < entries.length;) {
+      if (!space) {
+        pages.push(page = []);
+        space = PAGE_ROWS;
+      }
+      const rows = entries.slice(i, i + space);
+      page.push({ day, header: i ? null : entries, rows });
+      i += rows.length;
+      space -= rows.length;
+    }
+  }
+  return pages;
+}
+
+interface TimelineActions {
+  picks: ReadonlySet<string>; selecting: boolean; today: number; toggle: (ref: string) => void;
+}
+
+function TimelineWindow({ pages, startsOn, ...actions }: TimelineActions & { pages: DayPart[][]; startsOn: number }) {
+  const [limit, setLimit] = useState(1);
+  const more = useRef<HTMLButtonElement>(null);
+  const hasMore = limit < pages.length;
+  useEffect(() => {
+    const button = more.current;
+    if (!button || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) setLimit(limit + 1);
+    }, { rootMargin: '700px' });
+    observer.observe(button);
+    return () => observer.disconnect();
+  }, [limit, hasMore]);
+
+  return <>
+    {pages.slice(0, limit).map((page, i) => <TimelinePage key={i} parts={page} {...actions} />)}
+    {hasMore ? (
+      <button ref={more} type="button" class="pill ledger-pill" onClick={() => setLimit(limit + 1)}>تراکنش‌های بیشتر</button>
+    ) : startsOn > 0 && <p class="ledger-aside">{setAsideFa(startsOn)}</p>}
+  </>;
+}
+
+function TimelinePage({ parts, picks, selecting, toggle, today }: TimelineActions & { parts: DayPart[] }) {
+  const host = useRef<HTMLDivElement>(null);
+  const [height, setHeight] = useState(0);
+  useEffect(() => {
+    const el = host.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) setHeight(0);
+      else if (!el.contains(document.activeElement) && entry.boundingClientRect.height) {
+        setHeight(entry.boundingClientRect.height);
+      }
+    }, { rootMargin: '1000px' });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  return <div ref={host} style={height ? { height } : undefined}>
+    {!height && parts.map(({ day, header, rows }) => {
+      const refs = selecting && header ? header.map((e) => e.txn.ref) : [];
+      return (
+        <section key={day}>
+          {header && <DayHeading day={day} today={today} rows={header}
+            pick={selecting ? { state: dayPick(picks, refs), toggle: () => setPicked(toggleDay(picks, refs)) } : undefined} />}
+          {rows.map((e) => (
+            <TimelineRow key={e.txn.ref + ':' + e.categoryId} entry={e} picked={selecting ? picks.has(e.txn.ref) : undefined}
+              onHold={() => toggle(e.txn.ref)} onClick={() => (selecting ? toggle(e.txn.ref) : openTxn(e.txn.ref))} />
+          ))}
+        </section>
+      );
+    })}
+  </div>;
 }
 
 /** The browser's one door the phone does not need: a bank message she pastes, since nothing here can read her inbox. */
@@ -946,6 +1035,10 @@ function TransactionBody({ entry, view }: { entry: LedgerEntry; view: LedgerView
       <SectionHeading>یادداشت</SectionHeading>
       <div style={{ marginTop: 'var(--m)' }}><NoteField entry={entry} notes={view.notes} categoryId={chosen} /></div>
 
+      {isPurchase(entry) && <>
+        <SectionHeading>برگشت پول</SectionHeading>
+        <RefundPanel purchase={entry} entries={view.entries} />
+      </>}
       <SectionHeading>جزئیات</SectionHeading>
       <div style={{ marginTop: 'var(--m)' }}><DetailsPanel details={transactionDetails(entry)} /></div>
 

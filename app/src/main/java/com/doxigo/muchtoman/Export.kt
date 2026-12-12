@@ -101,6 +101,7 @@ data class BackupPref(val t: String, val v: String)
 data class BackupPayload(
     val prefs: Map<String, BackupPref> = emptyMap(),
     val durableDbB64: String = "",
+    val portable: kotlinx.serialization.json.JsonObject? = null,
 )
 
 /** What [openBackup] hands back: the payload, plus the header for words like «پشتیبان ۳ مرداد». */
@@ -151,7 +152,9 @@ fun sealBackup(
     cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, iv))
     // The header rides outside the encryption, so it rides inside the authentication.
     cipher.updateAAD(headerBytes)
-    val sealed = cipher.doFinal(gzip(BACKUP_JSON.encodeToString(payload).toByteArray(Charsets.UTF_8)))
+    val encoded = BACKUP_JSON.encodeToString(payload).toByteArray(Charsets.UTF_8)
+    require(encoded.size <= MAX_PAYLOAD_BYTES)
+    val sealed = cipher.doFinal(gzip(encoded))
 
     val out = ByteArrayOutputStream(BACKUP_MAGIC.length + 4 + headerBytes.size + sealed.size)
     out.write(BACKUP_MAGIC.toByteArray(Charsets.US_ASCII))

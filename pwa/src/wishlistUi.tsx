@@ -4,6 +4,7 @@
  * price and today, and the commit moves it into her holdings (wishlist.ts moveWanted).
  */
 import { useState } from 'preact/hooks';
+import { PurchasePreview } from './analysisUi';
 import type { AssetType } from './catalog';
 import { CAR_ID } from './cars';
 import { CarPicker, CarSection } from './carsUi';
@@ -35,6 +36,7 @@ function WantedSheet({ typeId, id }: { typeId: string; id: string }) {
   const [labelText, setLabelText] = useState(() => item?.label ?? '');
   const [submitted, setSubmitted] = useState(false);
   const [buying, setBuying] = useState(false);
+  const [preview, setPreview] = useState(false);
   // A car she picked from the market's list: its price is then the amount — see cars.ts.
   const [car, setCar] = useState<CarLink | null>(() => item?.car ?? null);
   const [carToman, setCarToman] = useState<number | null>(() => (item?.car ? item.amount : null));
@@ -116,6 +118,14 @@ function WantedSheet({ typeId, id }: { typeId: string; id: string }) {
               <TextField label="اسم دلخواه" value={labelText} maxLength={32} placeholder="اختیاری"
                 onInput={(v) => setLabelText(v.slice(0, 32))} onEnter={save} />
             </div>
+
+            {draft && draft.amount > 0 && (
+              <div class="analysis-page rp-m">
+                <PillButton label={preview ? 'بستن پیش‌بینی' : 'اگه امروز بخرمش چی؟'}
+                  onClick={() => { blur(); setPreview(!preview); }} />
+                {preview && <PurchasePreview draft={draft} />}
+              </div>
+            )}
 
             <div class="sheet-actions">
               <PillButton voice="primary" block label="ذخیره" onClick={save} />

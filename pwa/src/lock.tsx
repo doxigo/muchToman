@@ -13,7 +13,7 @@ import { useEffect, useRef } from 'preact/hooks';
 import { fromBase64Url, toBase64Url } from './crypto';
 import { LockMark } from './icons';
 import { registerGate } from './nav';
-import { batch, pref, setPref } from './state';
+import { batch, pref, requireSettled, setPref } from './state';
 
 /** False when the device has no biometric and no passcode, or the browser has no WebAuthn — then the lock cannot be offered. */
 export async function lockAvailable(): Promise<boolean> {
@@ -56,13 +56,15 @@ export async function enableLock(): Promise<boolean> {
       },
     }) as PublicKeyCredential | null;
     if (!credential) return false;
+    const id = toBase64Url(new Uint8Array(credential.rawId));
+    if (!id) return false;
+    verifiedId = id;
     batch(() => {
-      setPref('lockCredential', toBase64Url(new Uint8Array(credential.rawId)));
+      setPref('lockCredential', id);
       setPref('lockEnabled', true);
     });
-    // Locked state is session-only (AppVm.setLockEnabled): arming it does not lock her out now.
-    locked = false;
-    return true;
+    await requireSettled();
+    return pref('lockEnabled') && pref('lockCredential') === id;
   } catch (error) {
     console.warn('lock enrol refused', error);
     return false;
@@ -76,67 +78,68 @@ export function disableLock(): void {
     setPref('lockEnabled', false);
     setPref('lockCredential', '');
   });
-  locked = false;
+  verifiedId = null;
 }
 
-let locked: boolean | undefined;
+// A different tab can arm or replace the credential while this tab is in the background.
+let verifiedId: string | null = null;
+export const lockActive = (): boolean => pref('lockEnabled') && (!verifiedId || verifiedId !== pref('lockCredential'));
 /** A platform sheet is up: whatever it does to the page's visibility is not her leaving the app. */
 let prompting = false;
 /** Taps on «باز کردن» the platform turned down since the lock last opened. */
 let refused = 0;
 
 /** Re-renders the app over the lock's change; a no-op batch is the store's own "something moved". */
-function setLocked(next: boolean): void {
-  locked = next;
+function setVerified(id: string | null): void {
+  verifiedId = id;
   batch(() => {});
 }
 
-/**
- * The phone's passcode was removed after the lock went on: every prompt now fails, and the only
- * other way past it — clearing the site's data — deletes the ledger. Nothing is left for the lock
- * to ask for, so it goes off, as on the phone (promptUnlock's onNothingToCheck).
- */
-async function nothingToCheck(): Promise<void> {
-  if (await lockAvailable()) return;
-  disableLock();
-  setLocked(false);
+/** The error boundary can replace the lock screen, so recovery exports need their own check. */
+export async function verifyForRecovery(): Promise<boolean> {
+  if (!pref('lockEnabled')) return true;
+  const id = pref('lockCredential');
+  if (!id || prompting) return false;
+  prompting = true;
+  try {
+    return await verify(id) && pref('lockCredential') === id;
+  } catch {
+    return false;
+  } finally {
+    prompting = false;
+  }
+}
+
+async function verify(id: string): Promise<boolean> {
+  return !!await navigator.credentials.get({
+    publicKey: {
+      challenge: challenge(), rpId: location.hostname,
+      allowCredentials: [{ type: 'public-key', id: fromBase64Url(id) }],
+      userVerification: 'required', timeout: 60_000,
+    },
+  });
 }
 
 export async function unlock(tapped = false): Promise<void> {
   const id = pref('lockCredential');
-  if (prompting || !id) {
-    // A lock with no credential behind it is a lockout, not a lock (a restore never brings one).
-    if (!id) setLocked(false);
-    return;
-  }
-  if (tapped && refused > 1) {
+  if (prompting || (!id && !tapped)) return;
+  if (tapped && (!id || refused > 1)) {
     // Only after two refusals in a row: one is a face that did not read or a sheet closed by accident.
     // The credential may be gone — deleted from the phone's saved passwords, or lost with the
     // browser's data — and the platform cannot say so apart from a cancel. Enrolling a new one
     // still asks for the face or the passcode, so this is the same door, never a way round it;
     // without it a missing passkey would lock her out of her own ledger for good.
-    if (await enableLock()) { refused = 0; setLocked(false); }
-    else await nothingToCheck();
+    if (await enableLock()) { refused = 0; setVerified(pref('lockCredential')); }
     return;
   }
   prompting = true;
   try {
-    const assertion = await navigator.credentials.get({
-      publicKey: {
-        challenge: challenge(),
-        rpId: location.hostname,
-        allowCredentials: [{ type: 'public-key', id: fromBase64Url(id) }],
-        userVerification: 'required',
-        timeout: 60_000,
-      },
-    });
-    if (assertion) { refused = 0; setLocked(false); }
+    if (await verify(id)) { refused = 0; setVerified(id); }
   } catch (error) {
     // Dismissed or failed: the button is there for another go. Only a tap counts — the prompt on
     // arrival can be refused for want of a gesture alone.
     if (tapped) refused++;
     console.warn('unlock refused', error);
-    await nothingToCheck();
   } finally {
     prompting = false;
   }
@@ -145,7 +148,7 @@ export async function unlock(tapped = false): Promise<void> {
 // Leaving the app re-arms the lock, so coming back asks again.
 if (typeof document !== 'undefined') {
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden' && !prompting && pref('lockEnabled') && locked === false) setLocked(true);
+    if (document.visibilityState === 'hidden' && !prompting && verifiedId) setVerified(null);
   });
 }
 
@@ -171,4 +174,4 @@ function LockScreen() {
 }
 
 // State is loaded before the app first renders, so the first read here is the saved preference.
-registerGate({ order: 0, active: () => (locked ??= pref('lockEnabled')), Component: LockScreen });
+registerGate({ order: 0, active: lockActive, Component: LockScreen });

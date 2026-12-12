@@ -196,13 +196,16 @@ export function snapshotDay(
   assetRates: AssetRates, live: Record<string, number>,
   /** Whose rates to keep — today the types on the list; see recordRates. */
   ids: Iterable<string> = list.map((h) => h.typeId),
+  staleIds: string[] = [],
 ): DayRecord | null {
+  const stale = new Set(staleIds);
+  if (list.some((h) => !h.excluded && stale.has(h.typeId))) return null;
   const next = snapshotHistory(history, list, rates, ratesUpdatedAt, now);
   if (!next) return null;
   const usd = rateOf(rates, 'usd');
-  const good = usd !== undefined && usd > 0 && Number.isFinite(usd);
+  const good = !stale.has('usd') && usd !== undefined && usd > 0 && Number.isFinite(usd);
   const day = Math.trunc(now / DAY_MS);
-  return { history: next, rates: good ? recordDay(rateHistory, day, usd) : rateHistory, assets: recordRates(assetRates, ids, live, day) };
+  return { history: next, rates: good ? recordDay(rateHistory, day, usd) : rateHistory, assets: recordRates(assetRates, [...ids].filter((id) => !stale.has(id)), live, day) };
 }
 
 /** How many recent days recordRates keeps every point of: the sheet's 30 days and their edge. */
@@ -523,7 +526,7 @@ function trustedCoinIcon(value: string): string {
 
 /** Everything from the Worker is capped and checked here, field by field, before anything reads it. */
 export function sanitizeRates(raw: unknown, now = Date.now()): Rates {
-  const r = raw as { updatedAt?: unknown; toman?: unknown; coins?: unknown; quips?: unknown } | null;
+  const r = raw as { staleIds?: unknown; updatedAt?: unknown; toman?: unknown; coins?: unknown; quips?: unknown } | null;
   // Where kotlinx would have refused to decode, refuse too.
   if (typeof r !== 'object' || r === null) throw new Error('rates is not an object');
   const rawToman = r.toman ?? {};
@@ -569,7 +572,9 @@ export function sanitizeRates(raw: unknown, now = Date.now()): Rates {
     (r.updatedAt as number) <= now + MAX_FUTURE_CLOCK_SKEW_MS ? r.updatedAt as number : 0;
   // Judged apart from the prices, and never able to fail them: a malformed line is dropped here.
   const quips = sanitizeQuips(r.quips);
-  return { updatedAt, toman: Object.fromEntries(toman), coins, ...(quips ? { quips } : {}) };
+  const stale = new Set(Array.isArray(r.staleIds) ? r.staleIds : []);
+  const staleIds = toman.map(([id]) => id).filter((id) => stale.has(id));
+  return { updatedAt, ...(staleIds.length ? { staleIds } : {}), toman: Object.fromEntries(toman), coins, ...(quips ? { quips } : {}) };
 }
 
 /** What `readLimited` throws past its cap: the sender's doing, never the connection's. */
@@ -816,7 +821,7 @@ export function recordSnapshot(countedBefore?: Totals, now = Date.now()): void {
     // «به دلار» card reads the total in, so their comparison has a day to start from (Wishlist.kt recordedRateIds).
     // And the units a savings goal can be counted in day by day: the chips' always, and her goals' own.
     pref('assetRates'), rates?.toman ?? {}, [...[...list, ...pref('wanted')].map((h) => h.typeId), ...LENS_UNITS.map((u) => u.id),
-      ...INSTALLMENT_UNIT_CHIPS, ...rows('goals').filter((g) => !g.deleted && g.kind === 'save' && !!g.unitId).map((g) => g.unitId!)]);
+      ...INSTALLMENT_UNIT_CHIPS, ...rows('goals').filter((g) => !g.deleted && g.kind === 'save' && !!g.unitId).map((g) => g.unitId!)], rates?.staleIds);
   const next = day?.history ?? base;
   if (!sameRecord(next, history)) setPref('history', next);
   if (day && !sameRecord(day.rates, pref('rateHistory'))) setPref('rateHistory', day.rates);

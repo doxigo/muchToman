@@ -22,7 +22,7 @@ import type { FamilyMember, LedgerEntry, ManualTxn, Publication } from './model'
 import { batch, pref, put, putAll, row, rows, setPref, settled, subscribe, useData } from './state';
 import {
   AVATAR_B64_MAX, AVATAR_PHOTO_PREFIX, AVATAR_PX, NoInviteKeyError, SyncHttpError, claimHousehold, cleanMemberName, invite, joinHousehold,
-  leaveFamily as leaveHousehold, loadSession, localRefOfFamilyTxn, pairingCase, pairingUrl, rejoinHousehold,
+  leaveFamily as leaveHousehold, loadSession, recoverPendingPairing, localRefOfFamilyTxn, pairingCase, pairingUrl, rejoinHousehold,
   listDevices, removeFamilyMember, renewHousehold, safeExcludedCategoryIds, sessionRejected, setSyncPref, syncErrorFa, syncNow, syncPref,
   unnamedDevices,
 } from './sync';
@@ -190,6 +190,7 @@ export function loadFamily(): Promise<void> {
       // Left unmarked, so it runs again next load; nothing old is ever deleted by it.
       console.error('family migration failed', error);
     }
+    await recoverPendingPairing().catch(() => {});
     refreshFamily(await loadSession());
     subscribe(tellLedger);
     addEventListener('online', () => requestFamilySync(true));
@@ -654,7 +655,7 @@ const ownAssets = (familyExcluded: string[]): AssetShareItem[] => assetShareItem
 );
 
 /** What goes to the family: minus the banks she keeps out of it. */
-const sharedAssets = (): AssetShareItem[] => ownAssets(syncPref('syncExcludedBanks'));
+export const sharedAssets = (): AssetShareItem[] => ownAssets(syncPref('syncExcludedBanks'));
 
 /**
  * What each member has right now, for the spreadsheet's «موجودی» lines (Csv.kt `csvBalances`): hers

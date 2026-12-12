@@ -2,17 +2,11 @@
  * Everything between the stored rows and the `LedgerEntry[]` every screen reads — Derived.kt,
  * with derived.db replaced by memory.
  *
- * The phone keeps a second database of parsed rows because it has thousands of messages and a
- * launch to survive. The browser has a few hundred pasted ones, so the whole derive — read every
- * message, link, classify, name — is one pure function run again whenever anything changes. That
- * keeps the phone's best property for free: nothing downstream can disagree with the rows it was
- * derived from, because there is no stored copy to drift.
- *
- * ponytail: full re-derive whenever one of the ledger's inputs changes. Cache parseToRows per source id if a profile
- * ever shows it; a household's paste history is milliseconds today.
+ * The browser keeps parsed rows only as long as it keeps their source. It recomputes links,
+ * classifications and balances together when an input changes.
  */
 import { useEffect, useState } from 'preact/hooks';
-import { bidi, faAgo, faNumber } from './format';
+import { bidi, faAgo, faDate, faNumber, showRial } from './format';
 import { DAY_MS, jalaliMonthStart, tehranDay } from './jalali';
 import { findLinks, hiddenRefs, transferRefs } from './links';
 import type { LinkCandidate } from './links';
@@ -252,6 +246,61 @@ function typedOnto(existing: Account | undefined, t: Txn): Account | undefined {
 /** The id of the tombstone [forgetAccount] leaves: nothing at or before its `at` counts for that account. */
 export const forgetMarkId = (key: string): string => `forget:${key}`;
 
+export interface BalanceDiscrepancy { at: number; calculatedRial: number; reportedRial: number }
+interface RunningBalance { floor: number; lastAt: number; rial: number | null; moved: boolean }
+
+/** Reconciliation.kt. Compare consecutive bank statements using the full ledger, newest first. */
+export function balanceDiscrepancies(entries: readonly LedgerEntry[], anchors: readonly BalanceAnchor[]) {
+  const balances = new Map<string, RunningBalance>();
+  const result = new Map<string, BalanceDiscrepancy>();
+  for (const a of anchors) {
+    if (a.deleted && a.id !== forgetMarkId(a.accountId)) continue;
+    if (a.at >= (balances.get(a.accountId)?.floor ?? -Infinity)) {
+      balances.set(a.accountId, { floor: a.at, lastAt: a.at, rial: a.deleted ? null : a.balanceRial, moved: false });
+    }
+  }
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const { txn: t, duplicate } = entries[i];
+    if (duplicate || t.sourceKind !== 'sms' || !t.ref.startsWith('s:')) continue;
+    const key = t.accountId;
+    let b = balances.get(key);
+    if (!b) {
+      b = { floor: -Infinity, lastAt: -Infinity, rial: null, moved: false };
+      balances.set(key, b);
+    }
+    if (t.at <= b.floor) continue;
+    if (t.at === b.lastAt) {
+      result.delete(key);
+      b.rial = null;
+      continue;
+    }
+    b.lastAt = t.at;
+    if (t.signedRial != null) {
+      if (b.rial != null) {
+        b.rial += t.signedRial;
+        if (Math.abs(b.rial) > MAX_PLAUSIBLE_RIAL) b.rial = null;
+      }
+      b.moved = true;
+    } else if (t.direction != null || t.amountRial != null) b.rial = null;
+    if (t.balanceRial == null) continue;
+    if (b.moved && b.rial != null && b.rial !== t.balanceRial) {
+      result.set(key, { at: t.at, calculatedRial: b.rial, reportedRial: t.balanceRial });
+    } else result.delete(key);
+    b.rial = t.balanceRial;
+    b.moved = false;
+  }
+  return result;
+}
+
+export const BALANCE_DISCREPANCY_FA = 'مانده‌ی بانک با دفتر نمی‌خونه.';
+
+export function balanceExplanationFa({ at, calculatedRial, reportedRial }: BalanceDiscrepancy): string {
+  const rial = showRial() || calculatedRial % 10 !== 0 || reportedRial % 10 !== 0;
+  const amount = (v: number) => rial ? `${faNumber(v)} ریال` : `${faNumber(v / 10)} تومان`;
+  return `طبق تراکنش‌های دفتر، مانده‌ی ${faDate(tehranDay(at))} باید ${amount(calculatedRial)} می‌شد، ` +
+    `ولی بانک ${amount(reportedRial)} اعلام کرد. ممکنه پیامکی جا افتاده باشه یا کارمزد جدا حساب شده باشه. موجودی رو با بانک چک کن.`;
+}
+
 /** The bank an account key is at: `MELLAT` for `MELLAT` and for `MELLAT:0457`. */
 export const bankOfKey = (key: string): string => key.split(':')[0];
 
@@ -415,6 +464,7 @@ export interface LedgerView {
   notes: NoteUse[];
   health: LedgerHealth;
   bankAccounts: BankAccountView[];
+  discrepancies: Map<string, BalanceDiscrepancy>;
   bankTotalRial: number;
   /** The whole ledger, the start notwithstanding — goals and installments read money that exists. */
   allEntries: LedgerEntry[];
@@ -430,6 +480,26 @@ export interface LedgerView {
 const bySortThenName = (a: Category, b: Category): number =>
   a.sort - b.sort || (a.nameFa < b.nameFa ? -1 : a.nameFa > b.nameFa ? 1 : 0);
 
+function filingView(entries: LedgerEntry[], now: number) {
+  return {
+    review: entries.filter((e) => e.needsReview && !e.duplicate && !e.transfer)
+      .sort((a, b) => (b.txn.amountRial ?? 0) - (a.txn.amountRial ?? 0)),
+    categoryUse: categoryUseOf(entries, tehranDay(now)),
+    notes: noteUseOf(entries),
+  };
+}
+
+const parsed = new WeakMap<Source, { id: string; bank: string; body: string; at: number; rows: Txn[] }>();
+function sourceRows(source: Source, now: number): Txn[] {
+  const { id, bank, body } = source;
+  const at = clampAt(source.at, now);
+  const cached = parsed.get(source);
+  if (cached && cached.id === id && cached.bank === bank && cached.body === body && cached.at === at) return cached.rows;
+  const rows = parseToRows(source, now);
+  parsed.set(source, { id, bank, body, at, rows });
+  return rows;
+}
+
 /** The ledger, from the stored rows — derive() and ledgerEntries() in one, pure. */
 export function ledgerView(input: DeriveInput, startsOn = 0): LedgerView {
   const started = performance.now();
@@ -441,11 +511,11 @@ export function ledgerView(input: DeriveInput, startsOn = 0): LedgerView {
   const hiddenByHer = new Set(ofKind(DecisionKind.HIDE).map((d) => d.ref));
   const pinned = new Map(ofKind(DecisionKind.CATEGORY).filter((d) => d.value != null).map((d) => [d.ref, d.value!]));
   // The sender key a sender-keyed rule holds a row against: for a pasted message, the bank she picked.
-  const addrKeys = new Map(input.sources.map((s) => [s.id, s.bank]));
+  const addrKeys = new Map(input.sources.map((s) => [s.id, s.addrKey ?? s.bank]));
   const rules = input.rules.filter((r) => !r.deleted);
 
   const family = input.familyTxns.filter((f) => !f.deleted);
-  const read = assignAccounts(input.sources.flatMap((s) => parseToRows(s, now)));
+  const read = assignAccounts(input.sources.flatMap((s) => sourceRows(s, now)));
   // Her answer and the bank's arithmetic say which way the money went before anything files or
   // links a row — see settleDirections.
   const turned = new Map(ofKind(DecisionKind.DIRECTION).map((d) => [d.ref, d.value]));
@@ -529,10 +599,7 @@ export function ledgerView(input: DeriveInput, startsOn = 0): LedgerView {
     managedCategories: everyCategory,
     marks,
     mineId,
-    review: kept.filter((e) => e.needsReview && !e.duplicate && !e.transfer)
-      .sort((a, b) => (b.txn.amountRial ?? 0) - (a.txn.amountRial ?? 0)),
-    categoryUse: categoryUseOf(kept, tehranDay(now)),
-    notes: noteUseOf(kept),
+    ...filingView(kept, now),
     health: {
       oldestDay: least(kept.map((e) => e.txn.day)),
       transactionCount: kept.length,
@@ -546,6 +613,7 @@ export function ledgerView(input: DeriveInput, startsOn = 0): LedgerView {
       months: monthCounts(own),
     },
     bankAccounts,
+    discrepancies: balanceDiscrepancies(entries, input.anchors),
     bankTotalRial: bankTotal(bankAccounts),
     allEntries: entries,
     links,
@@ -567,7 +635,49 @@ export function setMineId(mineId: string, sharesSms = false, excludedBanks: read
 }
 export const mineId = (): string => session.mineId;
 
-let memo: { key: string; view: LedgerView } | null = null;
+/** Only positive category pins can bypass the parser, linking and balance passes. */
+export function refreshCategoryPins(
+  view: LedgerView, previous: ReadonlyMap<string, Decision>, decisions: readonly Decision[],
+  members: readonly FamilyMember[], now: number,
+): LedgerView | null {
+  const started = performance.now();
+  const pins = new Map<string, Decision>();
+  let additions = 0;
+  for (const d of decisions) {
+    const old = previous.get(d.id);
+    if (old === d) continue;
+    if (d.kind !== DecisionKind.CATEGORY || d.deleted || !d.value ||
+        (old && (old.kind !== d.kind || old.ref !== d.ref))) return null;
+    if (!old) additions++;
+    pins.set(d.ref, d);
+  }
+  if (!pins.size || previous.size + additions !== decisions.length) return null;
+  const names = new Map(view.managedCategories.map((c) => [c.id, c.nameFa]));
+  const editors = new Map(members.filter((m) => !m.deleted).map((m) => [m.id, m.name]));
+  const replacements = new Map<string, LedgerEntry>();
+  for (const entry of view.allEntries) {
+    // Future timestamps are clamped to the clock on a full read.
+    if (entry.txn.at > (view.health.derivedAt ?? now)) return null;
+    const pin = pins.get(entry.txn.ref);
+    if (!pin) continue;
+    if (entry.transfer || entry.split?.length) return null;
+    const filed = classify(entry.txn, [], pin.value);
+    replacements.set(entry.txn.ref, {
+      ...entry, categoryId: filed.categoryId, categoryFa: names.get(filed.categoryId) ?? 'دسته‌بندی نشده',
+      confidence: filed.confidence, needsReview: filed.needsReview, transfer: filed.categoryId === CAT_TRANSFER,
+      categoryEditorName: editors.get(pin.memberId) ?? '',
+    });
+  }
+  if (replacements.size !== pins.size) return null;
+  const replace = (e: LedgerEntry) => replacements.get(e.txn.ref) ?? e;
+  const entries = view.entries.map(replace);
+  return {
+    ...view, entries, allEntries: view.allEntries.map(replace), ...filingView(entries, now),
+    health: { ...view.health, derivedAt: now, deriveMs: Math.round(performance.now() - started) },
+  };
+}
+
+let memo: { key: string; decisionVersion: number; decisions: Map<string, Decision>; view: LedgerView } | null = null;
 
 /** Every table `ledger()` hands to `ledgerView`. A table added there and not here is a ledger that goes stale. */
 export const LEDGER_TABLES = ['sources', 'manual', 'familyTxns', 'familyMembers', 'decisions', 'links', 'categories', 'rules', 'anchors'] as const;
@@ -575,14 +685,19 @@ export const LEDGER_TABLES = ['sources', 'manual', 'familyTxns', 'familyMembers'
 /** The ledger as the store holds it now, derived once per change to its own inputs and shared by every reader. */
 export function ledger(): LedgerView {
   const now = Date.now();
-  const key = [...LEDGER_TABLES.map(tableVersion), JSON.stringify(pref('disabledBanks')), pref('ledgerStartsOn'), sessionVersion, tehranDay(now)].join(':');
-  if (memo?.key === key) return memo.view;
-  const view = ledgerView({
+  const key = [...LEDGER_TABLES.filter((t) => t !== 'decisions').map(tableVersion),
+    JSON.stringify(pref('disabledBanks')), pref('ledgerStartsOn'), sessionVersion, tehranDay(now)].join(':');
+  const decisionVersion = tableVersion('decisions');
+  if (memo?.key === key && memo.decisionVersion === decisionVersion) return memo.view;
+  const decisions = rows('decisions');
+  const familyMembers = rows('familyMembers');
+  const updated = memo?.key === key ? refreshCategoryPins(memo.view, memo.decisions, decisions, familyMembers, now) : null;
+  const view = updated ?? ledgerView({
     sources: rows('sources'),
     manual: rows('manual'),
     familyTxns: rows('familyTxns'),
-    familyMembers: rows('familyMembers'),
-    decisions: rows('decisions'),
+    familyMembers,
+    decisions,
     links: rows('links'),
     categories: rows('categories'),
     rules: rows('rules'),
@@ -591,7 +706,7 @@ export function ledger(): LedgerView {
     disabledBanks: pref('disabledBanks'),
     now,
   }, pref('ledgerStartsOn'));
-  memo = { key, view };
+  memo = { key, decisionVersion, decisions: new Map(decisions.map((d) => [d.id, d])), view };
   return view;
 }
 

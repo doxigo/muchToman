@@ -548,6 +548,9 @@ const PULL = "the toast after a pull to refresh; the PWA has no pull, its sync r
 
 /** Copy the app shows that the PWA has no place for, by AGENTS.md's exceptions, with why. */
 const ANDROID_ONLY: Record<string, string> = {
+  'پیش‌نمایش آماده نشد. دوباره امتحان کن.': 'Android reads preview data asynchronously from Room. The browser has the rows in memory.',
+  'در حال آماده‌سازی...': 'Only Android waits for a database read before showing the sharing preview.',
+  'یه پشتیبان رمزدار بساز که توی مرورگر هم باز بشه. روی آیفون «بازگردانی از پشتیبان» رو بزن.': 'Android offers an extra SQLite plus browser export. Browser exports are already portable.',
   // AppVm.kt
   'پشتیبان ساخته شد. اگه فایل پشتیبان قبلی هنوز هست، پاکش کن.': OTP,
   'مورد تازه‌ای از خانواده نبود.': PULL,

@@ -19,7 +19,7 @@ import {
 } from './data';
 import { CAR_ID } from './cars';
 import { CarPicker, CarSection } from './carsUi';
-import { bankCaptionFa, bankStaleDays, bankStaleFa, bankSwitchFa, useLedger } from './derived';
+import { BALANCE_DISCREPANCY_FA, balanceExplanationFa, bankCaptionFa, bankStaleDays, bankStaleFa, bankSwitchFa, useLedger } from './derived';
 import type { BankAccountView } from './derived';
 import { Acts, BinPair, SheetActs } from './editsUi';
 import { adjustOutcomeFa, adjustedField, bidi, faAgo, faCompact, faHeld, faNumber, faWords, faWordsToman, fieldNumber, parseAmount, tomanOf, trimNumber, moneyUnit, shownOf, tomanOfShown, showRial, today } from './format';
@@ -677,7 +677,7 @@ function BankSheet() {
       <div class="home-sheet">
         <SheetTitle>حساب‌های بانکی</SheetTitle>
         <div class="band holdings bank-band">
-          {view.bankAccounts.map((acc) => <BankRow key={acc.key} account={acc} now={now} />)}
+          {view.bankAccounts.map((acc) => <BankRow key={acc.key} account={acc} now={now} mismatch={view.discrepancies.has(acc.key)} />)}
         </div>
       </div>
     </Sheet>
@@ -688,7 +688,7 @@ function BankSheet() {
  * One account: the asset row's anatomy, the bank's logo in the icon's slot. Out of the total — switched
  * off, or never anchored — reads as a set-aside holding does: logo dimmed, ink muted, figure struck.
  */
-function BankRow({ account, now }: { account: BankAccountView; now: number }) {
+function BankRow({ account, now, mismatch }: { account: BankAccountView; now: number; mismatch: boolean }) {
   const counted = !account.disabled && account.anchored;
   return (
     // The sheet goes as the page comes (nav.openPage), so back from the page lands where the sheet opened.
@@ -701,6 +701,7 @@ function BankRow({ account, now }: { account: BankAccountView; now: number }) {
             <span class="ends"><RowAmount toman={tomanOf(account.balanceRial)} struck={!counted} unit={moneyUnit()} class={counted ? '' : 'off'} /></span>
           </span>
           <BankCaption account={account} now={now} />
+          {mismatch && <span class="bank-caption"><span class="quiet">{BALANCE_DISCREPANCY_FA}</span></span>}
         </span>
       </span>
     </button>
@@ -753,6 +754,7 @@ function BankAccountPage({ accountKey }: { accountKey: string }) {
   // Raised by a save tap with nothing typed: the field's own words only speak over a malformed figure.
   const [missingDraft, setMissingDraft] = useState(false);
   const account = view.bankAccounts.find((a) => a.key === accountKey);
+  const discrepancy = view.discrepancies.get(accountKey);
   // Forgotten from its own foot, which closes this page with it.
   if (!account) return null;
   const counted = !account.disabled && account.anchored;
@@ -781,6 +783,7 @@ function BankAccountPage({ accountKey }: { accountKey: string }) {
       <BankFigure toman={toman} struck={!counted} />
       {words && <p class="bank-words">{words}</p>}
       <BankCaption account={account} now={now} page />
+      {discrepancy && <p class="bank-doubt">{balanceExplanationFa(discrepancy)}</p>}
       {!account.trusted && (
         <p class="bank-doubt">
           {!account.anchored

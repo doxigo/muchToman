@@ -15,7 +15,6 @@ beforeEach(async () => {
   get.mockReset();
   vi.stubGlobal('location', { hostname: 'example.test' });
   vi.stubGlobal('navigator', { credentials: { create, get } });
-  // Without it nothingToCheck concludes the device has no lock and turns it off after one refusal.
   vi.stubGlobal('PublicKeyCredential', { isUserVerifyingPlatformAuthenticatorAvailable: async () => true });
   state = await import('../src/state');
   lock = await import('../src/lock');
@@ -38,6 +37,33 @@ describe('the lock', () => {
     await lock.enableLock();
     const { prefs } = await (await import('../src/backup')).browserPayload();
     for (const key of ['lockUser', 'lockCredential', 'lockEnabled']) expect(prefs).not.toHaveProperty(key);
+  });
+
+  it('does not trust a different credential arriving from another tab', async () => {
+    await lock.enableLock();
+    expect(lock.lockActive()).toBe(false);
+    state.setPref('lockCredential', 'BAUG');
+    expect(lock.lockActive()).toBe(true);
+    get.mockResolvedValue({});
+    await lock.unlock();
+    expect(lock.lockActive()).toBe(false);
+    state.setPref('lockCredential', '');
+    expect(lock.lockActive()).toBe(true);
+    state.setPref('lockEnabled', false);
+    expect(lock.lockActive()).toBe(false);
+  });
+
+  it('keeps the lock and refuses recovery exports during an authenticator outage', async () => {
+    await lock.enableLock();
+    vi.stubGlobal('PublicKeyCredential', { isUserVerifyingPlatformAuthenticatorAvailable: async () => false });
+    get.mockRejectedValue(new DOMException('unavailable', 'NotAllowedError'));
+    await lock.unlock(true);
+    expect(state.pref('lockEnabled')).toBe(true);
+    expect(await lock.verifyForRecovery()).toBe(false);
+    get.mockResolvedValue({});
+    expect(await lock.verifyForRecovery()).toBe(true);
+    state.setPref('lockCredential', '');
+    expect(await lock.verifyForRecovery()).toBe(false);
   });
 
   it('a single refused tap asks for the same passkey again', async () => {

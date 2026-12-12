@@ -118,6 +118,7 @@ private const val META_PARSER_VER = "parser_ver"
 private const val META_DERIVED_AT = "derived_at"
 private const val META_DERIVE_MS = "derive_ms"
 private const val META_APPLIED_FAMILY_REVISION = "applied_family_revision"
+private const val META_APPLIED_LOCAL_REVISION = "applied_local_revision"
 private val derivationGate = Mutex()
 
 /**
@@ -261,6 +262,9 @@ interface TxnDao {
 
     @Query("SELECT COUNT(*) FROM txn")
     suspend fun count(): Int
+
+    @Query("SELECT COUNT(*) FROM txn WHERE ref IN (:refs)")
+    suspend fun countRefs(refs: List<String>): Int
 
     @Query("SELECT * FROM txn ORDER BY at DESC LIMIT :limit")
     suspend fun newest(limit: Int): List<Txn>
@@ -517,8 +521,8 @@ fun transferLegs(links: List<LinkCandidate>, family: List<FamilyTxn>): Set<Strin
  * same `sms_source` must produce byte-identical rows, and that property is what makes shipping
  * a parser fix a thing you can do on a Tuesday. About 8,000 rows land in well under a second.
  *
- * Cancelled half way it simply never writes [META_PARSER_VER], so the next launch derives again.
- * Correct by construction rather than by bookkeeping.
+ * The applied revisions commit with the rows. A local write that lands during this rebuild
+ * remains pending, as does a write followed by process death before the rebuild completes.
  *
  * ponytail: full rebuild every time. Add an incremental path when sms_source passes ~50k rows
  * or measured rebuild time passes ~2s — [META_DERIVE_MS] records the real trigger.
@@ -530,6 +534,7 @@ suspend fun derive(
     now: Long = System.currentTimeMillis(),
 ): Int = derivationGate.withLock {
     val started = System.currentTimeMillis()
+    val localRevision = durable.meta().get(LOCAL_LEDGER_REVISION) ?: "0"
     val familyRevision = durable.meta().get(META_SYNC_DERIVE_REVISION) ?: "0"
     val sources = durable.smsSource().allOldestFirst()
     // The frozen sender key of each message, for sender-keyed rules: it lives on the message
@@ -546,54 +551,54 @@ suspend fun derive(
     val rules = durable.rules().active()
     val verdicts = durable.linkDecisions().all()
 
-    var written = 0
+    // Finish durable reads before locking derived.db. A filing can read links while it
+    // holds a durable transaction, so acquiring these locks in reverse order can deadlock.
+    val hers = settleDirections(
+        assignAccounts(sources.flatMap { parseToRows(it, extra, now) }) + durable.manual().all().map(::manualToRow),
+        durable.decisions().ofKind(DecisionKind.DIRECTION).associate { it.ref to it.value },
+    )
+    val familyRecords = durable.familyTxns().all()
+    val family = familyRecords.map { familyToRow(it, now) }
+    // Link before dropping hidden rows, so deleting a message also hides its duplicate.
+    val links = findLinks(hers + family, verdicts)
+    val dropped = hiddenByHer + hiddenRefs(links.filter { it.aRef in hiddenByHer || it.bRef in hiddenByHer })
+    val all = hers.filterNot { it.ref in dropped } + family
+    val transfers = transferLegs(links, familyRecords)
+    val classes = all.map { classify(it, rules, pinned[it.ref], transfers, addrKeys[it.srcHash]) }
     derived.withTransaction {
         derived.txn().deleteAll()
         derived.classes().deleteAll()
         derived.links().deleteAll()
-
-        // Typed in here, or on the iPhone and synced across. From this line down nothing
-        // distinguishes them from a message — they classify, link and report identically.
-        val hers = settleDirections(
-            assignAccounts(sources.flatMap { parseToRows(it, extra, now) }) + durable.manual().all().map(::manualToRow),
-            durable.decisions().ofKind(DecisionKind.DIRECTION).associate { it.ref to it.value },
-        )
-        val familyRecords = durable.familyTxns().all()
-        val family = familyRecords.map(::familyToRow)
-
-        // Linked with the rows she deleted still in, and only then are they dropped. Dropped
-        // first, the pair a deleted row belonged to was never found: the echo of a message she
-        // deleted came back as a second spend of its own, and deleting one leg of a transfer
-        // turned the other into income. The echo goes with the row she deleted — it was only
-        // ever a copy of it.
-        val links = findLinks(hers + family, verdicts)
-        val dropped = hiddenByHer + hiddenRefs(links.filter { it.aRef in hiddenByHer || it.bRef in hiddenByHer })
-        val all = hers.filterNot { it.ref in dropped } + family
         for (chunk in all.chunked(500)) derived.txn().insertAll(chunk)
-        written = all.size
         derived.links().putAll(links)
-
-        val transfers = transferLegs(links, familyRecords)
-        derived.classes().putAll(
-            all.map { classify(it, rules, pinned[it.ref], transfers, addrKeys[it.srcHash]) }
-        )
+        derived.classes().putAll(classes)
+        derived.meta().put(LedgerMeta(META_APPLIED_LOCAL_REVISION, localRevision))
         derived.meta().put(LedgerMeta(META_APPLIED_FAMILY_REVISION, familyRevision))
+        derived.meta().put(LedgerMeta(META_PARSER_VER, PARSER_VERSION.toString()))
+        derived.meta().put(LedgerMeta(META_DERIVED_AT, now.toString()))
+        derived.meta().put(LedgerMeta(META_DERIVE_MS, (System.currentTimeMillis() - started).toString()))
     }
-    derived.meta().put(LedgerMeta(META_PARSER_VER, PARSER_VERSION.toString()))
-    derived.meta().put(LedgerMeta(META_DERIVED_AT, now.toString()))
-    derived.meta().put(LedgerMeta(META_DERIVE_MS, (System.currentTimeMillis() - started).toString()))
-    written
+    all.size
 }
 
 /**
- * One category she picked, laid on its row as [derive] would lay it. A pinned row is filed by
- * the pin alone (see [classify]) and no other row reads it, so a plain pick need not re-read
- * every message she has. False when the row is not there to pin — the caller derives instead.
+ * Plain pins change only their own rows. Advance the marker only from the revision immediately
+ * before this edit. Otherwise a pin could acknowledge an unrelated, unfinished rebuild.
  */
-suspend fun pinClass(derived: DerivedDb, txn: Txn, categoryId: String): Boolean = derivationGate.withLock {
-    if (derived.classes().forRef(txn.ref) == null) return@withLock false
-    derived.classes().putAll(listOf(classify(txn, emptyList(), pinned = categoryId)))
-    true
+internal suspend fun pinClasses(
+    derived: DerivedDb,
+    assignments: List<Pair<LedgerEntry, String>>,
+    revision: Long,
+): Boolean = derivationGate.withLock {
+    derived.withTransaction {
+        val applied = derived.meta().get(META_APPLIED_LOCAL_REVISION)?.toLongOrNull() ?: return@withTransaction false
+        if (applied + 1 != revision || needsDerive(derived)) return@withTransaction false
+        val refs = assignments.map { it.first.txn.ref }
+        if (refs.chunked(500).any { derived.txn().countRefs(it) != it.size }) return@withTransaction false
+        derived.classes().putAll(assignments.map { (entry, id) -> classify(entry.txn, emptyList(), pinned = id) })
+        derived.meta().put(LedgerMeta(META_APPLIED_LOCAL_REVISION, revision.toString()))
+        true
+    }
 }
 
 /**
@@ -605,6 +610,8 @@ suspend fun pinClass(derived: DerivedDb, txn: Txn, categoryId: String): Boolean 
 suspend fun needsDerive(derived: DerivedDb, durable: DurableDb? = null): Boolean {
     if (derived.meta().get(META_PARSER_VER)?.toIntOrNull() != PARSER_VERSION) return true
     if (durable == null) return false
+    val local = durable.meta().get(LOCAL_LEDGER_REVISION) ?: "0"
+    if (derived.meta().get(META_APPLIED_LOCAL_REVISION) != local) return true
     val required = durable.meta().get(META_SYNC_DERIVE_REVISION) ?: "0"
     val applied = derived.meta().get(META_APPLIED_FAMILY_REVISION) ?: "0"
     return required != applied
@@ -715,6 +722,8 @@ data class LedgerView(
     val mineId: String = "",
     val ready: Boolean = false,
     val health: LedgerHealth = LedgerHealth(),
+    val manualBankRows: List<Txn> = emptyList(),
+    val discrepancies: Map<String, BalanceDiscrepancy> = emptyMap(),
 ) {
     /**
      * Everything she actually has to answer, biggest first.
@@ -722,8 +731,7 @@ data class LedgerView(
      * Uncapped on purpose: this list is both the deck and the number on the tab badge, and a
      * badge that reads 12 against a backlog of 67 is telling her something false about her own
      * ledger. The deck is finishable because she can close it at any card, not because the
-     * count was trimmed to look finishable. The only ceiling left is the [ledgerEntries] window
-     * — anything older than the newest 300 transactions is not loaded, so it cannot be counted.
+     * count was trimmed to look finishable.
      */
     val review: List<LedgerEntry> by lazy {
         entries.filter { it.needsReview && !it.duplicate && !it.transfer }
@@ -907,6 +915,10 @@ suspend fun ledgerView(
     val links = installmentLinks(durable.decisions().ofKind(DecisionKind.INSTALLMENT), active)
     return LedgerView(
         entries = kept,
+        manualBankRows = ledger.entries.mapNotNull { e ->
+            e.txn.takeIf { it.ref.startsWith("m:") && it.accountId != "MANUAL" }
+        },
+        discrepancies = balanceDiscrepancies(ledger.entries, durable.anchors().all()),
         categories = ledger.categories,
         managedCategories = ledger.managedCategories,
         // SAVE by name, not «everything but a cap»: an installment is a row of this table too.

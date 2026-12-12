@@ -42,7 +42,7 @@ export default defineConfig({
   build: { target: 'es2022', rollupOptions: { output: { manualChunks: undefined } } },
   // `SYNC_PROXY=https://sync.muchtoman.com vite preview`: this build, joined to a real household.
   // A proxy rather than a cross-origin base, because the page's CSP is connect-src 'self'.
-  preview: process.env.SYNC_PROXY ? { proxy: { '/v1': { target: process.env.SYNC_PROXY, changeOrigin: true } } } : {},
+  preview: process.env.SYNC_PROXY ? { proxy: { '/v1': { target: process.env.SYNC_PROXY, changeOrigin: true } } } : { proxy: {} },
   // The dev server stands in for the sync Worker's public proxies, so prices and wallet balances
   // are real while working on screens. The household API is never proxied here.
   server: {

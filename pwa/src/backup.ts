@@ -11,18 +11,17 @@
  * is AES-256-GCM over a gzip of one JSON payload; the key is PBKDF2-HMAC-SHA256 from a passphrase
  * she picks in the moment and that is never written anywhere.
  *
- * What differs is the payload. The phone's is its SQLite file; the browser's is its own tables as
- * JSON — `{ pwa: 1, prefs, tables }` — because that is what it has. Neither side can read the
- * other's, and each says so in words when handed the other's file rather than failing mute.
+ * Android's transfer option adds the browser payload alongside SQLite inside the same envelope.
  */
 import { fromBase64, toBase64 } from './crypto';
-import { faDate } from './format';
+import { faDate, faNumber } from './format';
 import { tehranDay } from './jalali';
+import { assignAccounts, parseToRows } from './sms';
 import { TABLES } from './model';
 import type { Prefs, TableName } from './model';
 import { setPref, snapshot, replaceAll, settled } from './state';
 import type { Snapshot } from './state';
-import { loadSession } from './sync';
+import { loadSession, withFamilySync } from './sync';
 
 export const BACKUP_MAGIC = 'MTBAK1';
 export const BACKUP_FORMAT_VERSION = 1;
@@ -210,11 +209,35 @@ export async function openBackup(bytes: Uint8Array<ArrayBuffer>, passphrase: str
     if (payload == null || typeof payload !== 'object') throw new Error('shape');
   } catch { return fail('WRONG_PASSPHRASE_OR_CORRUPT', 'auth failed'); }
 
-  if (typeof payload.durableDbB64 === 'string' && payload.durableDbB64 && payload.pwa == null) fail('ANDROID_BACKUP', 'sqlite payload');
-  if (typeof payload.pwa !== 'number') fail('NOT_A_BACKUP', 'not a browser payload');
+  const android = typeof payload.durableDbB64 === 'string' && payload.durableDbB64 && payload.pwa == null;
+  if (android) {
+    if (!plainObject(payload.portable)) return fail('ANDROID_BACKUP', 'sqlite payload');
+    payload = payload.portable;
+  }
+  if (typeof payload.pwa !== 'number' || !Number.isInteger(payload.pwa) || payload.pwa < 1) fail('NOT_A_BACKUP', 'not a browser payload');
   if ((payload.pwa as number) > PWA_PAYLOAD_VERSION) fail('NEWER_FORMAT', `payload ${payload.pwa}`);
   if (!restorable(payload)) fail('NOT_A_BACKUP', 'not a browser payload');
-  return { header, payload: payload as unknown as BrowserPayload };
+  const browser = payload as unknown as BrowserPayload;
+  if (android && Array.isArray(payload.accountKeys)) {
+    if (!payload.accountKeys.every((k) => typeof k === 'string')) fail('NOT_A_BACKUP', 'bad accounts');
+    preserveForgottenAccounts(browser, new Set(payload.accountKeys), header.createdAt);
+  }
+  return { header, payload: browser };
+}
+
+// Android forgets a bank by removing its pref. The browser keeps an explicit floor so
+// the old SMS remain in the ledger without recreating that account on the next derive.
+function preserveForgottenAccounts(payload: BrowserPayload, active: Set<string>, at: number): void {
+  const anchors = payload.tables.anchors ??= [];
+  const keys = new Map(anchors.map((a) => [a.accountId, a.at]));
+  for (const row of assignAccounts((payload.tables.sources ?? []).flatMap((s) => parseToRows(s, at)))) {
+    keys.set(row.accountId, Math.max(keys.get(row.accountId) ?? 0, row.at));
+  }
+  for (const [key, latest] of keys) {
+    if (active.has(key)) continue;
+    anchors.push({ id: `forget:${key}`, accountId: key, at: Math.max(latest, at), balanceRial: 0,
+      source: 'user', createdAt: at, updatedAt: at, deleted: true });
+  }
 }
 
 const plainObject = (v: unknown): v is Record<string, unknown> => v != null && typeof v === 'object' && !Array.isArray(v);
@@ -227,9 +250,39 @@ const UNSAFE_KEYS = ['__proto__', 'constructor', 'prototype'];
  */
 function restorable({ prefs, tables }: Record<string, unknown>): boolean {
   if (!plainObject(prefs) || Object.keys(prefs).some((k) => UNSAFE_KEYS.includes(k)) || !plainObject(tables)) return false;
+  if ('holdings' in prefs && (!Array.isArray(prefs.holdings) || !prefs.holdings.every((h) =>
+    plainObject(h) && typeof h.typeId === 'string' && Number.isFinite(h.amount)))) return false;
+  if ('wanted' in prefs && (!Array.isArray(prefs.wanted) || !prefs.wanted.every((h) =>
+    plainObject(h) && typeof h.typeId === 'string' && Number.isFinite(h.amount)))) return false;
+  for (const key of ['disabledBanks', 'reportExcluded', 'syncExcludedBanks']) {
+    const list = prefs[key];
+    if (list !== undefined && (!Array.isArray(list) || list.some((v) => typeof v !== 'string'))) return false;
+  }
+  for (const key of ['overrides', 'history', 'rateHistory', 'assetRates', 'senderBanks']) {
+    if (key in prefs && !plainObject(prefs[key])) return false;
+  }
+  if ('loans' in prefs && (!plainObject(prefs.loans) || !Array.isArray(prefs.loans.people) || !Array.isArray(prefs.loans.moves))) return false;
   return TABLES.every((t) => {
     const list = tables[t];
-    return list === undefined || (Array.isArray(list) && list.every((r) => plainObject(r) && typeof r.id === 'string'));
+    if (list === undefined) return true;
+    if (!Array.isArray(list)) return false;
+    const ids = new Set<string>();
+    for (const r of list) {
+      if (!plainObject(r) || typeof r.id !== 'string' || !r.id || ids.has(r.id)) return false;
+      ids.add(r.id);
+      if (t === 'manual' && (!Number.isSafeInteger(r.at) || !Number.isSafeInteger(r.day) ||
+        !Number.isSafeInteger(r.amountRial) || typeof r.merchant !== 'string' || typeof r.note !== 'string')) return false;
+      if (t === 'sources' && (typeof r.body !== 'string' || typeof r.bank !== 'string' ||
+        !Number.isSafeInteger(r.at) || !Number.isSafeInteger(r.ingestedAt))) return false;
+      if (t === 'anchors' && (typeof r.accountId !== 'string' || !Number.isSafeInteger(r.at) || !Number.isSafeInteger(r.balanceRial))) return false;
+      if (t === 'goals' && (typeof r.nameFa !== 'string' || !Number.isSafeInteger(r.targetRial) || !Number.isSafeInteger(r.startsOn))) return false;
+      if (t === 'decisions' && (typeof r.ref !== 'string' || typeof r.kind !== 'string' || (r.value != null && typeof r.value !== 'string'))) return false;
+      if (t === 'links' && (typeof r.aRef !== 'string' || typeof r.bRef !== 'string')) return false;
+      if (t === 'categories' && typeof r.nameFa !== 'string') return false;
+      if (t === 'rules' && typeof r.categoryId !== 'string') return false;
+      if (Object.entries(r).some(([key, value]) => key.endsWith('Rial') && value != null && !Number.isSafeInteger(value))) return false;
+    }
+    return true;
   });
 }
 
@@ -265,6 +318,15 @@ export function restoredSnapshot(payload: BrowserPayload, current: Snapshot, pai
     prefs.syncPullFirst = true;
   }
   const tables: Snapshot['tables'] = { ...payload.tables };
+  if (tables.goals) {
+    const known = new Map((paired ? current.tables.goals ?? [] : []).map((g) => [g.id, g]));
+    tables.goals = tables.goals.map((goal) => {
+      const existing = known.get(goal.id);
+      if (!goal.shared || (existing?.shared && existing.ownerMemberId === goal.ownerMemberId)) return goal;
+      // Importing another household's file never grants this one permission to see its goals.
+      return { ...goal, shared: false, ownerMemberId: '', editedByMemberId: '' };
+    });
+  }
   for (const t of LOCAL_TABLES) (tables as Record<string, unknown>)[t] = current.tables[t] ?? [];
   return { prefs: prefs as Partial<Prefs>, tables };
 }
@@ -282,7 +344,7 @@ export function backupFaultFa(error: unknown): string {
     case 'NEWER_FORMAT': return 'این پشتیبان با نسخهٔ جدیدتر برنامه ساخته شده. اول برنامه رو به‌روز کن.';
     case 'WRONG_PASSPHRASE_OR_CORRUPT': return 'رمز اشتباهه یا فایل خرابه.';
     // The phone's file is its SQLite database; Export.kt's BROWSER_BACKUP says this mirrored.
-    case 'ANDROID_BACKUP': return 'این پشتیبان مال اپ اندرویده و توی مرورگر باز نمی‌شه.';
+    case 'ANDROID_BACKUP': return 'توی اپ اندروید از بخش پشتیبان‌گیری «انتقال به آیفون» رو بزن و فایل تازه رو اینجا باز کن.';
     default: return 'فایل خونده نشد. دوباره امتحان کن.';
   }
 }
@@ -304,11 +366,16 @@ export async function readBackupFile(file: Blob, passphrase: string): Promise<{ 
   if (file.size > MAX_PAYLOAD_BYTES) fail('NOT_A_BACKUP', 'file too large');
   const { header, payload } = await openBackup(new Uint8Array(await file.arrayBuffer()), passphrase);
   const day = header.createdAt > 0 ? faDate(tehranDay(header.createdAt)) : null;
-  return { payload, words: day == null ? 'فایل پشتیبان' : `پشتیبانِ ${day}` };
+  const title = day == null ? 'فایل پشتیبان' : `پشتیبانِ ${day}`;
+  const sms = payload.tables.sources?.length ?? 0;
+  const manual = payload.tables.manual?.filter((row) => !row.deleted).length ?? 0;
+  return { payload, words: `${title}، ${faNumber(sms)} پیامک، ${faNumber(manual)} تراکنش دستی، ${faNumber(payload.prefs.holdings?.length ?? 0)} دارایی` };
 }
 
 /** The destructive step: one IndexedDB transaction, so a failure leaves the old ledger whole. */
 export async function applyRestore(payload: BrowserPayload): Promise<void> {
-  const paired = (await loadSession()) != null;
-  await replaceAll((current) => restoredSnapshot(payload, current, paired));
+  await withFamilySync(async () => {
+    const paired = (await loadSession()) != null;
+    await replaceAll((current) => restoredSnapshot(payload, current, paired));
+  });
 }

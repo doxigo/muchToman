@@ -264,7 +264,8 @@ test('the launcher shortcuts land on the sheet, the deck\'s tab and دارایی
   expect(new URL(page.url()).search).toBe('');
 });
 
-test('the lock stands in front of what a shortcut opens', async ({ page }) => {
+test('the lock stands in front of what a shortcut opens', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Virtual WebAuthn authenticator requires CDP');
   // A platform authenticator for the lock to count on; it holds no credential, so nothing opens it.
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('WebAuthn.enable');
@@ -318,6 +319,9 @@ test('a card in the deck can be split and deleted, as on its own page', async ({
   await expect(page.getByRole('heading', { name: 'این خرج رو چی حساب کنم؟' })).toHaveCount(0);
 });
 
+test.describe('offline shell', () => {
+  test.use({ serviceWorkers: 'allow' });
+
 test('installs every bundle before the first offline reload', async ({ page, context }) => {
   await onboard(page);
   await activeWorker(page);
@@ -360,6 +364,8 @@ test('a failed update precache keeps the previous complete shell usable offline'
     await page.getByRole('tab', { name: 'دفتر' }).click();
     await expect(page.getByRole('button').filter({ hasText: 'بستنی' })).toContainText(signed('−۱۲', 'هزار'));
   } finally { await writeFile('dist/sw.js', original); }
+});
+
 });
 
 test('a manual transaction is filed, opened, deleted and brought back', async ({ page }) => {
@@ -1053,6 +1059,21 @@ test('joins a household and reads Android payloads that omit their defaults', as
   await page.getByRole('button', { name: 'پیوستن', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'اعضای خانواده (۲)' })).toBeVisible();
   await expect(page.getByRole('button').filter({ hasText: 'مریم' })).toContainText('به اشتراک می‌ذاره');
+  for (const [label, title] of [['تراکنش‌های پیامکی', 'پیش‌نمایش تراکنش‌ها'], ['دارایی‌ها', 'پیش‌نمایش دارایی‌ها']]) {
+    const sharing = page.getByRole('switch', { name: new RegExp(label) });
+    const preview = page.getByRole('dialog', { name: title });
+    await sharing.click();
+    await expect(preview).toBeVisible();
+    await expect(preview).not.toContainText('نانوایی');
+    await preview.getByRole('button', { name: 'انصراف' }).click();
+    await expect(sharing).not.toBeChecked();
+    await sharing.click();
+    await preview.getByRole('button', { name: 'اشتراک با خانواده' }).click();
+    await expect(sharing).toBeChecked();
+    await sharing.click();
+    await expect(sharing).not.toBeChecked();
+    await expect(preview).toHaveCount(0);
+  }
   await page.getByRole('button', { name: 'برگشت' }).click();
   await page.getByRole('tab', { name: 'دفتر' }).click();
   const row = page.getByRole('button').filter({ hasText: 'نانوایی' });
@@ -1083,4 +1104,69 @@ test('a store that will not open gets a screen, not a blank page', async ({ page
   await expect(page.getByRole('heading', { name: 'برنامه باز نشد' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'دوباره امتحان کن' })).toBeVisible();
   await expect(page.locator('input[type=password]')).toHaveCount(0);
+});
+
+test('ledger search narrows and restores rows with Persian letters and both digit sets', async ({ page }) => {
+  await onboard(page);
+  await addManual(page, '۲۵۰۰۰۰', 'میوه‌فروشی', 'خواربار');
+  await page.getByRole('tab', { name: 'دفتر' }).click();
+  const row = page.getByRole('button').filter({ hasText: 'میوه‌فروشی' });
+  await expect(row).toBeVisible();
+  await page.getByRole('button', { name: 'جستجو', exact: true }).click();
+  const field = page.getByRole('textbox', { name: 'جستجوی دفتر' });
+  await field.fill('۹۹۹۹۹');
+  await expect(row).toHaveCount(0);
+  await field.fill('ميوه فروشي');
+  await expect(row).toBeVisible();
+  for (const q of ['۲۵۰۰۰۰', '2500000']) {
+    await field.fill('ندارد');
+    await expect(row).toHaveCount(0);
+    await field.fill(q);
+    await expect(row).toBeVisible();
+  }
+});
+
+test('a refund reduces the linked purchase once and can be unlinked', async ({ page }) => {
+  await onboard(page);
+  await addManual(page, '250000', 'میوه‌فروشی', 'خواربار');
+  await page.getByRole('button', { name: 'تراکنش دستی' }).click();
+  const txn = page.getByRole('dialog', { name: 'تراکنش دستی' });
+  await txn.getByRole('radio', { name: 'دخل' }).click();
+  await txn.getByRole('textbox', { name: 'مبلغ به تومان' }).pressSequentially('60000');
+  await txn.getByRole('button', { name: 'حقوق', exact: true }).click();
+  await txn.getByRole('button', { name: 'ثبت تراکنش' }).click();
+  await expect(txn).toHaveCount(0);
+  await page.getByRole('tab', { name: 'دفتر' }).click();
+  await page.getByRole('button').filter({ hasText: 'میوه‌فروشی' }).click();
+  await page.getByRole('button', { name: 'انتخاب واریزی برگشتی' }).click();
+  await page.getByRole('button', { name: 'برای این خرید بود' }).click();
+  await expect(page.getByText('خرج خالص این خرید ۱۹۰٬۰۰۰ تومان')).toBeVisible();
+  await page.getByRole('button', { name: 'برداشتن ارتباط' }).click();
+  await expect(page.getByText(/خرج خالص این خرید/)).toHaveCount(0);
+});
+
+test('checking an encrypted backup shows the contents without a replacement action', async ({ page }) => {
+  await onboard(page);
+  await addManual(page, '250000', 'میوه‌فروشی', 'خواربار');
+  await page.getByRole('button', { name: 'تنظیمات' }).click();
+  await page.getByRole('button', { name: 'پشتیبان‌گیری', exact: true }).click();
+  await page.getByRole('button', { name: /^پشتیبان‌گیری از همه/ }).click();
+  const exportSheet = page.getByRole('dialog', { name: 'رمز فایل پشتیبان' });
+  const pass = 'نمونه تست رمز';
+  await exportSheet.locator('input').first().fill(pass);
+  await exportSheet.locator('input').last().fill(pass);
+  const [download] = await Promise.all([
+    page.waitForEvent('download'), exportSheet.getByRole('button', { name: 'ساختن فایل پشتیبان' }).click(),
+  ]);
+  const [chooser] = await Promise.all([
+    page.waitForEvent('filechooser'), page.getByRole('button', { name: /^بررسی پشتیبان/ }).click(),
+  ]);
+  await chooser.setFiles(await download.path());
+  const check = page.getByRole('dialog', { name: 'بررسی پشتیبان' });
+  await check.locator('input').fill(pass);
+  await check.getByRole('button', { name: 'خواندن فایل' }).click();
+  await expect(check).toContainText('۱ تراکنش دستی');
+  await expect(check.getByRole('button', { name: /بازگردانی/ })).toHaveCount(0);
+  await page.goto('/?tab=LEDGER');
+  await expect(page.getByRole('button').filter({ hasText: 'میوه‌فروشی' })).toBeVisible();
 });

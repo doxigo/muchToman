@@ -79,4 +79,54 @@ class ReviewRegressionTest {
         assertTrue(backupReminderDue(true, now, now, holdsCodes = true))
         assertFalse(backupReminderDue(false, now, now, holdsCodes = true))
     }
+
+    private fun entry(id: String, rial: Long, day: Long = 2L) = LedgerEntry(
+        manualToRow(ManualTxn(id, day, day, rial, createdAt = 1, updatedAt = 1)),
+        "", "", 0, false, false, false,
+    )
+
+    @Test
+    fun partialRefundsCannotDoubleCountOrExceedThePurchase() {
+        val expense = entry("p", -100)
+        val rows = listOf(
+            entry("a", 30), entry("b", 70), entry("large", 71), entry("old", 2, day = 1),
+            entry("dup", 1).copy(duplicate = true), entry("move", 1).copy(transfer = true),
+            entry("theirs", 1).copy(ownerMemberId = "other"), entry("taken", 10),
+        )
+        val links = mapOf("m:a" to "m:p", "m:taken" to "m:other")
+        val partial = refundsFor(expense, rows, links)
+        assertEquals(70L, partial.netRial)
+        assertEquals(listOf("m:b"), partial.available.map { it.txn.ref })
+        assertEquals(0L, refundsFor(expense, rows, links + ("m:b" to "m:p")).netRial)
+        assertEquals(100L, refundsFor(expense, rows, emptyMap()).netRial)
+    }
+
+    @Test
+    fun fullAmountsTruncateInTheChosenUnit() {
+        val original = fullAmounts
+        val rial = showRial
+        try {
+            fullAmounts = true
+            showRial = false
+            assertEquals("۱٬۲۳۴٬۵۶۷", faCompact(1234567.9))
+            showRial = true
+            assertEquals("۱۲٬۳۴۵٬۶۷۹", faCompact(1234567.9))
+        } finally {
+            fullAmounts = original
+            showRial = rial
+        }
+    }
+
+    @Test
+    fun newResponseCannotMakeAnOldSourceFresh() {
+        val rates = mapOf("usd" to 10.0, TOMAN_ID to 1.0, "gold18" to 20.0)
+        fun record(id: String) = snapshotDay(
+            emptyMap(), emptyMap(), listOf(Holding(id, 1.0)), rates, DAY_MS, DAY_MS,
+            assetRates = emptyMap(), live = rates, ids = rates.keys, staleIds = setOf("gold18", "usd"),
+        )
+        assertNull(record("gold18"))
+        val cash = requireNotNull(record(TOMAN_ID))
+        assertTrue(cash.rates.isEmpty())
+        assertTrue(cash.assets.isEmpty())
+    }
 }

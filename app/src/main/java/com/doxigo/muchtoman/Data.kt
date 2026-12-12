@@ -1,6 +1,7 @@
 package com.doxigo.muchtoman
 
 import android.content.Context
+import androidx.core.content.edit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.sync.Mutex
@@ -150,6 +151,7 @@ data class Rates(
      * clearing the rates clears the validator with them.
      */
     val etag: String? = null,
+    val staleIds: Set<String> = emptySet(),
 )
 
 @Serializable
@@ -556,14 +558,16 @@ fun snapshotDay(
     live: Map<String, Double>,
     /** Whose rates to keep — today the types on the list; see [recordRates]. */
     ids: Set<String> = list.mapTo(HashSet()) { it.typeId },
+    staleIds: Set<String> = emptySet(),
 ): DayRecord? {
+    if (list.any { !it.excluded && it.typeId in staleIds }) return null
     val next = snapshotHistory(history, list, rates, ratesUpdatedAt, now, stocksUpdatedAt)
         ?: return null
-    val usd = rates["usd"]?.takeIf { it > 0.0 && it.isFinite() }
+    val usd = rates["usd"]?.takeIf { "usd" !in staleIds && it > 0.0 && it.isFinite() }
     return DayRecord(
         next,
         if (usd == null) rateHistory else recordDay(rateHistory, now / DAY_MS, usd),
-        recordRates(assetRates, ids, live, now / DAY_MS),
+        recordRates(assetRates, ids - staleIds, live, now / DAY_MS),
     )
 }
 
@@ -1157,6 +1161,7 @@ internal fun sanitizeRates(
         updatedAt = raw.updatedAt.takeIf { it in 1..(now + MAX_FUTURE_CLOCK_SKEW_MS) } ?: 0L,
         toman = toman,
         coins = coins,
+        staleIds = raw.staleIds.intersect(toman.keys),
         latest = trustedRelease(raw.latest, ratesUrl),
         quips = sanitizeQuips(raw.quips),
     )
@@ -1186,6 +1191,7 @@ class Store(context: Context) {
             prefs.edit().putInt("smsSchema", SMS_SCHEMA).putBoolean("smsFoldNeedsRefresh", true).apply()
         }
         com.doxigo.muchtoman.showRial = showRial
+        com.doxigo.muchtoman.fullAmounts = fullAmounts
     }
 
     /**
@@ -1340,6 +1346,21 @@ class Store(context: Context) {
     var textSize: Int
         get() = prefs.getInt("textSize", 100).takeIf { it in TEXT_SIZES } ?: 100
         set(v) { prefs.edit().putInt("textSize", v).apply() }
+
+    var fullAmounts: Boolean
+        get() = prefs.getBoolean("fullAmounts", false)
+        set(value) {
+            prefs.edit { putBoolean("fullAmounts", value) }
+            com.doxigo.muchtoman.fullAmounts = value
+        }
+
+    var analysisSettings: String
+        get() = prefs.getString("analysisSettings", "").orEmpty()
+        set(value) { prefs.edit { putString("analysisSettings", value) } }
+
+    var refundLinks: String
+        get() = prefs.getString("refundLinks", "").orEmpty()
+        set(value) { prefs.edit { putString("refundLinks", value) } }
 
     /** Figures in Rial rather than Toman — see the top-level [com.doxigo.muchtoman.showRial] it drives. Hers, so exported. */
     var showRial: Boolean
@@ -1635,7 +1656,7 @@ val EXPORTED_PREFS: List<String> = listOf(
     "seenSms", "smsScannedTo", "smsSchema", "smsFoldNeedsRefresh", "extraBankNumbers",
     "name", "themeMode", "lockEnabled", "widgetLock", "onboarded", "smsEnabled",
     "dismissedUpdate", "reportExcluded", "ledgerStartsOn", "installmentReminder", "loans", "notifyScannedTo",
-    "quipTone", "showRial", "textSize", "wanted", "dailySummary",
+    "quipTone", "showRial", "fullAmounts", "analysisSettings", "refundLinks", "textSize", "wanted", "dailySummary",
 )
 
 /**
@@ -1679,9 +1700,11 @@ fun exportablePrefs(context: Context): Map<String, BackupPref> {
  * commit(), not apply(): the database swap runs right behind this at next-launch completion, and
  * the two halves of a restore must not be separable by a badly timed process death.
  */
-fun applyRestoredPrefs(context: Context, restored: Map<String, BackupPref>) {
-    val editor = context.getSharedPreferences("muchtoman", Context.MODE_PRIVATE).edit()
+fun applyRestoredPrefs(context: Context, restored: Map<String, BackupPref>, rollback: Boolean = false) {
+    val prefs = context.getSharedPreferences("muchtoman", Context.MODE_PRIVATE)
+    val editor = prefs.edit()
     for (key in EXPORTED_PREFS) {
+        if (!rollback && (key == "lockEnabled" || key == "widgetLock") && prefs.getBoolean(key, false)) continue
         val pref = restored[key]
         if (pref == null) {
             editor.remove(key)
@@ -1689,7 +1712,7 @@ fun applyRestoredPrefs(context: Context, restored: Map<String, BackupPref>) {
         }
         // A lock restored onto a phone with no fingerprint and no PIN is a lockout, not a
         // setting: the lock screen would ask for a credential the phone cannot produce.
-        if (key == "lockEnabled" && pref.v.toBoolean() && !canLock(context)) {
+        if (!rollback && key == "lockEnabled" && pref.v.toBoolean() && !canLock(context)) {
             editor.putBoolean(key, false)
             continue
         }

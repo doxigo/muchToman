@@ -168,6 +168,7 @@ const defaultRoutes = (): Routes => ({
 const unavailable = () => new Response('x', { status: 503 });
 
 type RatesBody = {
+  staleIds: string[];
   toman: Record<string, number | undefined>;
   coins: { id: string; name: string; icon: string }[];
   sources: Record<string, string>;
@@ -263,6 +264,20 @@ describe('GET /rates', () => {
 
     expect(body.toman.usd).toBe(187_000); // from the 1,870,000 Rial fixture
     expect(body.sources.fiat_gold_coins).toMatch(/^ok, 14\/14 rows via tgju \(tried first: bonbast/);
+  });
+
+  it('marks only stale fills when TGJU also quotes fresh rows', async () => {
+    const { rates } = setup({
+      'https://bonbast.com/json': () => Response.json({ ...bonbastJson(), gol18: null, mithqal: null }),
+      'https://api.tgju.org/v1/widget/tmp': () => {
+        const widget = tgjuWidgetJson();
+        for (const r of widget.response.indicators) {
+          if (r.name === TGJU_MAP.gold18 || r.name === TGJU_MAP.usd) r.updated_at = '2024-01-01 10:00:00';
+        }
+        return Response.json(widget);
+      },
+    });
+    expect((await rates()).body.staleIds).toEqual(['gold18']);
   });
 
   it('fills what bonbast left out from tgju and counts it, keeping bonbast for the rest', async () => {

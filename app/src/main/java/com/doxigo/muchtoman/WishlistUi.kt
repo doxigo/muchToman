@@ -162,6 +162,7 @@ internal fun LazyListScope.wishlistItems(
 @Composable
 internal fun WantedSheet(
     id: String,
+    analysisState: UiState,
     type: AssetType,
     item: Wanted?,
     rate: Double?,
@@ -342,6 +343,19 @@ internal fun WantedSheet(
                 shape = RoundedCornerShape(Radius.field),
                 modifier = Modifier.fillMaxWidth(),
             )
+
+            if (draft != null && draft.amount > 0) {
+                var preview by rememberSaveable(id) { mutableStateOf(false) }
+                Spacer(Modifier.height(Space.m))
+                PillButton(
+                    if (preview) "بستن پیش‌بینی" else "اگه امروز بخرمش چی؟",
+                    { focus.clearFocus(); preview = !preview }, Modifier.fillMaxWidth(),
+                )
+                if (preview) {
+                    Spacer(Modifier.height(Space.m))
+                    PurchasePreview(analysisState, draft, today)
+                }
+            }
 
             Spacer(Modifier.height(Space.xl))
             // Never greyed out: a tap on an unfinished form says why, under the field.

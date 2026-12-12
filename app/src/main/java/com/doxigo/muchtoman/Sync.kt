@@ -31,6 +31,7 @@ const val META_SYNC_BASE = "sync_base"
 const val META_SYNC_TOKEN = "sync_token"
 const val META_SYNC_TOKEN_AT = "sync_token_at"
 const val META_SYNC_ROTATION = "sync_rotation"
+const val META_SYNC_PAIRING = "sync_pairing"
 const val META_SYNC_DERIVE_REVISION = "sync_derive_revision"
 const val META_SYNC_DEVICE = "sync_device"
 const val META_SYNC_MEMBER = "sync_member"
@@ -75,6 +76,7 @@ const val SYNC_READ_VERSION = 2
 fun parseExcludedBanks(raw: String?): Set<String> =
     raw?.split(',')?.map(String::trim)?.filter(String::isNotEmpty)?.toSet() ?: emptySet()
 
+@Serializable
 data class SyncSession(
     val base: String,
     val token: String,
@@ -402,7 +404,10 @@ private data class ClaimBody(
 private data class InviteBody(val scopes: List<String>, val member: String? = null)
 
 @Serializable
-private data class PairBody(val code: String, val memberId: String, val deviceId: String)
+private data class PairBody(val code: String, val memberId: String, val deviceId: String, val secret: String? = null)
+
+@Serializable
+private data class PendingPair(val session: SyncSession, val name: String)
 
 @Serializable
 private data class IdentityBody(val memberId: String, val deviceId: String)
@@ -455,11 +460,12 @@ private fun request(
     method: String,
     token: String?,
     payload: String?,
+    timeout: Int = 15_000,
 ): String {
     val connection = (URL(url).openConnection() as HttpURLConnection).apply {
         requestMethod = method
-        connectTimeout = 10_000
-        readTimeout = 15_000
+        connectTimeout = minOf(10_000, timeout)
+        readTimeout = timeout
         token?.let { setRequestProperty("Authorization", "Bearer $it") }
         if (payload != null) {
             doOutput = true
@@ -773,26 +779,57 @@ private fun sameOrigin(a: URL, b: URL): Boolean {
         port(a) == port(b)
 }
 
-/** The network half of a join: redeem the one-time code for a session. Persists nothing. */
-private fun pairHousehold(pairing: PairingInvite): SyncSession {
-    // A new phone for someone already here is them; anyone else arrives as somebody new.
+private suspend fun pendingPair(durable: DurableDb): PendingPair? =
+    durable.meta().get(META_SYNC_PAIRING)?.let { SYNC_JSON.decodeFromString<PendingPair>(it) }
+
+private suspend fun confirmedPair(durable: DurableDb, session: SyncSession): SyncSession? {
+    val identity = IdentityBody(session.member, session.device)
+    val response = try {
+        request("${session.base}/v1/identity", "POST", session.token, SYNC_JSON.encodeToString(identity), timeout = 3000)
+    } catch (error: SyncHttpException) {
+        if (error.status != 401) throw error
+        durable.meta().delete(META_SYNC_PAIRING)
+        return null
+    }
+    check(SYNC_JSON.decodeFromString<IdentityBody>(response) == identity) { "pairing identity mismatch" }
+    return session
+}
+
+/** Resume a confirmed takeover after a lost response. No code is kept or redeemed on startup. */
+suspend fun recoverPendingPairing(durable: DurableDb): SyncSession? = withFamilySync {
+    val pending = pendingPair(durable) ?: return@withFamilySync null
+    val session = confirmedPair(durable, pending.session) ?: return@withFamilySync null
+    finishRejoin(durable, loadSession(durable), session, pending.name, takeover = true)
+    session
+}
+
+private suspend fun pairHousehold(durable: DurableDb, pairing: PairingInvite): SyncSession {
     val member = pairing.member ?: newIdentity()
+    val pending = pendingPair(durable)?.session
+    if (pending != null && pending.member == member && pending.key.contentEquals(pairing.key) &&
+        pending.base == pairing.base && pending.scope == pairing.scope && pending.token.substringBefore('.') == pairing.hid
+    ) {
+        confirmedPair(durable, pending)?.let { return it }
+    }
     val device = newIdentity()
+    val secret = pairing.member?.let { hexOf(ByteArray(32).also { SYNC_RANDOM.nextBytes(it) }) }
+    fun session(value: String) = SyncSession(pairing.base, "${pairing.hid}.$value", device, member, pairing.scope, pairing.key)
+    suspend fun remember(value: String) {
+        val saved = PendingPair(session(value), cleanMemberName(pairing.name))
+        durable.meta().put(DurableMeta(META_SYNC_PAIRING, SYNC_JSON.encodeToString(saved)))
+    }
+    // The old phone loses its only token when the server accepts the takeover.
+    if (secret != null) remember(secret)
     val response = request(
         "${pairing.base}/v1/pair",
         "POST",
         "${pairing.hid}.${"0".repeat(64)}",
-        SYNC_JSON.encodeToString(PairBody(pairing.code, member, device)),
+        SYNC_JSON.encodeToString(PairBody(pairing.code, member, device, secret)),
     )
-    val secret = SYNC_JSON.decodeFromString<SecretBody>(response).secret
-    return SyncSession(
-        base = pairing.base,
-        token = "${pairing.hid}.$secret",
-        device = device,
-        member = member,
-        scope = pairing.scope,
-        key = pairing.key,
-    )
+    val accepted = SYNC_JSON.decodeFromString<SecretBody>(response).secret
+    check(accepted.isNotBlank()) { "missing pairing credential" }
+    if (secret != null && secret != accepted) remember(accepted)
+    return session(accepted)
 }
 
 /**
@@ -829,7 +866,7 @@ suspend fun joinHousehold(
 ): SyncSession =
     withFamilySync {
         val pairing = parsePairingLink(link, allowedBase) ?: error("invalid pairing link")
-        val session = pairHousehold(pairing)
+        val session = pairHousehold(durable, pairing)
         commitJoin(durable, session, pairing.name.ifBlank { memberName }, takeover = pairing.member != null)
         session
     }
@@ -913,16 +950,18 @@ suspend fun rejoinHousehold(
     withFamilySync {
         val pairing = parsePairingLink(link, allowedBase) ?: error("invalid pairing link")
         val old = loadSession(durable)
-        val session = pairHousehold(pairing)
-        // A new phone for somebody in this same household, taken by a phone that was already in it
-        // as somebody else: that somebody says goodbye, or the list keeps a second of her with a
-        // phone nobody holds. Best effort — the join has happened, and a ghost can still be removed.
-        if (old != null && old.token.substringBefore('.') == pairing.hid && old.member != session.member) {
-            runCatching { sayGoodbye(durable, old) }.onFailure { logFailure("old identity did not leave", it) }
-        }
-        commitJoin(durable, session, pairing.name.ifBlank { memberName }, takeover = pairing.member != null)
+        val session = pairHousehold(durable, pairing)
+        finishRejoin(durable, old, session, pairing.name.ifBlank { memberName }, takeover = pairing.member != null)
         session
     }
+
+private suspend fun finishRejoin(durable: DurableDb, old: SyncSession?, session: SyncSession, name: String, takeover: Boolean) {
+    // Retire the other identity on this phone only when it belonged to this same household.
+    if (old != null && old.token.substringBefore('.') == session.token.substringBefore('.') && old.member != session.member) {
+        runCatching { sayGoodbye(durable, old) }.onFailure { logFailure("old identity did not leave", it) }
+    }
+    commitJoin(durable, session, name, takeover)
+}
 
 /**
  * Cuts a member's devices off the household, effective on their very next request.
@@ -1069,6 +1108,7 @@ suspend fun renewHousehold(durable: DurableDb): SyncSession = withFamilySync {
  * leave half a household and the session being replaced can still say who she was.
  */
 private suspend fun buryHousehold(durable: DurableDb, keepMember: String?) {
+    durable.meta().delete(META_SYNC_PAIRING)
     val publications = durable.syncPublications().all()
     val formerMembers = formerMemberIds(durable, publications)
     // The cursor and the identity registration belong to a server this device will never
@@ -1208,6 +1248,15 @@ private fun wireRecord(
     )
 }
 
+internal fun shareableTransaction(entry: LedgerEntry, shareSms: Boolean, excludedBanks: Set<String>): Boolean {
+    val txn = entry.txn
+    return !entry.duplicate && txn.familyRef.isBlank() && txn.ownerMemberId.isBlank() &&
+        txn.signedRial != null && (shareSms || txn.sourceKind != "sms") && bankOfRow(txn) !in excludedBanks
+}
+
+internal fun smsSharingPreview(entries: List<LedgerEntry>, excludedBanks: Set<String>): List<LedgerEntry> =
+    entries.filter { it.txn.sourceKind == "sms" && shareableTransaction(it, true, excludedBanks) }
+
 private suspend fun outgoingRecords(
     durable: DurableDb,
     derived: DerivedDb,
@@ -1215,7 +1264,8 @@ private suspend fun outgoingRecords(
     now: Long,
     /** This member's دارایی as they share it, or null when sharing is off. */
     assets: List<AssetShareItem>?,
-): List<PreparedRecord> {
+    send: suspend (List<PreparedRecord>, Map<String, SyncPublication>) -> Unit,
+) {
     val shareSms = durable.meta().get(META_SYNC_SHARE_SMS).toBoolean()
     val excludedBanks = parseExcludedBanks(durable.meta().get(META_SYNC_EXCLUDED_BANKS))
     val ownMember = durable.familyMembers().get(session.member) ?: FamilyMember(
@@ -1238,14 +1288,29 @@ private suspend fun outgoingRecords(
         )
     )
     val publications = durable.syncPublications().all().associateBy { it.id }
-    val outgoing = mutableListOf<PreparedRecord>()
+    val batch = mutableListOf<PreparedRecord>()
+    suspend fun flush() {
+        if (batch.isEmpty()) return
+        send(batch, publications)
+        batch.clear()
+    }
+    suspend fun prepare(
+        wire: WireRecord,
+        publication: SyncPublication,
+        settle: (suspend (Long) -> Unit)? = null,
+    ) {
+        if (batch.firstOrNull()?.wire?.kind != wire.kind) flush()
+        batch += PreparedRecord(wire, publication, settle)
+        if (batch.size == 200) flush()
+    }
+
     // The profile goes when it is new to this household or its content moved. It used to ride
     // every sync for the server to drop on an equal stamp — an avatar's worth of upload each time.
     val profileId = memberRecordId(member.id)
     val profileHash = sha256Hex(profilePayload)
     val profileMark = publications[profileId]
     if (profileMark == null || profileMark.deleted || profileMark.contentHash != profileHash) {
-        outgoing += PreparedRecord(
+        prepare(
             wireRecord(session, profileId, "member", member.id, member.updatedAt, profilePayload),
             SyncPublication(profileId, "member", profileHash, member.updatedAt, deleted = false),
         )
@@ -1261,14 +1326,10 @@ private suspend fun outgoingRecords(
     val activeIds = mutableSetOf<String>()
 
     for (entry in ledger.entries) {
+        if (!shareableTransaction(entry, shareSms, excludedBanks)) continue
         val txn = entry.txn
-        if (entry.duplicate || txn.familyRef.isNotBlank() || txn.ownerMemberId.isNotBlank()) continue
         val signed = txn.signedRial ?: continue
         val sourceKind = txn.sourceKind
-        if (sourceKind == "sms" && !shareSms) continue
-        // A bank she set aside: its rows never leave, and ones already out are swept below —
-        // dropping out of activeIds is what turns yesterday's share into today's tombstone.
-        if (bankOfRow(txn) in excludedBanks) continue
         val id = familyTxnId(session.member, txn.ref)
         activeIds += id
         val category = categoryById[entry.categoryId]
@@ -1298,7 +1359,7 @@ private suspend fun outgoingRecords(
         if (previous != null && !previous.deleted && previous.contentHash == contentHash) continue
         val updatedAt = nextStamp(previous?.updatedAt, now)
         val publication = SyncPublication(id, sourceKind, contentHash, updatedAt, deleted = false)
-        outgoing += PreparedRecord(
+        prepare(
             wireRecord(session, id, "transaction", session.member, updatedAt, payload),
             publication,
         )
@@ -1319,7 +1380,7 @@ private suspend fun outgoingRecords(
         if (!sweep || publication.deleted || publication.id in activeIds) continue
         val updatedAt = nextStamp(publication.updatedAt, now)
         val deleted = publication.copy(contentHash = "", updatedAt = updatedAt, deleted = true)
-        outgoing += PreparedRecord(
+        prepare(
             wireRecord(
                 session,
                 publication.id,
@@ -1354,7 +1415,7 @@ private suspend fun outgoingRecords(
         val contentHash = sha256Hex(payload)
         if (assetPublication == null || assetPublication.deleted || assetPublication.contentHash != contentHash) {
             val updatedAt = nextStamp(assetPublication?.updatedAt, now)
-            outgoing += PreparedRecord(
+            prepare(
                 wireRecord(session, assetId, "asset", session.member, updatedAt, payload),
                 SyncPublication(assetId, "asset", contentHash, updatedAt, deleted = false),
             )
@@ -1368,7 +1429,7 @@ private suspend fun outgoingRecords(
         // and must leave the shared record standing, not tombstone it and let the next app open
         // flap it back.
         val updatedAt = nextStamp(assetPublication.updatedAt, now)
-        outgoing += PreparedRecord(
+        prepare(
             wireRecord(
                 session,
                 assetId,
@@ -1406,7 +1467,7 @@ private suspend fun outgoingRecords(
             // sync may run hours after she moved the figure, and the stamp is what decides whose
             // edit won.
             val updatedAt = nextStamp(previous?.updatedAt, goal.updatedAt)
-            outgoing += PreparedRecord(
+            prepare(
                 wireRecord(session, goalId, "goal", goal.ownerMemberId.ifBlank { session.member }, updatedAt, payload),
                 SyncPublication(goalId, "goal", contentHash, updatedAt, deleted = false),
             ) { serverAt -> settleGoal(durable, goal.id, serverAt) }
@@ -1415,7 +1476,7 @@ private suspend fun outgoingRecords(
             // tombstone for a record the household has never seen is a row on the server for ever.
             if (previous == null || previous.deleted) continue
             val updatedAt = nextStamp(previous.updatedAt, goal.updatedAt)
-            outgoing += PreparedRecord(
+            prepare(
                 wireRecord(
                     session,
                     goalId,
@@ -1446,7 +1507,7 @@ private suspend fun outgoingRecords(
             previous.updatedAt < exclusions.updatedAt
         ) {
             val updatedAt = nextStamp(previous?.updatedAt, exclusions.updatedAt)
-            outgoing += PreparedRecord(
+            prepare(
                 wireRecord(
                     session,
                     REPORT_EXCLUSIONS_RECORD_ID,
@@ -1463,7 +1524,9 @@ private suspend fun outgoingRecords(
         }
     }
 
-    val entriesByRef = ledger.entries.associateBy { it.txn.ref }
+    val entriesByRef = ledger.entries.asSequence()
+        .filter { it.txn.familyRef.isNotBlank() || shareableTransaction(it, shareSms, excludedBanks) }
+        .associateBy { it.txn.ref }
     val splits = durable.decisions().ofKind(DecisionKind.SPLIT).associate { it.ref to parseSplit(it.value) }
     for (decision in categoryDecisions) {
         if (decision.deleted) continue
@@ -1496,7 +1559,7 @@ private suspend fun outgoingRecords(
         if (previous != null && !previous.deleted && previous.contentHash == contentHash) continue
         val updatedAt = nextStamp(previous?.updatedAt, decision.updatedAt)
         val publication = SyncPublication(id, "category", contentHash, updatedAt, deleted = false)
-        outgoing += PreparedRecord(
+        prepare(
             wireRecord(
                 session,
                 id,
@@ -1532,7 +1595,7 @@ private suspend fun outgoingRecords(
         val contentHash = sha256Hex(payload)
         if (previous != null && !previous.deleted && previous.contentHash == contentHash) continue
         val updatedAt = nextStamp(previous?.updatedAt, decision.updatedAt)
-        outgoing += PreparedRecord(
+        prepare(
             wireRecord(
                 session,
                 id,
@@ -1544,7 +1607,7 @@ private suspend fun outgoingRecords(
             SyncPublication(id, "note", contentHash, updatedAt, deleted = false),
         ) { serverAt -> settleAnswers(durable, decision.ref, serverAt, DecisionKind.NOTE) }
     }
-    return outgoing
+    flush()
 }
 
 /**
@@ -1756,9 +1819,9 @@ fun resolvedTransactionOwner(
     authenticatedAuthor: String,
 ): String = if (wireKind == "legacy") authenticatedAuthor else wireOwner.ifBlank { authenticatedAuthor }
 
-private suspend fun ensureMemberPlaceholder(durable: DurableDb, id: String, at: Long) {
+private suspend fun ensureMemberPlaceholder(durable: DurableDb, id: String) {
     if (durable.familyMembers().get(id) == null) {
-        durable.familyMembers().put(FamilyMember(id, "عضو خانواده", updatedAt = at))
+        durable.familyMembers().put(FamilyMember(id, "عضو خانواده", updatedAt = 0L))
     }
 }
 
@@ -1807,7 +1870,7 @@ private suspend fun applyTransaction(
     // Somebody who has left or been removed: their rows went with them, and an older copy
     // arriving behind the tombstone must not bring them back.
     if (durable.familyMembers().get(owner)?.deleted == true) return false
-    ensureMemberPlaceholder(durable, owner, record.updatedAt)
+    ensureMemberPlaceholder(durable, owner)
     val sourceKind = payload.sourceKind.takeIf { it == "sms" || it == "manual" }
         ?: if (record.id.startsWith("s:")) "sms" else "manual"
     // Clamped as a message's stamp is ([clampAt]): a poison `at` derives a day the Jalali
@@ -2044,7 +2107,7 @@ private suspend fun applyAsset(
     val items = payload.items.take(64)
         .map { AssetShareItem(safeSyncedText(it.name, 60, "دارایی"), it.toman) }
         .filter { it.toman.isFinite() && it.toman in 0.0..MAX_PLAUSIBLE_RIAL.toDouble() }
-    ensureMemberPlaceholder(durable, memberId, record.updatedAt)
+    ensureMemberPlaceholder(durable, memberId)
     durable.familyAssets().put(
         FamilyAsset(
             memberId = memberId,
@@ -2107,7 +2170,7 @@ private suspend fun applyGoal(
     ) return false
     val owner = payload.ownerMemberId.takeIf(::isValidSyncIdentity) ?: record.ownerMemberId
     val goal = syncedGoal(payload, kind, record.updatedAt, owner, editor)
-    ensureMemberPlaceholder(durable, owner, record.updatedAt)
+    ensureMemberPlaceholder(durable, owner)
     durable.goals().put(goal)
     durable.syncPublications().putAll(
         listOf(
@@ -2419,12 +2482,18 @@ suspend fun syncNow(
     if (!sameHouseholdSession(session, stored)) return@withFamilySync SyncResult(0, 0)
     val active = recoverTokenRotation(durable, stored)
     registerIdentity(active, durable)
-    val outgoing = outgoingRecords(durable, derived, active, now, assets)
     var sent = 0
     val unsupportedKinds = mutableSetOf<String>()
     var refused: SyncHttpException? = null
-    for (chunk in outgoing.groupBy { it.wire.kind }.values.flatMap { it.chunked(200) }) {
-        if (chunk.first().wire.kind in unsupportedKinds) continue
+    outgoingRecords(durable, derived, active, now, assets) { chunk, previous ->
+        val kind = chunk.first().wire.kind
+        if (kind in unsupportedKinds) return@outgoingRecords
+        // A server can commit a prefix or lose its reply. An empty hash keeps each uncertain
+        // row eligible for both a resend and a withdrawal, even across a restart.
+        val pending = if (kind == "transaction" || kind == "asset") {
+            chunk.mapNotNull { it.publication?.copy(contentHash = "", deleted = false) }
+        } else emptyList()
+        if (pending.isNotEmpty()) durable.syncPublications().putAll(pending)
         val response = try { request(
             "${active.base}/v1/sync",
             "POST",
@@ -2432,16 +2501,20 @@ suspend fun syncNow(
             SYNC_JSON.encodeToString(PushBody(chunk.map { it.wire })),
         ) } catch (error: SyncHttpException) {
             if (error.status == 400 && error.code == "invalid_kind") {
-                unsupportedKinds += chunk.first().wire.kind
-                continue
+                if (pending.isNotEmpty()) durable.withTransaction {
+                    durable.syncPublications().erase(pending.map { it.id })
+                    durable.syncPublications().putAll(pending.mapNotNull { previous[it.id] })
+                }
+                unsupportedKinds += kind
+                return@outgoingRecords
             }
             // A 401 or 403 is the session's to answer, and a pull would only hear it again.
             if (error.status == 401 || error.status == 403) throw error
             // Anything else the server refuses — a full household, a body too big — is still no
             // reason to stop hearing the household: the rest go, the pull runs, then it surfaces.
-            // The chunk's marks stay unwritten, so the next sync offers it again.
+            // Pending marks force a retry on the next sync.
             refused = refused ?: error
-            continue
+            return@outgoingRecords
         }
         // The server clamps far-future stamps and answers with what it stored; the publication
         // marks take the server's word so the next nextStamp builds on a stamp that can win.

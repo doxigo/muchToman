@@ -1,0 +1,10 @@
+.analysis-door .pill { width: 100%; }
+.analysis-page, .analysis-group, .analysis-repeat { display: flex; flex-direction: column; gap: var(--m); }
+.analysis-page { gap: var(--l); }
+.analysis-group { min-width: 0; overflow-wrap: anywhere; }
+.analysis-group h2 { font-size: calc(18px * var(--text)); font-weight: 700; }
+.analysis-group .pill { align-self: flex-start; }
+.analysis-main { font-size: calc(26px * var(--text)); font-weight: 900; }
+.analysis-row { display: flex; justify-content: space-between; gap: var(--s); align-items: baseline; flex-wrap: wrap; font-size: calc(14px * var(--text)); }
+.analysis-row b { font-size: calc(15px * var(--text)); }
+.analysis-actions { display: flex; gap: var(--s); flex-wrap: wrap; margin-top: var(--s); }

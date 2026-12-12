@@ -291,7 +291,7 @@ const RESERVED_TOMAN_IDS = reservedTomanIds(Object.keys(BONBAST_MAP));
  * where it publishes one (tgju does, bonbast does not) — it feeds a stale note in `sources`,
  * never the top-level updatedAt, which stays "when this worker answered".
  */
-type FiatQuote = { prices: Record<string, number>; stampMs: number | null };
+type FiatQuote = { prices: Record<string, number>; stampMs: number | null; stamps: Record<string, number> };
 
 async function fetchBonbast(): Promise<FiatQuote> {
   // The JSON endpoint only answers with a token minted into the homepage HTML. Both requests
@@ -328,7 +328,7 @@ async function fetchBonbast(): Promise<FiatQuote> {
     const v = num(data?.[field]);
     if (v != null) out[id] = v;
   }
-  return { prices: out, stampMs: null };
+  return { prices: out, stampMs: null, stamps: {} };
 }
 
 async function fetchTgjuKeys(map: Record<string, string>): Promise<FiatQuote> {
@@ -336,6 +336,7 @@ async function fetchTgjuKeys(map: Record<string, string>): Promise<FiatQuote> {
   const data = asRecord(await getJson(`https://api.tgju.org/v1/widget/tmp?keys=${keys}`));
 
   const byName = new Map<string, unknown>();
+  const byTime = new Map<string, number>();
   let stampMs: number | null = null;
   for (const value of asArray(asRecord(data.response).indicators)) {
     const indicator = asRecord(value);
@@ -345,16 +346,22 @@ async function fetchTgjuKeys(map: Record<string, string>): Promise<FiatQuote> {
     // day old, the sources note says so in words.
     for (const field of ['updated_at', 'created_at']) {
       const stamp = tgjuStampMs(indicator[field]);
-      if (stamp != null && (stampMs == null || stamp > stampMs)) stampMs = stamp;
+      if (stamp == null) continue;
+      byTime.set(String(indicator.name), stamp);
+      if (stampMs == null || stamp > stampMs) stampMs = stamp;
+      break;
     }
   }
 
   const out: Record<string, number> = {};
+  const stamps: Record<string, number> = {};
   for (const [id, key] of Object.entries(map)) {
     const rial = num(byName.get(key));
+    const at = byTime.get(key);
+    if (at != null && rial != null) stamps[id] = at;
     if (rial != null) out[id] = rial / 10; // Rial -> Toman
   }
-  return { prices: out, stampMs };
+  return { prices: out, stampMs, stamps };
 }
 
 const fetchTgju = () => fetchTgjuKeys(TGJU_MAP);
@@ -500,6 +507,7 @@ async function fetchFiat() {
     for (const id of missing) {
       if (tgju?.prices[id] == null) continue;
       chosen.value.prices[id] = tgju.prices[id];
+      if (tgju.stamps[id] != null) chosen.value.stamps[id] = tgju.stamps[id];
       filled++;
     }
     if (filled > 0) chosen.value.stampMs = tgju?.stampMs ?? null; // bonbast stamps nothing
@@ -1031,6 +1039,15 @@ const EVM_RPCS: Record<string, string[]> = {
 };
 const SOLANA_RPCS = ['https://api.mainnet-beta.solana.com', 'https://solana-rpc.publicnode.com'];
 
+function validUnits(n: unknown): n is number {
+  return typeof n === 'number' && Number.isSafeInteger(n) && n >= 0;
+}
+
+function validBitcoinStats(raw: unknown): boolean {
+  const sums = asRecord(raw);
+  return validUnits(sums.funded_txo_sum) && validUnits(sums.spent_txo_sum);
+}
+
 async function rpc(url: string, method: string, params: unknown[]): Promise<unknown> {
   const data = asRecord(await getJson(url, {
     method: 'POST',
@@ -1040,6 +1057,7 @@ async function rpc(url: string, method: string, params: unknown[]): Promise<unkn
   if (data.error || data.result == null) {
     throw new Error(String(asRecord(data.error).message ?? 'RPC returned no result'));
   }
+  if (method === 'getBalance' && !validUnits(asRecord(data.result).value)) throw new Error('invalid Solana balance');
   return data.result;
 }
 
@@ -1249,12 +1267,12 @@ async function bitcoinBalance(address: string, contract: string): Promise<number
         name: host,
         run: () => getJson(`${host}/address/${encoded}`, undefined, WALLET_UPSTREAM_TIMEOUT_MS),
       })),
-      (value) => asRecord(asRecord(value).chain_stats) === asRecord(value).chain_stats ||
+      (value) => (validBitcoinStats(asRecord(value).chain_stats) && validBitcoinStats(asRecord(value).mempool_stats)) ||
         'Bitcoin address stats unavailable',
     ),
   ]);
   // Only the check's "no" is an answer. A throttled check says nothing either way.
-  if (validation.status === 'fulfilled' && !asRecord(validation.value).isvalid) {
+  if (validation.status === 'fulfilled' && asRecord(validation.value).isvalid === false) {
     throw new WalletInputError('invalid_address');
   }
   if (stats.status === 'rejected') throw stats.reason;
@@ -1262,8 +1280,8 @@ async function bitcoinBalance(address: string, contract: string): Promise<number
   const data = asRecord(stats.value.value);
   const chain = asRecord(data.chain_stats);
   const mempool = asRecord(data.mempool_stats);
-  const confirmed = Number(chain.funded_txo_sum ?? 0) - Number(chain.spent_txo_sum ?? 0);
-  const pending = Number(mempool.funded_txo_sum ?? 0) - Number(mempool.spent_txo_sum ?? 0);
+  const confirmed = Number(chain.funded_txo_sum) - Number(chain.spent_txo_sum);
+  const pending = Number(mempool.funded_txo_sum) - Number(mempool.spent_txo_sum);
   const satoshis = confirmed + pending;
   if (!Number.isFinite(satoshis) || satoshis < 0) throw new Error('invalid Bitcoin balance');
   return satoshis / 100_000_000;
@@ -1749,6 +1767,7 @@ async function buildRates(): Promise<BuiltRates> {
     }
   }
 
+  const sourceTimes = fiat.status === 'fulfilled' ? fiat.value.value.stamps : {};
   let tehranPriced = 0;
   let converted = 0;
 
@@ -1785,6 +1804,7 @@ async function buildRates(): Promise<BuiltRates> {
       tehranPriced++;
     } else if (crossed != null) {
       toman[id] = crossed;
+      if (sourceTimes.usd != null) sourceTimes[id] = sourceTimes.usd;
       converted++;
     }
     // else: no dollar rate and no local price — the coin stays out of the map entirely,
@@ -1815,8 +1835,10 @@ async function buildRates(): Promise<BuiltRates> {
   }
 
   const ok = Object.keys(toman).length > 0;
+  const updatedAt = Date.now();
   const payload = {
-    updatedAt: Date.now(),
+    updatedAt,
+    staleIds: Object.keys(sourceTimes).filter((id) => toman[id] != null && staleNote(sourceTimes[id], updatedAt) != null),
     toman,
     coins,
     sources,

@@ -241,7 +241,9 @@ Free-market rates only — bonbast/tgju for fiat, gold and coins, and Iranian ex
 No account, no login, no analytics SDK. Holdings, saved wallet links, and raw bank SMS live in the
 app's own storage on the phone and are excluded from Android backup and device transfer. The
 way off a dying phone is the app's own backup: one file, encrypted with a passphrase you
-choose, holding everything — and readable by nobody without it, including the app.
+choose. Use **Check backup** to verify a file without replacing your ledger. For Android to
+iPhone, choose **انتقال به آیفون** on Android, then verify and restore that file in the PWA.
+Ordinary Android files contain SQLite only. A browser backup opens in the browser.
 
 The app tells its author two things about itself, and nothing else. The first rates request of
 each day carries one header: the app's version and the store that installed it (Cafe Bazaar,
@@ -250,9 +252,9 @@ Myket, or Android's package installer for an APK from GitHub). The PWA sends its
 bytes, and the totals are public at [muchtoman.com/usage](https://muchtoman.com/usage). After a
 crash, the next launch shows the crash report and asks whether to send it: class names and code
 line numbers with no exception messages, plus the Android version and phone model. It is sent only
-if you say yes. Separately, Settings → About → Feedback is a form: what you type, the contact you
-choose to leave, and the app's version are emailed to the developer when you press send, and
-nothing else goes with them.
+if you say yes. When you press Send in Settings → About → Feedback, the developer receives
+your message, optional contact details, app version, device model and OS version by email.
+The browser reports only the device details it can determine.
 
 Family sync is optional and end-to-end encrypted. SMS sharing starts off. When a person enables
 it, their phone shares only the parsed amount, direction, time, bank, merchant, and category. It

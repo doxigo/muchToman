@@ -5,7 +5,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  bankAccountsOf, bankCaptionFa, bankCountNoteFa, bankStaleDays, bankSwitchFa, bankTotal, deriveBalance, familyLocalRef,
+  balanceDiscrepancies, balanceExplanationFa, bankAccountsOf, bankCaptionFa, bankCountNoteFa, bankStaleDays, bankSwitchFa, bankTotal, deriveBalance, familyLocalRef,
   familyToRow, ledgerView, manualToRow, startingFrom,
 } from '../src/derived';
 import type { BankAccountView, DeriveInput } from '../src/derived';
@@ -43,6 +43,29 @@ const anchor = (at: number, rial: number, account = 'SAMAN'): BalanceAnchor =>
   ({ id: `a${at}`, accountId: account, at, balanceRial: rial, source: 'user', createdAt: at, updatedAt: at, deleted: false });
 const source = (bank: string, body: string, at: number, id = sha256Hex(`${bank}\u0000${at}\u0000${body.trim()}`)): Source =>
   ({ id, bank, body, at, ingestedAt: 0 });
+
+describe('bank reconciliation', () => {
+  it('counts transfers, ignores duplicates and remote rows, and clears a resolved difference', () => {
+    const row = (txn: Txn, extra: Partial<LedgerEntry> = {}): LedgerEntry => ({
+      txn, categoryId: 'food', categoryFa: 'خوراکی', confidence: 95, needsReview: false, duplicate: false,
+      transfer: false, ownerMemberId: '', ownerName: '', ownerAvatar: '', categoryEditorName: '', note: '',
+      noteAuthorName: '', sharedWithFamily: false, ...extra,
+    });
+    const first = row(txn({ at: 1, balance: 1000 }));
+    const delta = row(txn({ at: 2, signed: -200 }), { transfer: true });
+    const last = row(txn({ at: 4, signed: 100, balance: 895 }));
+    const rows = [last, row(txn({ at: 3, signed: 50, ref: 'f:other' })), row(txn({ at: 3, signed: -200 }), { duplicate: true }),
+      row(txn({ at: 3, signed: -50, account: 'BLU' })), delta, first];
+    const mismatch = balanceDiscrepancies(rows, []).get('SAMAN')!;
+    expect(mismatch).toEqual({ at: 4, calculatedRial: 900, reportedRial: 895 });
+    expect(balanceExplanationFa(mismatch)).toContain('۸۹۵ ریال');
+    expect(balanceDiscrepancies(rows, [anchor(5, 895)]).size).toBe(0);
+    expect(balanceDiscrepancies([row(txn({ at: 5, signed: 5, balance: 900 })), ...rows], []).size).toBe(0);
+    expect(balanceDiscrepancies([last, row(txn({ at: 2, signed: 10 })), delta, first], []).size).toBe(0);
+    const unknown = row({ ...txn({ at: 3 }), amountRial: 50 });
+    expect(balanceDiscrepancies([last, unknown, delta, first], []).size).toBe(0);
+  });
+});
 
 describe('identity', () => {
   it('hashes exactly as crypto.subtle does, across block boundaries and scripts', async () => {

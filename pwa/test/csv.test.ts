@@ -109,7 +109,7 @@ describe('the spreadsheet import', () => {
         { at: afternoon, rial: 12_345, merchant: '=HYPERLINK("x")', categoryFa: 'خوراکی', note: 'قسط, "دوم"' },
         { at: tehranDayStart(day), rial: -12_340, merchant: '', categoryFa: 'خوراکی', note: '' },
       ],
-      already: 0, others: 0, unread: 0,
+      already: 0, others: 0, unread: 0, privateRows: 0,
     });
   });
 
@@ -134,6 +134,27 @@ describe('the spreadsheet import', () => {
     expect(read).toMatchObject({ rows: [{ rial: -20 }], others: 1, unread: 4 });
   });
 
+  it('deduplicates parsed minutes and signed amounts including blank midnight', () => {
+    const file = sheet(
+      '1405/7/11,9:05,-0070,-7,,,ورود دستی,نون,خوراکی,,خرج,',
+      '1405/07/11,,-80,-8,,,ورود دستی,نون,خوراکی,,خرج,',
+    );
+    const start = tehranDayStart(day);
+    const history = [entry({ signed: -70, at: start + (9 * 60 + 5) * 60_000 + 1 }), entry({ signed: -80, at: start })];
+    expect(readLedgerCsv(file, history, '')).toMatchObject({ rows: [], already: 2 });
+  });
+
+  it('never turns private bank messages into shared manual rows while paired', () => {
+    const file = sheet(
+      '1405/07/11,14:03,-10,-1,,,بانک سامان,,خوراکی,,خرج,',
+      '1405/07/11,14:03,-20,-2,,,,,خوراکی,,خرج,',
+      '1405/07/11,14:03,-30,-3,,,ورود دستی,,خوراکی,,خرج,',
+    );
+    const result = readLedgerCsv(file, [], '', true)!;
+    expect(result).toMatchObject({ rows: [{ rial: -30 }], privateRows: 2 });
+    expect(csvImportFa(result)).toContain('خانواده');
+  });
+
   it('takes a file Excel saved back without its BOM or CRs', () => {
     const lf = sheet('1405/07/11,09:05,-70,-7,,,ورود دستی,نون,خوراکی,,خرج,').replace(/\r/g, '');
     expect(readLedgerCsv(lf, [], '')?.rows).toEqual([
@@ -147,9 +168,9 @@ describe('the spreadsheet import', () => {
   });
 
   it('says what it did', () => {
-    expect(csvImportFa({ rows: [], already: 0, others: 0, unread: 0 })).toBe('تراکنش تازه‌ای توی این فایل نبود.');
+    expect(csvImportFa({ rows: [], already: 0, others: 0, unread: 0, privateRows: 0 })).toBe('تراکنش تازه‌ای توی این فایل نبود.');
     const row = { at: 0, rial: -1, merchant: '', categoryFa: '', note: '' };
-    expect(csvImportFa({ rows: [row, row], already: 3, others: 1, unread: 4 }))
+    expect(csvImportFa({ rows: [row, row], already: 3, others: 1, unread: 4, privateRows: 0 }))
       .toBe('۲ تراکنش به دفتر اضافه شد. ۳ تاش از قبل توی دفتر بود. ۱ تاش به اسم کس دیگه‌ای بود. ۴ تاش خونده نشد.');
   });
 

@@ -391,7 +391,8 @@ internal fun FreshnessLine(state: UiState, onRefresh: () -> Unit, modifier: Modi
     }
     // A day-old rate silently shown as current is the "quietly wrong total" this app is
     // built to avoid. Words carry the warning, not colour alone.
-    val stale = state.rates.updatedAt > 0L && now - state.rates.updatedAt > 24 * 60 * 60_000L
+    val sourceStale = state.rates.staleIds.isNotEmpty()
+    val stale = sourceStale || state.rates.updatedAt > 0L && now - state.rates.updatedAt > 24 * 60 * 60_000L
     val failed = state.error != null && state.rates.updatedAt == 0L
     // Anything worth a caution sentence on this card dims the dot too — cached rates under a
     // failed fetch are usable, but a bright green all-clear beside «متصل نشد» is the colour
@@ -402,6 +403,7 @@ internal fun FreshnessLine(state: UiState, onRefresh: () -> Unit, modifier: Modi
         // Work in flight says so in words — the one case DESIGN.md lets a control dim for.
         busy -> "در حال تازه کردن…"
         failed -> "نرخ‌ها به‌روز نشدن. اینترنتت رو چک کن"
+        sourceStale -> "بعضی نرخ‌ها بیش از یه روز قدمت دارن"
         stale -> "نرخ‌ها قدیمی‌ان؛ " + faAgo(state.rates.updatedAt, now)
         else -> "نرخ‌ها: " + faAgo(state.rates.updatedAt, now)
     }

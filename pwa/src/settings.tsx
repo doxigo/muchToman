@@ -307,6 +307,9 @@ function MoneyUnitSheet() {
       <SheetTitle>واحد پول</SheetTitle>
       <p class="sheet-body">همهٔ مبلغ‌ها با همین واحد نشون داده می‌شن و با همین واحد وارد می‌شن.</p>
       <div style={{ height: 'var(--l)' }} />
+      <SegmentedChoice options={[false, true]} selected={pref('fullAmounts')} label={(on) => on ? 'عدد کامل' : 'خلاصه'} fontSize={16}
+        onSelect={(on) => setPref('fullAmounts', on)} />
+      <div style={{ height: 'var(--l)' }} />
       <SegmentedChoice options={[false, true]} selected={showRial()} label={(rial) => (rial ? 'ریال' : 'تومان')} fontSize={16}
         onSelect={(rial) => { setPref('showRial', rial); closeSheet(); }} />
     </Sheet>
@@ -571,6 +574,7 @@ function BackupPage() {
   useData();
   const ui = useBackupUi();
   const picker = useRef<HTMLInputElement>(null);
+  const verifyOnly = useRef(false);
   const last = pref('lastBackupAt');
   // null until the browser answers; a browser without the API cannot promise anything.
   const [kept, setKept] = useState<boolean | null>(typeof navigator.storage?.persisted === 'function' ? null : false);
@@ -584,14 +588,16 @@ function BackupPage() {
         <DoorRow title="پشتیبان‌گیری از همه‌چیز" subtitle="پیامک‌ها، دسته‌بندی‌ها، موجودی‌ها و تنظیمات، توی یک فایل رمزدار"
           glyph="STACK" enabled={canBackup && !ui.working} onClick={() => openSheet('exportPass')} />
         {/* The file first, so the passphrase is only ever asked about a file that exists. */}
+        <DoorRow title="بررسی پشتیبان" subtitle="رمز و محتوای فایل رو بدون تغییر دفترت بررسی کن"
+          glyph="STACK" enabled={canBackup && !ui.working} onClick={() => { verifyOnly.current = true; picker.current?.click(); }} />
         <DoorRow title="بازگردانی از پشتیبان" subtitle="همه‌چیز از روی فایل پشتیبان برمی‌گرده"
-          glyph="TRAY" enabled={canBackup && !ui.working} onClick={() => picker.current?.click()} />
+          glyph="TRAY" enabled={canBackup && !ui.working} onClick={() => { verifyOnly.current = false; picker.current?.click(); }} />
       </Band>
       <input ref={picker} type="file" hidden onChange={(e) => {
         const input = e.currentTarget;
         const file = input.files?.[0];
         input.value = '';
-        if (file) openSheet('restore', { file });
+        if (file) openSheet('restore', { file, verifyOnly: verifyOnly.current });
       }} />
       {kept === false && !installed() && <Note tone="strong">{INSTALL_KEEPS_FA}</Note>}
       {canBackup
@@ -624,7 +630,7 @@ function LedgerCsvExport() {
   const bring = async (file: File) => {
     try {
       if (file.size > MAX_CSV_FILE_BYTES) throw new Error('file too large');
-      const read = readLedgerCsv(await file.text(), ledger().entries, familyState().memberName);
+      const read = readLedgerCsv(await file.text(), ledger().allEntries, familyState().memberName, familyState().paired);
       if (read) addCsvRows(read.rows);
       setFailed(read == null);
       setNotice(read ? csvImportFa(read) : 'این فایل خروجی اکسلِ چقدر تومن نیست.');
@@ -699,7 +705,8 @@ function ExportPassSheet() {
  * decrypted and proved itself — the armed two-tap that replaces everything. Nothing in the browser
  * changes before that second tap.
  */
-function RestoreSheet({ file }: { file: File }) {
+function RestoreSheet({ file, verifyOnly }: { file: File; verifyOnly?: boolean }) {
+  const title = verifyOnly ? 'بررسی پشتیبان' : 'بازگردانی از پشتیبان';
   const [pass, setPass] = useState('');
   const dirty = useChangedSinceOpen(pass);
   const [problem, setProblem] = useState<string | null>(null);
@@ -731,8 +738,8 @@ function RestoreSheet({ file }: { file: File }) {
     }
   };
   return (
-    <Sheet dirty={dirty} label="بازگردانی از پشتیبان">
-      <SheetTitle>بازگردانی از پشتیبان</SheetTitle>
+    <Sheet dirty={dirty} label={title}>
+      <SheetTitle>{title}</SheetTitle>
       {!ready ? (
         <>
           <p class="sheet-body">رمزی که موقع ساختن فایل گذاشتی رو بزن.</p>
@@ -746,13 +753,16 @@ function RestoreSheet({ file }: { file: File }) {
         </>
       ) : (
         <>
-          <p style={{ fontSize: 'calc(15px * var(--text))', lineHeight: 'calc(24px * var(--text))', marginTop: 'var(--xs)' }}>{`${ready.words} خونده شد و رمزش درسته.`}</p>
+          <p style={{ fontSize: 'calc(15px * var(--text))', lineHeight: 'calc(24px * var(--text))', marginTop: 'var(--xs)' }}>{`فایل باز شد و رمزش درسته. ${ready.words}`}</p>
+          {verifyOnly ? <QuietButton label="بستن" onClick={closeSheet} /> : <>
+          {familyState().paired && <p class="sheet-body">تنظیمات اشتراک خانواده می‌مونه. اگه اشتراک روشنه، اطلاعات فایل هم با خانواده به اشتراک گذاشته می‌شه.</p>}
           <p class="sheet-body" style={{ marginTop: 'var(--m)' }}>با بازگردانی، همه‌چیزِ الانِ برنامه — پیامک‌ها، دسته‌بندی‌ها، موجودی‌ها و تنظیمات — با نسخهٔ پشتیبان عوض می‌شه و برنمی‌گرده.</p>
           <Live>{problem && <p class="set-note error">{problem}</p>}</Live>
           <div style={{ height: 'var(--xl)' }} />
           <ArmedAction label="بازگردانی از این پشتیبان" armedLabel="مطمئنی؟ همه‌چیز با نسخهٔ پشتیبان عوض می‌شه — دوباره بزن"
             enabled={!working} onConfirmed={() => void confirm()} />
           <QuietButton label="بی‌خیال" onClick={closeSheet} />
+          </>}
         </>
       )}
     </Sheet>
@@ -859,7 +869,7 @@ function FeedbackPage() {
           onInput={(v) => { setMessage(v); if (sending !== 'SENDING') setSending('IDLE'); }} />
         <TextField label="اگه جواب می‌خوای: ایمیل یا آیدی تلگرام" value={contact} maxLength={100} inputMode="email" onInput={setContact} />
       </div>
-      <Note>فقط همین‌ها، شمارهٔ نسخهٔ برنامه و مدل گوشیت به <bdi>hey@muchtoman.com</bdi> فرستاده می‌شه.</Note>
+      <Note>فقط همین‌ها، شمارهٔ نسخهٔ برنامه، مدل گوشی و نسخهٔ سیستم‌عاملت به <bdi>hey@muchtoman.com</bdi> فرستاده می‌شه.</Note>
       <div style={{ height: 'var(--xl)' }} />
       {/* Dimmed only while it is on its way, so one message is never sent twice. */}
       <PillButton label={sending === 'SENDING' ? 'در حال فرستادن…' : 'فرستادن'} voice="primary" block

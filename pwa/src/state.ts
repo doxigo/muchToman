@@ -142,6 +142,61 @@ export async function settled(): Promise<void> {
   while (flushing) await flushing;
 }
 
+/** Call before advancing a sync cursor or unloading the page. A retry is not a commit. */
+export async function requireSettled(): Promise<void> {
+  await settled();
+  if (failures || queue.length || sending.length || held) throw new Error('Pending writes');
+}
+
+/** Publish a new session and its local ownership changes together, including on a crash. */
+export async function commitHousehold(action: () => void, session: unknown | null): Promise<void> {
+  const db = await open();
+  while (reloading) await reloading;
+  await requireSettled();
+  if (held || queue.length || sending.length || reloading) throw new Error('Storage busy');
+  held = true;
+  try {
+    const before = snapshot();
+    const observers = [...listeners];
+    listeners.clear();
+    let ops: Op[];
+    try {
+      action();
+      ops = queue;
+    } finally {
+      queue = [];
+      installSnapshot(before);
+      for (const listener of observers) listeners.add(listener);
+    }
+    const tx = db.transaction([LOCAL, PREFS, 'meta'], 'readwrite');
+    try {
+      for (const op of ops) {
+        if (op.store === PREFS) tx.objectStore(PREFS).put(op.value, op.key);
+        else if ('delete' in op) tx.objectStore(LOCAL).delete(op.delete);
+        else tx.objectStore(LOCAL).put(op.value);
+      }
+      const meta = tx.objectStore('meta');
+      if (session === null) meta.delete('session');
+      else meta.put(session, 'session');
+      meta.delete('pending-pair');
+    } catch (error) {
+      tx.abort();
+      throw error;
+    }
+    await new Promise<void>((resolve, reject) => {
+      tx.oncomplete = () => resolve();
+      tx.onabort = tx.onerror = () => reject(tx.error ?? new Error('Household commit aborted'));
+    });
+    applyWrites([...ops, ...queue]);
+    tabs?.postMessage(null);
+    syncWrite(() => changed());
+  } finally {
+    held = false;
+    kick();
+    if (stale) { stale = false; reload(); }
+  }
+}
+
 export function setPref<K extends keyof Prefs>(key: K, value: Prefs[K]): void {
   prefs[key] = value;
   schedule({ store: PREFS, key, value });
@@ -227,7 +282,10 @@ async function readDisk(): Promise<void> {
     (tables[t] as Map<string, unknown> | undefined)?.set(value.id, value);
   }
   keys.forEach((key, i) => { (prefs as Record<string, unknown>)[String(key)] = values[i]; });
-  for (const op of [...sending, ...queue]) {
+  applyWrites([...sending, ...queue]);
+}
+function applyWrites(ops: Op[]): void {
+  for (const op of ops) {
     if (op.store === PREFS) (prefs as Record<string, unknown>)[op.key] = op.value;
     else if ('delete' in op) tables[op.delete[0]].delete(op.delete[1]);
     else { const { t, ...value } = op.value; (tables[t] as Map<string, unknown>).set(value.id, value); }
@@ -257,6 +315,7 @@ export function snapshot(): Snapshot {
  * only put the old ledger back on disk under the restored one.
  */
 export async function replaceAll(build: (current: Snapshot) => Snapshot): Promise<void> {
+  if (held) throw new Error('Storage busy');
   held = true;
   try {
     await settled();
@@ -287,6 +346,11 @@ async function restore(build: (current: Snapshot) => Snapshot, db: IDBDatabase):
   });
   queue = [];
   if (failures) { failures = 0; changed(); }
+  installSnapshot(next);
+  tabs?.postMessage(null);
+  changed();
+}
+function installSnapshot(next: Snapshot): void {
   for (const t of TABLES) {
     tables[t].clear();
     for (const value of next.tables[t] ?? []) (tables[t] as Map<string, unknown>).set(value.id, value);
@@ -294,8 +358,6 @@ async function restore(build: (current: Snapshot) => Snapshot, db: IDBDatabase):
   for (const key of Object.keys(prefs)) delete (prefs as Record<string, unknown>)[key];
   Object.assign(prefs, next.prefs);
   for (const t of TABLES) tableVersions[t]++;
-  tabs?.postMessage(null);
-  changed();
 }
 
 // ---- hooks -------------------------------------------------------------------------------

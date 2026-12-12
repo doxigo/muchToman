@@ -567,8 +567,13 @@ export class Household extends DurableObject<Env> {
     const body = await readJson(request, 4096);
     const code = typeof body.code === 'string' ? body.code : '';
     if (!code) throw new SyncError('invalid_request', 400);
+    if (body.secret !== undefined && (typeof body.secret !== 'string' || !/^[a-f0-9]{64}$/.test(body.secret))) {
+      throw new SyncError('invalid_secret', 400);
+    }
     const codeHash = await sha256Hex(code);
-    const secret = randomToken();
+    // A replacement phone saves its secret before redeeming the code. If this reply is lost
+    // it can prove its identity without redeeming again. Older clients still need a secret.
+    const secret = typeof body.secret === 'string' ? body.secret : randomToken();
     const secretHash = await sha256Hex(secret);
     // Nothing below awaits: the code, the collision checks and the device cap are all read in
     // the same turn that inserts the device, so no concurrent pair or revoke can slip between.
@@ -579,6 +584,7 @@ export class Household extends DurableObject<Env> {
       codeHash,
     )][0];
     if (!row) throw new SyncError('invalid_code', 403);
+    if (this.device(secretHash)) throw new SyncError('identity_exists', 409);
     // One time means one time: redeeming consumes it whether or not anything later fails.
     this.sql.exec('DELETE FROM pairing WHERE code_hash = ?', codeHash);
     const memberId = identity(body.memberId, () => randomToken(16));
@@ -592,6 +598,7 @@ export class Household extends DurableObject<Env> {
       const deviceTaken = [...this.sql.exec('SELECT 1 FROM device WHERE id = ?', deviceId)].length > 0;
       if (deviceTaken) throw new SyncError('identity_exists', 409);
       this.sql.exec('DELETE FROM device WHERE member_id = ?', memberId);
+      this.sql.exec('DELETE FROM pairing WHERE member = ?', memberId);
     } else {
       const identityCollision = [...this.sql.exec<{ n: number }>(
         'SELECT COUNT(*) AS n FROM device WHERE id = ? OR member_id = ?',
@@ -693,9 +700,17 @@ export class Household extends DurableObject<Env> {
     for (const row of this.sql.exec<{
       id: string; scope: string; seq: number; updated_at: number; kind: PushRecord['kind'];
       device: string; owner_member: string; author_member: string;
-      deleted: number; nonce: string; body: string;
+      deleted: number; nonce: string; body: string; departed: number;
     }>(
-      'SELECT * FROM record WHERE seq > ? ORDER BY seq ASC LIMIT ?',
+      // The profile tombstone alone reaches a new phone too late: it may already have read
+      // pages of that person's rows. Still advance past them, even on an entirely hidden page.
+      `SELECT r.*, CASE WHEN r.kind IN ('transaction', 'asset', 'legacy', 'note', 'category')
+        THEN EXISTS (
+          SELECT 1 FROM record AS m
+          WHERE m.id = 'member:' || CASE WHEN r.kind = 'legacy' THEN r.author_member ELSE r.owner_member END
+            AND m.kind = 'member' AND m.deleted = 1
+        ) ELSE 0 END AS departed
+        FROM record AS r WHERE r.seq > ? ORDER BY r.seq ASC LIMIT ?`,
       since,
       limit + 1,
     )) {
@@ -703,7 +718,7 @@ export class Household extends DurableObject<Env> {
         hasMore = true;
         break;
       }
-      if (!auth.scopes.includes(row.scope)) {
+      if (row.departed || !auth.scopes.includes(row.scope)) {
         highest = row.seq;
         scanned++;
         continue;
@@ -1042,6 +1057,8 @@ export class Household extends DurableObject<Env> {
     const secret = typeof body.secret === 'string' ? body.secret : randomToken();
     const nextHash = await sha256Hex(secret);
     const auth = this.authorise(secretHash);
+    const existing = this.device(nextHash);
+    if (existing && existing.id !== auth.id) throw new SyncError('identity_exists', 409);
     const changed = [...this.sql.exec<{ id: string }>(
       'UPDATE device SET token_hash = ? WHERE id = ? AND token_hash = ? RETURNING id',
       nextHash,

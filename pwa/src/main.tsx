@@ -9,17 +9,18 @@ import { render } from 'preact';
 import './app.css';
 import { App } from './app';
 import { Guard, Stuck } from './stuck';
-import { pref, rows, setPref, setWriteErrorHandler, settled, subscribe } from './state';
+import { pref, rows, setPref, setWriteErrorHandler, requireSettled, subscribe } from './state';
 import { ensureSeeded } from './rules';
 import { ledger } from './derived';
 import { configureWealth, refreshIfStale } from './data';
 import { announce } from './plans';
-import { readShowRialFrom } from './format';
+import { readFullAmountsFrom, readShowRialFrom } from './format';
 import { acceptPairing, familyState, loadFamily, requestFamilySync } from './family';
 import { isTab, landingFrom, openPage, openSheet, selectTab, showNotice } from './nav';
 import './screens';
 
 setWriteErrorHandler(() => showNotice('ذخیره نشد. فضای مرورگر رو چک کن و دوباره امتحان کن.'));
+readFullAmountsFrom(() => pref('fullAmounts'));
 readShowRialFrom(() => pref('showRial'));
 
 /** A pairing link's fragment carries the household key; it leaves the address bar at once. */
@@ -52,7 +53,14 @@ function watchForUpdates(): void {
     if (reloading) return;
     reloading = true;
     // A turn later, so a note kept on this same hide is queued first; then written before the reload.
-    setTimeout(() => void settled().then(() => location.reload()), 0);
+    setTimeout(() => void requireSettled().then(() => location.reload(), () => {
+      reloading = false;
+      owed = true;
+      const stop = subscribe(() => {
+        stop();
+        if (document.visibilityState === 'hidden') reload();
+      });
+    }), 0);
   };
   const takeOver = (worker: ServiceWorker): void => { asked = true; worker.postMessage({ type: 'skip-waiting' }); };
   const offer = (worker: ServiceWorker | null): void => {

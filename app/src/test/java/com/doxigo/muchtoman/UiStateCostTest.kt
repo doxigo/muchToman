@@ -1,6 +1,7 @@
 package com.doxigo.muchtoman
 
 import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Test
 
@@ -24,6 +25,21 @@ class UiStateCostTest {
         smsEnabled = true,
         bankAccounts = listOf(BankAccount("MELLAT", balance = 1_000_000.0, anchored = true)),
     )
+
+    @Test
+    fun `runway excludes frozen balances and keeps only live notification and manual accounts`() {
+        val frozen = state.copy(
+            smsEnabled = false, notified = false,
+            bankAccounts = state.bankAccounts + listOf(
+                BankAccount("BLU", balance = 20.0, anchored = true),
+                BankAccount("SAMAN", balance = 5.0, anchored = true, manual = true),
+            ),
+        )
+        assertEquals(5.0, frozen.bankToman, 0.0)
+        assertEquals(25.0, frozen.copy(notified = true).bankToman, 0.0)
+        assertEquals(5.0, frozen.copy(notified = true, disabledBanks = setOf("BLU")).bankToman, 0.0)
+        assertEquals(1_000_025.0, frozen.copy(smsEnabled = true).bankToman, 0.0)
+    }
 
     @Test
     fun `each derived value is built once per state`() {

@@ -217,13 +217,15 @@ export function FreshnessLine() {
   const now = useNow();
   const updatedAt = pref('rates')?.updatedAt ?? 0;
   // A day-old rate silently shown as current is the quietly wrong total this app exists to avoid.
-  const stale = updatedAt > 0 && now - updatedAt > 24 * 60 * 60_000;
+  const sourceStale = !!pref('rates')?.staleIds?.length;
+  const stale = sourceStale || updatedAt > 0 && now - updatedAt > 24 * 60 * 60_000;
   const failed = error != null && updatedAt === 0;
   // Anything worth a caution sentence dims the dot too: an all-clear green beside «متصل نشد» contradicts the words.
   const trouble = failed || stale || error != null;
   // Work in flight says so in words — the one case DESIGN.md lets a control dim for.
   const line = busy ? 'در حال تازه کردن…'
     : failed ? 'نرخ‌ها به‌روز نشدن. اینترنتت رو چک کن'
+      : sourceStale ? 'بعضی نرخ‌ها بیش از یه روز قدمت دارن'
       : stale ? `نرخ‌ها قدیمی‌ان؛ ${faAgo(updatedAt, now)}`
         : `نرخ‌ها: ${faAgo(updatedAt, now)}`;
   const caution = error != null && updatedAt > 0 ? 'متصل نشد. نرخ‌های قبلی نشون داده می‌شن.' : null;

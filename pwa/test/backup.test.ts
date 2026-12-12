@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   BACKUP_MAGIC, BackupError, backupPassphraseProblem, gunzip, gzip, openBackup, restoredSnapshot, sealBackup,
@@ -93,6 +94,41 @@ describe('the .mtbak envelope', () => {
     expect(await fault(openBackup(envelope(greedy), 'x'))).toBe('NOT_A_BACKUP');
   });
 
+  it.runIf(process.env.MT_TRANSFER_TEST === '1')('opens a real Android export including balances', async () => {
+    const bytes = new Uint8Array(readFileSync('../app/build/interop/transfer.mtbak'));
+    const { payload } = await openBackup(bytes, 'secret-1');
+    const { bankAccountsOf, manualToRow } = await import('../src/derived');
+    const accounts = bankAccountsOf(payload.tables.manual!.map(manualToRow), payload.tables.anchors!, []);
+    expect(accounts.find((a) => a.bank === 'MELLAT')?.balanceRial).toBe(900);
+    expect(payload.tables.decisions?.[0].id).toBe('note:m:purchase');
+    expect(payload.tables.manual?.find((m) => m.id === 'purchase')).toMatchObject({ id: 'purchase', amountRial: -1234, deleted: false });
+    expect(payload.tables.anchors?.find((a) => a.accountId === 'SAMAN')).toMatchObject({ accountId: 'SAMAN', balanceRial: 123 });
+    expect(payload.prefs.holdings?.[0]).toMatchObject({ typeId: 'usd', amount: 25, excluded: false });
+    expect(payload.tables).not.toHaveProperty('publications');
+    expect(payload.prefs).not.toHaveProperty('lockEnabled');
+  });
+
+  it('opens the optional browser copy in an Android envelope without opening its SQLite bytes', async () => {
+    const file = await sealBackup({ durableDbB64: 'ZGI=', prefs: {}, portable: payload }, 'secret-1', 42, 1, ROUNDS);
+    expect((await openBackup(file, 'secret-1')).payload).toEqual(payload);
+  });
+
+  it('keeps forgotten Android accounts out of the total even when an old anchor remains', async () => {
+    const portable = { pwa: 1, prefs: {}, accountKeys: [], tables: { anchors: [
+      { id: 'old', accountId: 'SAMAN', at: 1, balanceRial: 987, deleted: false },
+    ] } };
+    const file = await sealBackup({ durableDbB64: 'ZGI=', portable }, 'secret-1', 42, 1, ROUNDS);
+    const { tables } = (await openBackup(file, 'secret-1')).payload;
+    const { bankAccountsOf } = await import('../src/derived');
+    expect(bankAccountsOf([], tables.anchors!, [])).toEqual([]);
+  });
+
+  it('does not forward a foreign shared goal to this household', () => {
+    const goal = { ...newCheque('x', 'چک', 100, 1, 'MELLAT', 1)!, shared: true, ownerMemberId: 'old', editedByMemberId: 'old' };
+    const next = restoredSnapshot({ pwa: 1, prefs: {}, tables: { goals: [goal] } }, { prefs: {}, tables: {} }, true);
+    expect(next.tables.goals?.[0]).toMatchObject({ shared: false, ownerMemberId: '', editedByMemberId: '' });
+  });
+
   it('caps what a payload may inflate to', async () => {
     const packed = await gzip(new Uint8Array(4096));
     expect((await gunzip(packed, 4096)).length).toBe(4096);
@@ -105,6 +141,10 @@ describe('the .mtbak envelope', () => {
       { pwa: 1, prefs: {}, tables: { sources: {} } },
       { pwa: 1, prefs: {}, tables: { sources: [{ bank: 'MELLAT' }] } },
       { pwa: 1, prefs: [], tables: {} },
+      { pwa: 1, prefs: {}, tables: { manual: [{ id: 'm', day: 1, at: 1, note: '', amountRial: -1 }] } },
+      { pwa: 1, prefs: {}, tables: { sources: [{ id: 's', bank: 'SAMAN', at: 1 }] } },
+      { pwa: 1, prefs: {}, tables: { manual: [{ id: 'm', amountRial: Number.MAX_SAFE_INTEGER + 1 }] } },
+      { pwa: 1, prefs: {}, tables: { manual: [{ id: 'm' }, { id: 'm' }] } },
       JSON.parse('{"pwa":1,"prefs":{"__proto__":{"lockEnabled":true}},"tables":{}}'),
     ];
     for (const shape of shapes) {

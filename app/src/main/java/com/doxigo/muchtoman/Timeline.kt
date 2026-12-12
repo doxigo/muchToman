@@ -287,17 +287,34 @@ internal fun ledgerMarkFa(entry: LedgerEntry): String =
  */
 internal fun matchesLedgerSearch(entry: LedgerEntry, query: String): Boolean {
     val q = searchFold(query)
-    if (q.isEmpty()) return true
-    if (q in searchFold(txnTitleFa(entry.txn))) return true
-    if (q in searchFold(ledgerCategoryFa(entry))) return true
-    if (entry.note.isNotBlank() && q in searchFold(entry.note)) return true
-    // Not on manual rows: their bank column is the "MANUAL" placeholder, and matching whatever
-    // [bankNameOf] falls back to would sweep every hand-entered row into an unrelated search.
-    if (entry.txn.sourceKind != "manual" && q in searchFold(bankNameOf(entry.txn.bank))) return true
-    if (entry.ownerName.isNotBlank() && q in searchFold(entry.ownerName)) return true
-    if (entry.txn.refNo.isNotBlank() && q in searchFold(entry.txn.refNo)) return true
-    val digits = q.filter { it in '0'..'9' }
-    return digits.isNotEmpty() && entry.txn.amountRial?.toString()?.contains(digits) == true
+    return q.isEmpty() || q in searchableText(entry) || amountMatches(entry, q.filter { it in '0'..'9' })
+}
+
+private fun searchableText(entry: LedgerEntry): String {
+    val bank = if (entry.txn.sourceKind == "manual") "" else bankNameOf(entry.txn.bank)
+    return searchFold(listOf(txnTitleFa(entry.txn), ledgerCategoryFa(entry), entry.note,
+        bank, entry.ownerName, entry.txn.refNo).joinToString("\u0000"))
+}
+
+private fun amountMatches(entry: LedgerEntry, digits: String) =
+    digits.isNotEmpty() && entry.txn.amountRial?.toString()?.contains(digits) == true
+
+internal class LedgerSearch(entries: List<LedgerEntry>) {
+    private val parts = entries.flatMap(::splitParts)
+    private val text by lazy { parts.map(::searchableText) }
+
+    fun prepare() { text }
+
+    fun rows(lens: LedgerLens, categories: List<String>, query: String, member: String, account: String): List<LedgerEntry> {
+        val q = searchFold(query)
+        val digits = q.filter { it in '0'..'9' }
+        if (lens == LedgerLens.ALL && categories.isEmpty() && q.isEmpty() && member.isEmpty() && account.isEmpty()) return parts
+        return parts.filterIndexed { i, e ->
+            lens.matches(e) && (categories.isEmpty() || e.categoryId in categories) &&
+                (member.isEmpty() || e.ownerMemberId == member) && (account.isEmpty() || e.txn.accountId == account) &&
+                (q.isEmpty() || q in text[i] || amountMatches(e, digits))
+        }
+    }
 }
 
 /**
@@ -315,12 +332,7 @@ internal fun ledgerRows(
     member: String = "",
     /** A [LedgerPick.id] from [accountPicks] — a [Txn.accountId] — blank for every account. */
     account: String = "",
-): List<LedgerEntry> = entries.flatMap(::splitParts).filter {
-    lens.matches(it) && (catFilter.isEmpty() || it.categoryId in catFilter) &&
-        (member.isEmpty() || it.ownerMemberId == member) &&
-        (account.isEmpty() || it.txn.accountId == account) &&
-        matchesLedgerSearch(it, query)
-}
+): List<LedgerEntry> = LedgerSearch(entries).rows(lens, catFilter, query, member, account)
 
 /**
  * One way to narrow دفتر beside the categories: whose rows ([memberPicks]) or which account's
@@ -447,8 +459,12 @@ fun TimelineScreen(
     // nothing, rather than hiding rows behind a choice the sheet no longer shows.
     val member = members.firstOrNull { it.id == memberPick }
     val account = accountChoices.firstOrNull { it.id == accountPick }
-    val visible = remember(everything, lens, catFilter, query, member, account) {
-        ledgerRows(everything, lens, catFilter, query, member?.id.orEmpty(), account?.id.orEmpty())
+    val index = remember(everything) { LedgerSearch(everything) }
+    LaunchedEffect(index, searching) {
+        if (searching) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { index.prepare() }
+    }
+    val visible = remember(index, lens, catFilter, query, member, account) {
+        index.rows(lens, catFilter, query, member?.id.orEmpty(), account?.id.orEmpty())
     }
     val grouped = remember(visible) { visible.groupBy { it.txn.day }.toSortedMap(compareByDescending { it }) }
     val waiting = ledger.review.size
@@ -1459,6 +1475,9 @@ internal fun txnTitleFa(txn: Txn): String = txn.merchant.ifBlank {
 @Composable
 fun TransactionScreen(
     entry: LedgerEntry,
+    refundEntries: List<LedgerEntry> = emptyList(),
+    refundLinks: String = "",
+    onRefundLinks: ((String) -> Unit)? = null,
     categories: List<Category>,
     onCategorise: (LedgerEntry, String, Boolean) -> Unit,
     onLoadSource: suspend (LedgerEntry) -> String,
@@ -1661,6 +1680,16 @@ fun TransactionScreen(
                         SectionHeading("یادداشت")
                         Spacer(Modifier.height(Space.m))
                         NoteField(entry, onNote, notes, chosen)
+                    }
+                }
+            }
+
+            if (onRefundLinks != null && isPurchase(entry)) {
+                item(key = "refunds") {
+                    Column(gutter) {
+                        Spacer(Modifier.height(Space.xxl))
+                        SectionHeading("برگشت پول")
+                        RefundPanel(entry, refundEntries, refundLinks, onRefundLinks)
                     }
                 }
             }

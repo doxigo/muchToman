@@ -105,6 +105,7 @@ internal fun bankNote(state: UiState): String = bankCountNoteFa(
 @Composable
 internal fun BankSheet(
     accounts: List<BankAccount>,
+    discrepancies: Map<String, BalanceDiscrepancy>,
     /** Whether anything reads her banks. Off, every account here is one she keeps by hand. */
     reads: Boolean,
     disabled: Set<String>,
@@ -157,6 +158,7 @@ internal fun BankSheet(
                 itemsIndexed(accounts, key = { _, acc -> acc.key }) { i, acc ->
                     BankRow(
                         account = acc,
+                        mismatch = acc.key in discrepancies,
                         off = acc.bank in disabled,
                         now = now,
                         shape = bandShape(i, accounts.size),
@@ -214,8 +216,7 @@ internal fun BankSheet(
                 // as a commit and its way out, and this sheet has neither.
                 //
                 // A message is read once and skipped ever after, so a balance that has gone wrong
-                // stays wrong on its own. The re-read is the way back: it forgets every balance read
-                // from a message and reads them all again, so it takes two taps.
+                // stays wrong on its own. Re-reading keeps balances she corrected herself.
                 item {
                     SheetActs(
                         listOfNotNull(
@@ -362,6 +363,7 @@ private fun SenderCandidateCard(
 @Composable
 private fun BankRow(
     account: BankAccount,
+    mismatch: Boolean,
     off: Boolean,
     now: Long,
     shape: Shape,
@@ -388,6 +390,7 @@ private fun BankRow(
                     RowAmount(account.balance, color = ink, struck = !counted, unit = moneyUnit)
                 }
                 BankCaption(account, off, now, fontSize = 13.sp, modifier = Modifier.padding(top = 2.dp))
+                if (mismatch) Text(BALANCE_DISCREPANCY_FA, color = MaterialTheme.colorScheme.secondary, fontSize = 13.sp)
             }
         }
         if (divided) {
@@ -438,6 +441,7 @@ private fun BankCaption(account: BankAccount, off: Boolean, now: Long, fontSize:
 @Composable
 internal fun BankPage(
     account: BankAccount,
+    discrepancy: BalanceDiscrepancy?,
     off: Boolean,
     onAnchor: (Double) -> Unit,
     onToggle: (Boolean) -> Unit,
@@ -490,6 +494,12 @@ internal fun BankPage(
                 Text(it, fontSize = 15.sp, lineHeight = 25.sp, color = muted, modifier = Modifier.padding(top = Space.xs))
             }
             BankCaption(account, off, now, fontSize = 14.sp, modifier = Modifier.padding(top = Space.m))
+            if (discrepancy != null) {
+                Text(
+                    balanceExplanationFa(discrepancy), color = MaterialTheme.colorScheme.secondary,
+                    fontSize = 13.sp, lineHeight = 20.sp, modifier = Modifier.padding(top = Space.s),
+                )
+            }
 
             // The whole point of the flag: say what is uncertain and offer the one thing that
             // fixes it, rather than leaving a number on screen that quietly might be wrong.

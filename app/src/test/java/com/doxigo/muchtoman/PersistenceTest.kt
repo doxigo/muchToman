@@ -393,6 +393,29 @@ class PersistenceTest {
     }
 
     @Test
+    fun `a local commit survives interruption before the next derive even after a duplicate scan`() = runBlocking {
+        DurableDb.builder(context, "local-pending.db").build().use { durable ->
+            androidx.room.Room.databaseBuilder(context, DerivedDb::class.java, "local-derived.db").build().use { derived ->
+                derive(durable, derived, emptyMap(), now)
+                putManualTxn(durable, "recent", now, -123L, null, "", "", now, null, null)
+                assertTrue(needsDerive(derived, durable))
+                derive(durable, derived, emptyMap(), now)
+                assertFalse(needsDerive(derived, durable))
+                val note = RawSms("100031", "بانک رفاه واریز مبلغ 900,000 ریال مانده 1,000,000 ریال", now + 1)
+                suspend fun scan() = ingestBankSms(durable, emptyMap(), now + 1) { listOf(note) }
+                assertEquals(1, scan())
+                assertEquals(0, scan())
+                assertTrue(needsDerive(derived, durable))
+                derive(durable, derived, emptyMap(), now + 1)
+                assertFalse(needsDerive(derived, durable))
+                assertEquals(setOf(-123L, 900_000L), derived.txn().newest(10).map { it.signedRial }.toSet())
+                assertEquals(0, scan())
+                assertFalse(needsDerive(derived, durable))
+            }
+        }
+    }
+
+    @Test
     fun `overlapping derives cannot replace a newer source snapshot with an older one`() = runBlocking {
         val paused = java.util.concurrent.CountDownLatch(1)
         val release = java.util.concurrent.CountDownLatch(1)
@@ -463,6 +486,47 @@ class PersistenceTest {
     }
 
     @Test
+    fun `an encrypted transfer includes local rows but no family metadata and verifies in isolation`() = runBlocking {
+        DurableDb.builder(context, "portable.db").build().use { db ->
+            val store = Store(context)
+            store.holdings = listOf(Holding("usd", 25.0))
+            store.bankAccounts = listOf(
+                BankAccount("SAMAN", balance = 12.3, anchored = true, updatedAt = now),
+                BankAccount("MELLAT", balance = 90.0, anchored = true, manual = true, updatedAt = now),
+            )
+            anchorTyped(db, "MELLAT", 100.0, now)
+            db.decisions().put(TxnDecision("uuid", "m:purchase", "note", "note", now, now))
+            db.linkDecisions().put(linkDecision("m:purchase", "m:other", "transfer", "rejected", now))
+            db.meta().put(DurableMeta(META_SYNC_PAIRING, "private"))
+            db.manual().put(ManualTxn("purchase", now, 4L, -1234, createdAt = now, updatedAt = now))
+            db.manual().put(ManualTxn("manual-bank", now + 60_000, 4L, -100, "MELLAT", createdAt = now, updatedAt = now))
+            val payload = makeBackupPayload(context, db, portable = true)
+            val file = sealBackup(payload, "secret-1", now, 1, iterations = 1000)
+            if (!BuildConfig.LITE && System.getenv("MT_TRANSFER_TEST") == "1") {
+                val fixture = File("build/interop/transfer.mtbak")
+                fixture.parentFile!!.mkdirs()
+                fixture.writeBytes(file)
+            }
+            val opened = openBackup(file, "secret-1").payload
+            val portable = requireNotNull(opened.portable)
+            val tables = portable.getValue("tables").jsonObject
+            assertFalse(portable.toString().contains("private"))
+            val anchors = tables.getValue("anchors").jsonArray.map { it.jsonObject }
+            assertEquals("123", anchors.single { it["accountId"]!!.jsonPrimitive.content == "SAMAN" }["balanceRial"].toString())
+            assertEquals(2, anchors.count { it["deleted"].toString() == "false" })
+            assertEquals("note:m:purchase", tables.getValue("decisions").jsonArray.single().jsonObject["id"]!!.jsonPrimitive.content)
+            assertEquals("transfer:m:other:m:purchase", tables.getValue("links").jsonArray.single().jsonObject["id"]!!.jsonPrimitive.content)
+            val txn = tables.getValue("manual").jsonArray.first { it.jsonObject["id"]!!.jsonPrimitive.content == "purchase" }.jsonObject
+            assertEquals("-1234", txn["amountRial"].toString())
+            assertEquals("false", txn["deleted"].toString())
+            assertTrue(verifyBackupDatabase(context, opened).contains("۲ تراکنش دستی"))
+            assertEquals("private", db.meta().get(META_SYNC_PAIRING))
+            assertTrue(runCatching { verifyBackupDatabase(context, opened.copy(durableDbB64 = "YQ==")) }.isFailure)
+            assertEquals(2, db.manual().all().size)
+        }
+    }
+
+    @Test
     fun `a cheque rides the backup as a goal row, open or passed, and comes back the same`() = runBlocking {
         DurableDb.builder(context, "cheque-source.db").build().use { db ->
             val open = newCheque("c1", "اجاره", 500_000_000, jalaliDay(1405, 9, 15), "MELLAT", now)!!
@@ -503,6 +567,16 @@ class PersistenceTest {
     }
 
     @Test
+    fun `a restore cannot silently turn off an existing app or widget lock`() {
+        val store = Store(context)
+        store.lockEnabled = true
+        store.widgetLock = true
+        applyRestoredPrefs(context, mapOf("lockEnabled" to BackupPref("b", "false")))
+        assertTrue(store.lockEnabled)
+        assertTrue(store.widgetLock)
+    }
+
+    @Test
     fun `restore migrates its staged copy and installs both halves only after validation`() = runBlocking {
         schemaDatabase(DURABLE_DB_VERSION, "durable.db", "original")
         val backup = schemaDatabase(9, "older.db", "restored")
@@ -520,7 +594,7 @@ class PersistenceTest {
     }
 
     @Test
-    fun `failed completion rolls back database and prefs then safely retries`() = runBlocking {
+    fun `failed completion preserves edits made after rollback until a new explicit restore`() = runBlocking {
         val original = schemaDatabase(DURABLE_DB_VERSION, "durable.db", "original")
         val backup = schemaDatabase(9, "older.db", "restored")
         val prefs = context.getSharedPreferences("muchtoman", 0)
@@ -534,6 +608,10 @@ class PersistenceTest {
             assertEquals("original", db.smsSource().bodyOf("preserved"))
         }
         blockedCache.deleteRecursively()
+        prefs.edit().putString("name", "edited after rollback").commit()
+        assertFalse(finishStagedRestore(context))
+        assertEquals("edited after rollback", prefs.getString("name", null))
+        stageRestore(context, backup.readBytes(), encodeBackupPrefs(mapOf("name" to BackupPref("s", "restored"))))
         assertTrue(finishStagedRestore(context))
         assertEquals("restored", prefs.getString("name", null))
     }

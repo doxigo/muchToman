@@ -752,6 +752,15 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         updateTotalWidget(getApplication())
     }
 
+    var refundLinks: String
+        get() = store.refundLinks
+        set(value) { store.refundLinks = value }
+
+    fun setFullAmounts(on: Boolean) {
+        store.fullAmounts = on
+        updateTotalWidget(getApplication())
+    }
+
     /** The widget's own mask, independent of the app lock. Takes effect on the spot. */
     fun setWidgetLock(on: Boolean) {
         store.widgetLock = on
@@ -856,6 +865,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
      * balances. Cheap enough to run on every foreground: the query is bounded by the last scan
      * and a message already counted is skipped by content key, never re-applied.
      */
+    @Synchronized
     fun scanSms() {
         val app = getApplication<Application>()
         // Notification access is only ever changed on Android's own page, so it is asked again on
@@ -939,6 +949,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         // messages it reads again are the stored ones.
         if (!balancesRepaired(durable)) restartScan { repairSavedBalances(durable, extra) }
         seedBuiltins(durable)
+        runCatching { recoverPendingPairing(durable) }.onFailure { logFailure("pairing recovery failed", it) }
         loadSession(durable)?.let { refreshFamily(it) }
         val added = ingestBankSms(app, durable, extra)
         // Derive when anything new arrived, or when this build reads messages differently from
@@ -952,26 +963,8 @@ class AppVm(app: Application) : AndroidViewModel(app) {
 
         publishLedger(durable, derived)
 
-        // Only a disagreement about the *same* evidence is worth a line, and anchored balances
-        // are the only ones that qualify: a stated مانده is an absolute figure both sides must
-        // land on. The two read from different start points on purpose — the fold walks the whole
-        // inbox, ingest starts at this month — so an unanchored balance is a sum of deltas over a
-        // different span on each side, and comparing those two numbers only ever prints noise.
-        for (balance in allBalances(derived, durable)) {
-            if (!balance.anchored) continue
-            val folded = store.bankAccounts.firstOrNull { it.key == balance.accountId } ?: continue
-            if (!folded.anchored) continue
-            if (balance.at > folded.updatedAt) continue
-            val foldedRial = Math.round(folded.balance * 10.0)
-            if (foldedRial != balance.rial) {
-                // No figure, and the account only on a debug build: this line reaches logcat on her phone.
-                android.util.Log.w(
-                    "muchtoman",
-                    "ledger and fold disagree on an anchored balance over the same messages" +
-                        if (BuildConfig.DEBUG) " (${balance.accountId})" else "",
-                )
-            }
-        }
+        // A previous launch may have stopped between recording a manual row and updating prefs.
+        if (_state.value.bankAccounts.any { it.manual }) settleTypedBanks()
     }
 
     /** One [categorise] at a time. Not [ledgerGate]: [publishLedger] takes that one inside. */
@@ -995,17 +988,20 @@ class AppVm(app: Application) : AndroidViewModel(app) {
                     val durable = DurableDb.get(app)
                     val derived = DerivedDb.get(app)
                     runCatching {
-                        val now = fileRow(durable, derived, entry, categoryId, loadSession(durable)?.member.orEmpty())
                         val rejecting = entry.transfer && categoryId != CAT_TRANSFER
-                        if (always) {
-                            val addrKey = durable.smsSource().addrKeyOf(entry.txn.srcHash).orEmpty()
-                            durable.rules().put(ruleFrom(entry.txn, categoryId, addrKey, now))
+                        val member = loadSession(durable)?.member.orEmpty()
+                        val revision = durable.withTransaction {
+                            val now = fileRow(durable, derived, entry, categoryId, member)
+                            if (always) {
+                                val addrKey = durable.smsSource().addrKeyOf(entry.txn.srcHash).orEmpty()
+                                durable.rules().put(ruleFrom(entry.txn, categoryId, addrKey, now))
+                            }
+                            durable.markLedgerChanged()
                         }
                         // A rule or a rejected pair moves other rows; a plain pick moves its own
                         // row alone, and the card waited on a rebuild of every message to say so.
-                        val pinned = !always && !rejecting && !needsDerive(derived, durable) &&
-                            pinClass(derived, entry.txn, categoryId)
-                        if (!pinned) derive(durable, derived, extraLookup(store.extraBankNumbers))
+                        if (!always && !rejecting) pinClasses(derived, listOf(entry to categoryId), revision)
+                        if (needsDerive(derived, durable)) derive(durable, derived, extraLookup(store.extraBankNumbers))
                         publishLedger(durable, derived)
                         requestFamilySync(silent = true)
                     }.onFailure { logFailure("categorise failed", it) }
@@ -1028,8 +1024,14 @@ class AppVm(app: Application) : AndroidViewModel(app) {
                     val derived = DerivedDb.get(app)
                     runCatching {
                         val member = loadSession(durable)?.member.orEmpty()
-                        durable.withTransaction { entries.forEach { fileRow(durable, derived, it, categoryId, member) } }
-                        derive(durable, derived, extraLookup(store.extraBankNumbers))
+                        val revision = durable.withTransaction {
+                            entries.forEach { fileRow(durable, derived, it, categoryId, member) }
+                            durable.markLedgerChanged()
+                        }
+                        if (entries.none { it.transfer && categoryId != CAT_TRANSFER }) {
+                            pinClasses(derived, entries.map { it to categoryId }, revision)
+                        }
+                        if (needsDerive(derived, durable)) derive(durable, derived, extraLookup(store.extraBankNumbers))
                         publishLedger(durable, derived)
                         requestFamilySync(silent = true)
                     }.onFailure { logFailure("categoriseMany failed", it) }
@@ -1053,7 +1055,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
             val derived = DerivedDb.get(app)
             runCatching {
                 val session = loadSession(durable)
-                durable.withTransaction {
+                val revision = durable.withTransaction {
                     val existing = durable.decisions().ofKind(DecisionKind.CATEGORY)
                         .associateBy { it.ref }
                     var stamp = System.currentTimeMillis()
@@ -1074,8 +1076,10 @@ class AppVm(app: Application) : AndroidViewModel(app) {
                         )
                     }
                     durable.decisions().putAll(rows)
+                    durable.markLedgerChanged()
                 }
-                derive(durable, derived, extraLookup(store.extraBankNumbers))
+                pinClasses(derived, assignments, revision)
+                if (needsDerive(derived, durable)) derive(durable, derived, extraLookup(store.extraBankNumbers))
                 publishLedger(durable, derived)
                 requestFamilySync(silent = true)
             }.onFailure { logFailure("categoriseAll failed", it) }
@@ -1176,26 +1180,33 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         val bytes = withContext(Dispatchers.IO) {
             app.contentResolver.openInputStream(uri)?.use { it.readBytesLimited(MAX_CSV_FILE_BYTES) }
         } ?: error("no stream for $uri")
-        val current = _state.value
-        val read = readLedgerCsv(bytes.toString(Charsets.UTF_8), current.ledger.entries, current.family.memberName)
-        if (read == null || read.rows.isEmpty()) return@async read
+        ledgerJob?.join()
         val durable = DurableDb.get(app)
         val derived = DerivedDb.get(app)
-        val member = loadSession(durable)?.member
-        val now = System.currentTimeMillis()
-        durable.withTransaction {
-            val ids = durable.categories().all().associateTo(HashMap()) { it.nameFa to it.id }
-            for (row in read.rows) {
-                val categoryId = row.categoryFa.takeIf { it.isNotBlank() }?.let { name ->
-                    ids.getOrPut(name) {
-                        val kind = if (row.rial < 0) CategoryKind.EXPENSE else CategoryKind.INCOME
-                        customCategory(name, kind, PICKABLE_GLYPHS.first(), now).also { durable.categories().putAll(listOf(it)) }.id
-                    }
-                }?.takeIf { it != CAT_UNCATEGORISED }
-                putManualTxn(durable, uuid7(now), now, row.rial, categoryId, row.merchant, row.note, row.at, null, member)
+        val extra = extraLookup(store.extraBankNumbers)
+        val read = filing.withLock {
+            if (needsDerive(derived, durable)) derive(durable, derived, extra)
+            val retained = ledgerEntries(derived, durable).entries
+            val member = loadSession(durable)?.member
+            val read = readLedgerCsv(bytes.toString(Charsets.UTF_8), retained, _state.value.family.memberName, member != null)
+            if (read == null || read.rows.isEmpty()) return@async read
+            val now = System.currentTimeMillis()
+            durable.withTransaction {
+                check(loadSession(durable)?.member == member)
+                val ids = durable.categories().all().associateTo(HashMap()) { it.nameFa to it.id }
+                for (row in read.rows) {
+                    val categoryId = row.categoryFa.takeIf { it.isNotBlank() }?.let { name ->
+                        ids.getOrPut(name) {
+                            val kind = if (row.rial < 0) CategoryKind.EXPENSE else CategoryKind.INCOME
+                            customCategory(name, kind, PICKABLE_GLYPHS.first(), now).also { durable.categories().putAll(listOf(it)) }.id
+                        }
+                    }?.takeIf { it != CAT_UNCATEGORISED }
+                    putManualTxn(durable, uuid7(now), now, row.rial, categoryId, row.merchant, row.note, row.at, null, member)
+                }
             }
+            derive(durable, derived, extra)
+            read
         }
-        derive(durable, derived, extraLookup(store.extraBankNumbers))
         publishLedger(durable, derived)
         requestFamilySync(silent = true)
         read
@@ -1220,7 +1231,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
                 val typed = accounts.filter { it.manual }
                     .mapNotNull { a -> durable.anchors().newest(a.key)?.let { a.key to it } }.toMap()
                 if (typed.isEmpty()) return@runCatching
-                val next = typedOnto(accounts, typed, ledgerEntries(DerivedDb.get(app), durable).entries.map { it.txn })
+                val next = typedOnto(accounts, typed, _state.value.ledger.manualBankRows)
                 if (next == accounts) return@runCatching
                 store.bankAccounts = next
                 _state.update { it.copy(bankAccounts = next) }
@@ -1253,7 +1264,11 @@ class AppVm(app: Application) : AndroidViewModel(app) {
             val derived = DerivedDb.get(app)
             runCatching {
                 val member = loadSession(durable)?.member.orEmpty()
-                val gone = durable.withTransaction { mine.filter { deleteRow(durable, it, member) } }
+                val gone = durable.withTransaction {
+                    val removed = mine.filter { deleteRow(durable, it, member) }
+                    if (removed.isNotEmpty()) durable.markLedgerChanged()
+                    removed
+                }
                 if (gone.isEmpty()) return@runCatching
                 derive(durable, derived, extraLookup(store.extraBankNumbers))
                 publishLedger(durable, derived)
@@ -1274,7 +1289,10 @@ class AppVm(app: Application) : AndroidViewModel(app) {
             val durable = DurableDb.get(app)
             val derived = DerivedDb.get(app)
             runCatching {
-                durable.withTransaction { refs.forEach { restoreRow(durable, it) } }
+                durable.withTransaction {
+                    refs.forEach { restoreRow(durable, it) }
+                    durable.markLedgerChanged()
+                }
                 derive(durable, derived, extraLookup(store.extraBankNumbers))
                 publishLedger(durable, derived)
                 val typed = refs.filter { it.startsWith("m:") }.map { it.removePrefix("m:") }.toSet()
@@ -1341,7 +1359,10 @@ class AppVm(app: Application) : AndroidViewModel(app) {
             val durable = DurableDb.get(app)
             val derived = DerivedDb.get(app)
             runCatching {
-                write(durable)
+                durable.withTransaction {
+                    write(durable)
+                    if (rederive) durable.markLedgerChanged()
+                }
                 if (rederive) derive(durable, derived, extraLookup(store.extraBankNumbers))
                 publishLedger(durable, derived)
                 if (banks) settleTypedBanks()
@@ -1461,7 +1482,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
      * prefs slice and the database bytes describe one moment; the slow parts — 600k rounds of the
      * KDF and the stream write — run outside it, where they block nobody.
      */
-    fun exportBackup(uri: Uri, passphrase: String) {
+    fun exportBackup(uri: Uri, passphrase: String, portable: Boolean = false) {
         if (_backup.value.working) return
         _backup.update { it.copy(working = true, notice = null, failed = false) }
         val app = getApplication<Application>()
@@ -1472,10 +1493,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
                     // Before the copy, and through the same door as the launch: an export made
                     // before the launch got as far as sweeping must still leave her warned.
                     sweep(durable)
-                    BackupPayload(
-                        prefs = exportablePrefs(app),
-                        durableDbB64 = Base64.encode(backupDurableDbBytes(app, durable)),
-                    )
+                    makeBackupPayload(app, durable, portable)
                 }
                 val sealed = sealBackup(
                     payload,
@@ -1537,15 +1555,16 @@ class AppVm(app: Application) : AndroidViewModel(app) {
             runCatching {
                 val bytes = app.contentResolver.openInputStream(uri)?.use { it.readBytesLimited() }
                     ?: error("no stream for $uri")
-                openBackup(bytes, passphrase)
-            }.onSuccess { opened ->
+                val opened = openBackup(bytes, passphrase)
+                opened to verifyBackupDatabase(app, opened.payload)
+            }.onSuccess { (opened, counts) ->
                 pendingRestore = opened.payload
                 val day = opened.header.createdAt.takeIf { it > 0 }?.let { faDate(tehranDay(it)) }
                 _backup.update {
                     it.copy(
                         working = false,
                         ready = true,
-                        readyWords = if (day == null) "فایل پشتیبان" else "پشتیبانِ $day",
+                        readyWords = (if (day == null) "فایل پشتیبان" else "پشتیبانِ $day") + "\n" + counts,
                     )
                 }
             }.onFailure { e ->
@@ -2041,6 +2060,24 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    internal suspend fun previewFamilyAssets(): List<AssetShareItem> {
+        // Priced here, where the rates live, so the sync layer stays a courier: what goes out
+        // is exactly the hero's own arithmetic, minus the banks she keeps out of the family.
+        val snapshot = _state.value
+        val durable = DurableDb.get(getApplication())
+        return assetShareItems(
+            holdings = store.holdings.filterNot { it.id.startsWith(DEMO_PREFIX) },
+            rates = snapshot.effective,
+            coins = snapshot.coins,
+            stocks = snapshot.stocks,
+            smsEnabled = store.smsEnabled,
+            bankAccounts = store.bankAccounts,
+            disabledBanks = store.disabledBanks,
+            familyExcluded = parseExcludedBanks(durable.meta().get(META_SYNC_EXCLUDED_BANKS)),
+            notified = snapshot.notified,
+        )
+    }
+
     private suspend fun runFamilySyncOnce(silent: Boolean) {
         val app = getApplication<Application>()
         ledgerJob?.join()
@@ -2053,22 +2090,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
             if (!silent) refreshFamily(null)
             return
         }
-        // Priced here, where the rates live, so the sync layer stays a courier: what goes out
-        // is exactly the hero's own arithmetic, minus the banks she keeps out of the family.
-        val snapshot = _state.value
-        val assets = if (durable.meta().get(META_SYNC_SHARE_ASSETS).toBoolean()) {
-            assetShareItems(
-                holdings = store.holdings.filterNot { it.id.startsWith(DEMO_PREFIX) },
-                rates = snapshot.effective,
-                coins = snapshot.coins,
-                stocks = snapshot.stocks,
-                smsEnabled = store.smsEnabled,
-                bankAccounts = store.bankAccounts,
-                disabledBanks = store.disabledBanks,
-                familyExcluded = parseExcludedBanks(durable.meta().get(META_SYNC_EXCLUDED_BANKS)),
-                notified = snapshot.notified,
-            )
-        } else null
+        val assets = if (durable.meta().get(META_SYNC_SHARE_ASSETS).toBoolean()) previewFamilyAssets() else null
         try {
             val result = syncNow(durable, derived, session, assets = assets)
             if (result.received > 0 || needsDerive(derived, durable)) {
@@ -2710,12 +2732,15 @@ class AppVm(app: Application) : AndroidViewModel(app) {
             runCatching {
                 // Cleared first either way, so asking twice is one demo ledger rather than two
                 // laid on top of each other.
-                durable.manual().deleteWithIdPrefix(DEMO_PREFIX)
-                durable.decisions().deleteForRefPrefix(manualRef(DEMO_PREFIX))
-                if (on) {
-                    val ledger = demoLedger(tehranDay(now), now)
-                    durable.manual().putAll(ledger.transactions)
-                    durable.decisions().putAll(ledger.filings)
+                durable.withTransaction {
+                    durable.manual().deleteWithIdPrefix(DEMO_PREFIX)
+                    durable.decisions().deleteForRefPrefix(manualRef(DEMO_PREFIX))
+                    if (on) {
+                        val ledger = demoLedger(tehranDay(now), now)
+                        durable.manual().putAll(ledger.transactions)
+                        durable.decisions().putAll(ledger.filings)
+                    }
+                    durable.markLedgerChanged()
                 }
                 // The same total rebuild a parser fix runs, which is the point: the invented rows
                 // go through the reading, the linking and the filing that every other row does.
@@ -2824,38 +2849,18 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * Forget every balance and read the inbox again from the beginning.
-     *
-     * Messages are read once and then skipped for ever, by a watermark and a seen-list — which
-     * is right until the reading itself changes, and then every balance is frozen at what an
-     * older parser made of it with no way back. An upgrade clears it automatically; this is the
-     * same thing on demand, so a figure that has gone wrong is never a dead end.
-     */
-    fun rescanSms() = restartScan {
-        // The banks she keeps by hand were never read from a message, so no re-read rebuilds them.
-        val kept = store.bankAccounts.filter { it.manual }
-        store.bankAccounts = kept
-        store.seenSms = emptySet()
-        store.smsScannedTo = 0L
-        store.notifyScannedTo = 0L
-        _state.update { it.copy(bankAccounts = kept) }
-    }
-
-    /**
      * «بازخوانی همهٔ پیامک‌ها»: both pipelines read the whole inbox again with the parser as it
      * stands — the ledger by winding its ingest watermark back to the horizon (stored messages
      * dedupe by content, her filings replay), the fold by walking from the start again.
      *
-     * Deliberately NOT [rescanSms]: only the watermark is rewound, so a balance she anchored by
-     * hand — the one figure no rescan can rebuild — stays anchored, and seenSms keeps every
-     * counted message counted once. Unreferenced for now: the UI wave adds the settings row.
+     * Keep the previous accounts until [rebuildBankAccounts] can merge the new evidence.
+     * A corrected SMS account is anchored even though it isn't a manual account.
      */
     fun rescanInbox() {
         viewModelScope.launch {
             rewindLedger()
             restartScan {
-                store.smsScannedTo = 0L
-                store.notifyScannedTo = 0L
+                store.smsFoldNeedsRefresh = true
             }
         }
     }
@@ -2871,30 +2876,13 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         runLedger()
     }
 
-    /**
-     * Change what the next scan would read, then read it — with the scan already in flight
-     * stopped and waited for first.
-     *
-     * cancelAndJoin, not cancel: cancellation is cooperative and the parse loop never suspends,
-     * so only joining actually guarantees that [prepare] is not overwritten by a scan that was
-     * already most of the way through.
-     *
-     * The restart takes over [scanJob] straight away, before it suspends into that join. A job
-     * reads as not-active the whole time it is cancelling, so leaving the old one there meant
-     * any scanSms() arriving during the join — one foreground is enough — walked past the
-     * one-at-a-time guard, started a scan with the old watermark and claimed the slot. Then
-     * [prepare] ran, and our own scanSms() was the one turned away: the wipe landed with no
-     * rescan behind it, and every balance she had anchored by hand was gone for good.
-     *
-     * NonCancellable around the join for the same reason one step up: the next restart cancels
-     * this coroutine, and a join that gives up early lets the old scan wake and write over the
-     * wipe — exactly what the join is here to prevent.
-     */
+    // Queue changes in order. A newer action must never cancel an earlier balance correction.
+    @Synchronized
     private fun restartScan(prepare: suspend () -> Unit) {
         val previous = scanJob
         val app = getApplication<Application>()
         scanJob = viewModelScope.launch(Dispatchers.Default) {
-            withContext(NonCancellable) { previous?.cancelAndJoin() }
+            previous?.join()
             prepare()
             // Straight into the scan rather than back through scanSms(), which would only
             // find this very coroutine holding the slot and decline.
@@ -2907,7 +2895,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
      * this phone only, and the inbox is read again from the start so the messages it already
      * sent finally count.
      *
-     * Winding the watermark back, not [rescanSms]. Adding a sender is one tap in the
+     * Winding the watermark back, not clearing accounts. Adding a sender is one tap in the
      * bank sheet, and it used to forget every balance in the app — including the ones she
      * typed in herself. Those cannot be rebuilt: a bank whose messages never state a مانده
      * comes back as the sum of its transactions, unanchored, which is exactly the figure that
@@ -2999,7 +2987,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
             val at = System.currentTimeMillis()
             val next = anchorAccount(store.bankAccounts, key, balance, at)
             store.bankAccounts = next
-            _state.update { it.copy(bankAccounts = next) }
+            _state.update { it.copy(bankAccounts = next, ledger = it.ledger.copy(discrepancies = it.ledger.discrepancies - key)) }
             recordSnapshot()
             runCatching { anchorTyped(DurableDb.get(app), key, balance, at) }
                 .onFailure { logFailure("anchorTyped failed", it) }
@@ -3114,6 +3102,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
                     assetRates = store.assetRates,
                     // The market's own, not [UiState.effective]: an override is not the asset's rate.
                     live = s.rates.toman + s.tse.toman,
+                    staleIds = s.rates.staleIds,
                     // What she wants to buy is charted too, never counted — see `Wishlist.kt`.
                     ids = recordedRateIds(s.listHoldings, s.wanted, goalUnitIds(s.ledger)),
                 )
@@ -3226,7 +3215,7 @@ data class UiState(
             installments = ledger.installments,
             installmentDays = installmentReminder,
             cheques = ledger.cheques,
-            accounts = bankAccounts,
+            accounts = countedBankAccounts(bankAccounts, smsEnabled, notified),
         )
     }
     val stocks: List<Stock> get() = tse.stocks
@@ -3257,7 +3246,7 @@ data class UiState(
     val refreshing: Boolean get() = loading || stocksLoading || refreshingWallets.isNotEmpty()
 
     /** The tracked balances as one figure, minus the banks she switched off. */
-    val bankToman: Double get() = bankTotal(bankAccounts, disabledBanks)
+    val bankToman: Double get() = bankTotal(countedBankAccounts(bankAccounts, smsEnabled, notified), disabledBanks)
 
     /** See [com.doxigo.muchtoman.listHoldings] — shared with the widget and the daily worker. */
     val listHoldings: List<Holding> by lazy {
@@ -3402,5 +3391,6 @@ internal suspend fun putManualTxn(
             )
         }
         if (planId != null && signedRial < 0L) writeInstallmentLink(durable, ref, -signedRial, planId)
+        durable.markLedgerChanged()
     }
 }

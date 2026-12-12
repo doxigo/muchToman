@@ -36,6 +36,27 @@ class DeriveTest {
     )
 
     @Test
+    fun `a bank comparison uses the whole interval including transfers but never remote or duplicate rows`() {
+        fun entry(t: Txn, transfer: Boolean = false, duplicate: Boolean = false) =
+            LedgerEntry(t, "food", "خوراکی", 95, false, duplicate, transfer)
+        val first = entry(txn(1, balance = 1_000))
+        val delta = entry(txn(2, signed = -200), transfer = true)
+        val last = entry(txn(4, signed = 100, balance = 895))
+        val rows = listOf(
+            last, entry(txn(3, signed = 50, ref = "f:other")), entry(txn(3, signed = -200), duplicate = true),
+            entry(txn(3, signed = -50, account = "BLU")), delta, first,
+        )
+        val mismatch = balanceDiscrepancies(rows, emptyList()).getValue("SAMAN")
+        assertEquals(BalanceDiscrepancy(4, 900, 895), mismatch)
+        assertTrue(balanceExplanationFa(mismatch).contains("۸۹۵ ریال"))
+        assertTrue(balanceDiscrepancies(rows, listOf(anchor(5, 895))).isEmpty())
+        assertTrue(balanceDiscrepancies(listOf(entry(txn(5, 5, 900))) + rows, emptyList()).isEmpty())
+        assertTrue(balanceDiscrepancies(listOf(last, entry(txn(2, 10)), delta, first), emptyList()).isEmpty())
+        val unknown = entry(txn(3).copy(amountRial = 50))
+        assertTrue(balanceDiscrepancies(listOf(last, unknown, delta, first), emptyList()).isEmpty())
+    }
+
+    @Test
     fun `a stated balance anchors the account and later transactions build on it`() {
         val rows = listOf(
             txn(at = 1, signed = 10_000_000, balance = 50_000_000),

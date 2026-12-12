@@ -114,10 +114,28 @@ describe('Tron', () => {
   });
 });
 
+describe('Solana', () => {
+  const input = { network: 'solana', address: '11111111111111111111111111111111' };
+  const host = (value: unknown) => () => Response.json({ result: { value } });
+  it('tries another host on a malformed result and accepts a genuine zero', async () => {
+    const res = await lookup({ 'https://api.mainnet-beta': host(null), 'https://solana-rpc': host(0) }, input);
+    expect(res.body.amount).toBe(0);
+    for (const v of [null, '', false, -1, 0.1]) expect((await lookup({ 'https://': host(v) }, input)).status).toBe(502);
+  });
+});
+
 describe('Bitcoin', () => {
   const mempool = (address: unknown) => ({
     'https://mempool.space/api/v1/validate-address/': () => Response.json({ isvalid: true }),
     'https://mempool.space/api/address/': () => Response.json(address),
+  });
+
+  it('does not silently fill missing or null sums with zero', async () => {
+    for (const chain_stats of [{}, { funded_txo_sum: null, spent_txo_sum: 0 }, { funded_txo_sum: 1 }]) {
+      const res = await lookup(mempool({ chain_stats, mempool_stats: { funded_txo_sum: 0, spent_txo_sum: 0 } }),
+        { network: 'bitcoin', address: BTC });
+      expect(res.status).toBe(502);
+    }
   });
 
   it('adds confirmed and pending', async () => {
@@ -141,7 +159,7 @@ describe('Bitcoin', () => {
       'https://mempool.space/': () => new Response('', { status: 429 }),
       'https://blockstream.info/api/address/': () => Response.json({
         chain_stats: { funded_txo_sum: 100_000_000, spent_txo_sum: 0 },
-        mempool_stats: {},
+        mempool_stats: { funded_txo_sum: 0, spent_txo_sum: 0 },
       }),
     }, { network: 'bitcoin', address: BTC });
     expect(res.body.amount).toBe(1);

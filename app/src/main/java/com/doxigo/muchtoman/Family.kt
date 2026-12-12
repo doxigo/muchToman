@@ -31,6 +31,8 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -268,6 +270,7 @@ fun CompanionScreen(
     onAvatarChange: (String) -> Unit,
     onShareSmsChange: (Boolean) -> Unit,
     onShareAssetsChange: (Boolean) -> Unit,
+    previewAssets: suspend () -> List<AssetShareItem>,
     /** A note for each of their transactions — see [FamilyState.notes]. */
     onNotesChange: (Boolean) -> Unit,
     /** The banks this phone tracks, for the set-aside rows. Enum names, not Persian. */
@@ -348,6 +351,7 @@ fun CompanionScreen(
     var editingMe by rememberSaveable { mutableStateOf(false) }
     var openMember by rememberSaveable { mutableStateOf<String?>(null) }
     val household = state.paired && state.pendingRejoin == null && state.pendingPairing == null
+    var preview by remember(household, state.householdId, state.memberId) { mutableStateOf<SharePreview?>(null) }
 
     // The server's list of phones, read again after every sync: a failed read keeps the last one,
     // and before the first there is simply nothing extra to show. Another household's list is
@@ -526,7 +530,7 @@ fun CompanionScreen(
                 title = "تراکنش‌های پیامکی",
                 subtitle = if (state.sharesSms) "برای خانواده فرستاده می‌شن" else "فقط روی همین گوشی می‌مونن",
                 checked = state.sharesSms,
-                onChange = onShareSmsChange,
+                onChange = { if (it) preview = SharePreview.SMS else onShareSmsChange(false) },
                 shape = bandShape(0, 2),
                 divided = true,
             )
@@ -535,7 +539,7 @@ fun CompanionScreen(
                 title = "دارایی‌ها",
                 subtitle = if (state.sharesAssets) "فقط اسم و ارزش تومنی‌شون می‌ره" else "فقط روی همین گوشی می‌مونن",
                 checked = state.sharesAssets,
-                onChange = onShareAssetsChange,
+                onChange = { if (it) preview = SharePreview.ASSETS else onShareAssetsChange(false) },
                 shape = bandShape(1, 2),
             )
 
@@ -577,7 +581,7 @@ fun CompanionScreen(
 
         SectionLabel("حریم خصوصی")
         Text(
-            "متن خام پیامک هیچ‌وقت از گوشی صاحبش خارج نمی‌شه. فقط مبلغ، زمان، بانک، فروشنده و دسته‌بندیِ استخراج‌شده، رمز‌شده جابه‌جا می‌شن. " +
+            "تراکنش‌های دستی از همون اول مشترکن. متن خام پیامک از گوشی خارج نمی‌شه. مبلغ، زمان، بانک، فروشنده، دسته‌بندی و یادداشت تراکنش‌های مشترک رمز‌شده فرستاده می‌شن. " +
                 "از دارایی‌ها هم فقط اسم و ارزش تومنی می‌ره؛ مقدار، آدرس کیف پول و شماره حساب هیچ‌وقت نه. " +
                 "خاموش کردن اشتراک، موارد قبلی رو بعد از همگام‌سازی از دفتر بقیه حذف می‌کنه؛ چیزی که قبلاً دیده یا کپی شده قابل پس‌گرفتن نیست.",
             fontSize = 13.sp,
@@ -618,6 +622,16 @@ fun CompanionScreen(
         }
     }
 
+    preview?.let { kind ->
+        SharePreviewSheet(
+            kind, state.excludedBanks, previewAssets,
+            onDismiss = { preview = null },
+            onConfirm = {
+                preview = null
+                if (kind == SharePreview.SMS) onShareSmsChange(true) else onShareAssetsChange(true)
+            },
+        )
+    }
     if (editingMe) {
         MeSheet(
             name = myName,
@@ -654,6 +668,78 @@ fun CompanionScreen(
             onDismiss = { openMember = null },
         )
     }
+}
+
+private enum class SharePreview { SMS, ASSETS }
+
+internal fun previewTransactionFa(entry: LedgerEntry): String {
+    val txn = entry.txn
+    val rial = requireNotNull(txn.signedRial)
+    fun amount(value: Long) = "${faNumber(shownOf(tomanOf(kotlin.math.abs(value))))} $moneyUnit"
+    return listOf(
+        "${if (rial > 0) "واریز" else "برداشت"} ${amount(rial)}",
+        bankNameOf(txn.bank), faDayMoment(txn.at, txn.day), txn.merchant, entry.categoryFa,
+        entry.split.joinToString("، ") { "${it.categoryFa} ${amount(it.rial)}" },
+        entry.note.takeIf { entry.noteAuthorName.isBlank() }.orEmpty(),
+    ).filter { it.isNotBlank() }.joinToString(" • ")
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SharePreviewSheet(
+    kind: SharePreview,
+    excludedBanks: Set<String>,
+    previewAssets: suspend () -> List<AssetShareItem>,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    val context = LocalContext.current.applicationContext
+    val sms = kind == SharePreview.SMS
+    var transactions by remember { mutableStateOf(emptyList<LedgerEntry>()) }
+    var assets by remember { mutableStateOf(emptyList<AssetShareItem>()) }
+    var ready by remember(kind, excludedBanks) { mutableStateOf(false) }
+    var failed by remember(kind, excludedBanks) { mutableStateOf(false) }
+    LaunchedEffect(kind, excludedBanks) {
+        runCatching {
+            if (sms) transactions = withContext(Dispatchers.IO) {
+                val ledger = ledgerEntries(DerivedDb.get(context), DurableDb.get(context))
+                smsSharingPreview(ledger.entries, excludedBanks)
+            } else assets = previewAssets()
+        }.onSuccess { ready = true }.onFailure { failed = true }
+    }
+    val count = transactions.size + assets.size
+    AppSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        shape = RoundedCornerShape(topStart = Radius.sheet, topEnd = Radius.sheet),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = Space.xl).padding(bottom = Space.l)) {
+            SheetTitle(if (sms) "پیش‌نمایش تراکنش‌ها" else "پیش‌نمایش دارایی‌ها")
+            Helper(when {
+                failed -> "پیش‌نمایش آماده نشد. دوباره امتحان کن."
+                !ready -> "در حال آماده‌سازی..."
+                else -> (if (count == 0) "فعلاً چیزی برای فرستادن نیست." else "خانواده این ${faNumber(count.toDouble())} مورد رو می‌بینه.") +
+                    " تا وقتی اشتراک روشنه، موارد تازه و تغییرات هم فرستاده می‌شن."
+            })
+            if (ready && count > 0) {
+                LazyColumn(Modifier.weight(1f, fill = false).fillMaxWidth().padding(top = Space.m)) {
+                    items(transactions) { PreviewLine(previewTransactionFa(it)) }
+                    items(assets) { PreviewLine("${it.name} • ${faNumber(shownOf(it.toman))} $moneyUnit") }
+                }
+            }
+            Row(Modifier.fillMaxWidth().padding(top = Space.l), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+                PillButton("اشتراک با خانواده", onConfirm, Modifier.weight(2f), voice = ButtonVoice.PRIMARY, enabled = ready, block = true)
+                PillButton("انصراف", onDismiss, Modifier.weight(1f), block = true)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PreviewLine(text: String) {
+    HorizontalDivider()
+    Text(text, fontSize = 14.sp, lineHeight = 24.sp, modifier = Modifier.padding(vertical = Space.m))
 }
 
 private const val FAMILY_LEAD =

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { searchFold } from '../src/catalog';
-import { accountPicks, filterEmptyFa, ledgerRows, matchesLedgerSearch, memberPicks } from '../src/timeline';
+import { accountPicks, filterEmptyFa, LedgerSearch, ledgerRows, matchesLedgerSearch, memberPicks, timelinePages } from '../src/timeline';
 import { clockDigits, parseFaClock, stampedAt } from '../src/manualTxn';
 import { faClock } from '../src/format';
 import { tehranDayStart } from '../src/jalali';
@@ -65,6 +65,28 @@ describe('the ledger search', () => {
 });
 
 describe('what دفتر lists', () => {
+  it('bounds each page even when one day is long and searches every day', () => {
+    const rows = Array.from({ length: 112 }, (_, i) => entry({ merchant: i === 111 ? 'شیرینی' : 'کافه' }));
+    rows[111].txn.day--;
+    const index = new LedgerSearch(rows);
+    const pages = timelinePages(index.rows('ALL', [], ''));
+    expect(pages.map((page) => page.flatMap((day) => day.rows).length)).toEqual([48, 48, 16]);
+    expect(pages[0][0].header).toHaveLength(111);
+    expect(pages[1][0].header).toBeNull();
+    expect(pages[2][1].header).toEqual([rows[111]]);
+    expect(index.rows('ALL', [], 'کافه')).toHaveLength(111);
+    expect(index.rows('ALL', [], 'شيريني')).toEqual([rows[111]]);
+  });
+
+  it('keeps reference numbers searchable after the cache fills and never matches across fields', () => {
+    const rows = Array.from({ length: 350 }, (_, i) =>
+      entry({ merchant: 'كافه', category: 'خوراکی', refNo: String(701000 + i) }));
+    const index = new LedgerSearch(rows);
+    expect(index.rows('ALL', [], '۷۰۱۳۴۹')).toEqual([rows[349]]);
+    expect(index.rows('ALL', [], 'کافه')).toHaveLength(350);
+    expect(index.rows('ALL', [], 'کافه خوراکی')).toEqual([]);
+  });
+
   it('lists a split row as its parts, each narrowed on its own', () => {
     const row: LedgerEntry = {
       ...entry({ merchant: 'کافه دنج', signed: -60_000_000 }),

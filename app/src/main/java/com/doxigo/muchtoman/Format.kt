@@ -66,6 +66,7 @@ fun tomanOf(rial: Long): Double = rial / 10.0
  * which the widget and the workers do before they write a word.
  */
 var showRial by mutableStateOf(false)
+var fullAmounts by mutableStateOf(false)
 
 /** «تومان» or «ریال»: the word after a figure. */
 val moneyUnit: String get() = if (showRial) "ریال" else "تومان"
@@ -77,7 +78,8 @@ fun shownOf(toman: Double): Double = if (showRial) toman * 10 else toman
 fun tomanOfShown(typed: Double): Double = if (showRial) typed / 10 else typed
 
 /** A Toman figure in her unit ([shownOf]), the magnitude said as a word. */
-fun faCompact(toman: Double, dec: Int = 1, pad: Boolean = false): String = faMagnitude(shownOf(toman), dec, pad)
+fun faCompact(toman: Double, dec: Int = 1, pad: Boolean = false): String =
+    if (fullAmounts) faNumber(shownOf(toman)) else faMagnitude(shownOf(toman), dec, pad)
 
 /** [faCompact] for a figure that is not Toman — a dollar, which [showRial] must never multiply. */
 private fun faMagnitude(value: Double, dec: Int = 1, pad: Boolean = false): String {

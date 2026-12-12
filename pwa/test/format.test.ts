@@ -1,9 +1,21 @@
 import { describe, expect, it } from 'vitest';
-import { adjustOutcomeFa, adjustedField, faChange, faCompact, faHeld, faScaledSigned, faNumber, faOrdinal, faShare, faSignedCompact, faSignedParts, faUsd, faWords, faWordsToman, fieldNumber, groupDigits, ltrFigure, moneyUnit, parseAmount, readShowRialFrom, spokenFa, tomanOfShown } from '../src/format';
+import { adjustOutcomeFa, adjustedField, faChange, faCompact, faHeld, faScaledSigned, faNumber, faOrdinal, faShare, faSignedCompact, faSignedParts, faUsd, faWords, faWordsToman, fieldNumber, groupDigits, ltrFigure, moneyUnit, parseAmount, readFullAmountsFrom, readShowRialFrom, spokenFa, tomanOfShown } from '../src/format';
 import { rialToField, tomanFieldToRial } from '../src/installments';
 
 /** The phone's own FormatTest expectations, verbatim where they are literal. */
 describe('format', () => {
+  it('shows all digits without changing the amount or rounding up', () => {
+    readFullAmountsFrom(() => true);
+    try {
+      expect(faCompact(1234567.9)).toBe('۱٬۲۳۴٬۵۶۷');
+      readShowRialFrom(() => true);
+      expect(faCompact(1234567.9)).toBe('۱۲٬۳۴۵٬۶۷۹');
+    } finally {
+      readShowRialFrom(() => false);
+      readFullAmountsFrom(() => false);
+    }
+  });
+
   it('truncates, never rounds', () => {
     expect(faNumber(999.9)).toBe('۹۹۹');
     expect(faNumber(118500)).toBe('۱۱۸٬۵۰۰');

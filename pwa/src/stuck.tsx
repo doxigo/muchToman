@@ -5,6 +5,7 @@
  */
 import type { ComponentChildren } from 'preact';
 import { useErrorBoundary, useState } from 'preact/hooks';
+import { verifyForRecovery } from './lock';
 import { PillButton, TextField } from './ui';
 import { backupPassphraseProblem, exportBackup } from './backup';
 
@@ -18,7 +19,10 @@ export function Stuck({ canBackUp }: { canBackUp: boolean }) {
     const why = backupPassphraseProblem(pass) ?? (again !== pass ? 'دوتا رمز یکی نیستن.' : null);
     setProblem(why);
     setSaid(null);
-    if (!why) exportBackup(pass).then(() => setSaid('done'), () => setSaid('failed'));
+    if (!why) verifyForRecovery().then((ok) => {
+      if (!ok) throw new Error('Locked');
+      return exportBackup(pass);
+    }).then(() => setSaid('done'), () => setSaid('failed'));
   };
   return (
     <div class="screen no-tabs">

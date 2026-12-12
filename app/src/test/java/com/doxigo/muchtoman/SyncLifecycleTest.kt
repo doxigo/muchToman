@@ -341,6 +341,35 @@ class SyncLifecycleTest {
     }
 
     @Test
+    fun `a replacement survives a lost pairing reply without spending the code twice`() = lifecycle { server, durable ->
+        val session = claimHousehold(server.base, durable, "مریم")
+        val her = durable.familyMembers().get(session.member)!!
+        val link = pairingUrl(session, invite(session, durable, forMember = her.id), her)
+        val replacement = secondDurable()
+        try {
+            server.script("/v1/pair", 503)
+            assertTrue(runCatching { joinHousehold(link, replacement, her.name, allowedBase = server.base) }.isFailure)
+            assertNull(loadSession(replacement))
+            val pair = JSONObject(server.requestsTo("/v1/pair").single().body)
+            val device = pair.getString("deviceId")
+            val secret = pair.getString("secret")
+            assertTrue(secret.matches(Regex("[a-f0-9]{64}")))
+            server.script("/v1/identity", 200, """{"deviceId":"$device","memberId":"${her.id}"}""")
+            recoverPendingPairing(replacement)
+            val saved = loadSession(replacement)!!
+            assertEquals("${hidOf(session)}.$secret", saved.token)
+            assertEquals("Bearer ${saved.token}", server.requestsTo("/v1/identity").last().auth)
+            assertEquals(her.id, saved.member)
+            assertEquals(device, saved.device)
+            assertTrue(session.key.contentEquals(saved.key))
+            assertNull(replacement.meta().get(META_SYNC_PAIRING))
+            assertEquals(1, server.requestsTo("/v1/pair").size)
+        } finally {
+            replacement.close()
+        }
+    }
+
+    @Test
     fun `a new-phone code on a phone already here as somebody else leaves that somebody first`() = lifecycle { server, durable ->
         val session = claimHousehold(server.base, durable, "سهیل")
         val durable2 = secondDurable()
@@ -763,6 +792,53 @@ class SyncLifecycleTest {
 
         assertEquals(listOf(familyTxnId(them, "m:3")), durable.familyTxns().all().map { it.id })
         assertEquals("4", durable.meta().get(META_SYNC_SEQ))
+    }
+
+    @Test
+    fun `the sharing preview lists only publishable SMS rows`() {
+        val manual = manualToRow(ManualTxn("a", 1, 0, -5_000, createdAt = 1, updatedAt = 1))
+        val sms = manual.copy(ref = "s:a:0", sourceKind = "sms", bank = "SAMAN", accountId = "SAMAN:0457", merchant = "میوه")
+        val visible = LedgerEntry(sms, "cat_food", "خوراک", 0, false, false, false, note = "مهمونی")
+        val entries = listOf(
+            visible, visible.copy(txn = manual), visible.copy(duplicate = true),
+            visible.copy(txn = sms.copy(signedRial = null)),
+            visible.copy(txn = sms.copy(bank = "MELLI")),
+            visible.copy(txn = sms.copy(familyRef = "txn:f", ownerMemberId = "them")),
+        )
+        val preview = smsSharingPreview(entries, setOf("MELLI"))
+        assertEquals(listOf(visible), preview)
+        val text = previewTransactionFa(preview.single())
+        assertTrue("میوه" in text && "خوراک" in text && "مهمونی" in text)
+        assertFalse("0457" in text || "۰۴۵۷" in text)
+    }
+
+    @Test
+    fun `turning off sharing withdraws an asset even when its first reply was lost`() = lifecycle { server, durable ->
+        val session = claimHousehold(server.base, durable, "مریم")
+        val derived = Room.inMemoryDatabaseBuilder(
+            ApplicationProvider.getApplicationContext<Context>(), DerivedDb::class.java
+        ).build()
+        try {
+            durable.meta().put(DurableMeta(META_SYNC_SHARE_ASSETS, "true"))
+            server.script("/v1/sync", 200)
+            server.script("/v1/sync", 503)
+            val failed = runCatching { syncNow(durable, derived, session, 1000, listOf(AssetShareItem("طلا", 1.0))) }
+            assertEquals(503, (failed.exceptionOrNull() as SyncHttpException).status)
+            val pending = durable.syncPublications().all().single { it.sourceKind == "asset" }
+            assertEquals("", pending.contentHash)
+            assertFalse(pending.deleted)
+            durable.meta().put(DurableMeta(META_SYNC_SHARE_ASSETS, "false"))
+            syncNow(durable, derived, session, 1000)
+            val withdrawal = server.requestsTo("/v1/sync").last { it.method == "POST" }
+            val record = JSONObject(withdrawal.body).getJSONArray("records").getJSONObject(0)
+            assertEquals(pending.id, record.getString("id"))
+            assertTrue(record.getBoolean("deleted"))
+            assertTrue(record.getLong("updatedAt") > pending.updatedAt)
+            assertTrue(durable.syncPublications().all().single { it.id == pending.id }.deleted)
+            assertEquals(0, syncNow(durable, derived, session, 1001).sent)
+        } finally {
+            derived.close()
+        }
     }
 
     @Test

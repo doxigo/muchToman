@@ -184,6 +184,14 @@ android {
     }
 }
 
+// The PWA compatibility test reads this synthetic export even on a Gradle cache hit.
+if (providers.environmentVariable("MT_TRANSFER_TEST").orNull == "1") {
+    val transferFile = layout.buildDirectory.file("interop/transfer.mtbak")
+    tasks.withType<Test>().configureEach {
+        if (name == "testFullDebugUnitTest") outputs.file(transferFile)
+    }
+}
+
 androidComponents {
     onVariants(selector().withBuildType("dev")) { variant ->
         // The dev package never becomes a Play/release package. A stable high code lets every

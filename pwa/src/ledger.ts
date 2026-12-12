@@ -39,7 +39,10 @@ function decision(ref: string, kind: Decision['kind'], value: string | null, at:
 }
 
 /** The sender a sender-keyed rule would hold: for a pasted message, the bank she picked; nothing otherwise. */
-const addrKeyOf = (txn: Txn): string => row('sources', txn.srcHash)?.bank ?? '';
+const addrKeyOf = (txn: Txn): string => {
+  const source = row('sources', txn.srcHash);
+  return source?.addrKey ?? source?.bank ?? '';
+};
 
 /**
  * File one transaction, and — «همیشه» — everything like it, past and future: one rule and the next

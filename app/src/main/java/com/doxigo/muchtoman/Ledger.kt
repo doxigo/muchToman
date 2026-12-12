@@ -312,7 +312,7 @@ abstract class DurableDb : RoomDatabase() {
                 // a restore that cannot finish must not take the working database with it.
                 runCatching { finishStagedRestore(context.applicationContext) }
                     .onFailure {
-                        if (File(context.getDatabasePath("durable.db").parentFile, RESTORE_ROLLBACK_READY).exists()) throw it
+                        if (restoreInProgress(context)) throw it
                         logFailure("restore completion failed", it)
                     }
                 builder(context.applicationContext, "durable.db").build()
@@ -330,7 +330,7 @@ abstract class DurableDb : RoomDatabase() {
             if (instance != null) return false
             runCatching { finishStagedRestore(context.applicationContext) }
                 .onFailure {
-                    if (File(context.getDatabasePath("durable.db").parentFile, RESTORE_ROLLBACK_READY).exists()) throw it
+                    if (restoreInProgress(context)) throw it
                     logFailure("restore completion failed", it)
                 }
                 .getOrDefault(false)
@@ -532,6 +532,9 @@ interface SyncPublicationDao {
 
     @Query("SELECT * FROM sync_publication")
     suspend fun all(): List<SyncPublication>
+
+    @Query("DELETE FROM sync_publication WHERE id IN (:ids)")
+    suspend fun erase(ids: List<String>)
 }
 
 @Dao
@@ -703,6 +706,14 @@ const val SOURCE_GRACE_DAYS = 62L
 const val SOURCE_HARD_CAP = 50_000
 
 internal const val SOURCE_SCANNED_TO = "source_scanned_to"
+internal const val LOCAL_LEDGER_REVISION = "local_ledger_revision"
+
+/** Call inside the same transaction as the change. A killed derive leaves this revision pending. */
+internal suspend fun DurableDb.markLedgerChanged(): Long {
+    val next = (meta().get(LOCAL_LEDGER_REVISION)?.toLongOrNull() ?: 0L) + 1
+    meta().put(DurableMeta(LOCAL_LEDGER_REVISION, next.toString()))
+    return next
+}
 
 /**
  * The oldest message the ledger will hold on to, as an epoch millisecond.
@@ -874,14 +885,17 @@ internal suspend fun ingestBankSms(
         // there and freeze ingest for ever.
         val watermark = minOf(chunk.maxOf { it.at }, ceiling)
         db.withTransaction {
-            stored += db.smsSource().insertAll(rows).count { it != -1L }
+            val added = db.smsSource().insertAll(rows).count { it != -1L }
+            if (added > 0) db.markLedgerChanged()
+            stored += added
             db.meta().put(DurableMeta(SOURCE_SCANNED_TO, watermark.toString()))
         }
     }
     if (!brokenClock) {
         db.withTransaction {
-            db.smsSource().deleteBefore(sourcePruneFloor(now))
-            db.smsSource().trimToNewest(SOURCE_HARD_CAP)
+            val removed = db.smsSource().deleteBefore(sourcePruneFloor(now)) +
+                db.smsSource().trimToNewest(SOURCE_HARD_CAP)
+            if (removed > 0) db.markLedgerChanged()
         }
     }
     return stored
@@ -903,7 +917,11 @@ suspend fun ingestNotifications(
 ): Int {
     val rows = notes.mapNotNull { sourceRow(it, extra, now) }
     if (rows.isEmpty()) return 0
-    return db.smsSource().insertAll(rows).count { it != -1L }
+    return db.withTransaction {
+        val added = db.smsSource().insertAll(rows).count { it != -1L }
+        if (added > 0) db.markLedgerChanged()
+        added
+    }
 }
 
 private fun sourceRow(m: RawSms, extra: Map<String, Bank>, now: Long): SmsSource? {
@@ -984,9 +1002,7 @@ suspend fun migrateAnchorsFromPrefs(accounts: List<BankAccount>, db: DurableDb, 
 }
 
 /**
- * A balance she typed, written where the ledger keeps the figures no rescan can rebuild. The fold's
- * copy lives in prefs, which «دوباره خوندن همه پیامک‌ها» wipes; only the one-time migration above
- * used to write here, so every figure she typed after it lived in that copy alone.
+ * The typed figure kept beside the ledger as well as in the balance fold's preferences.
  */
 suspend fun anchorTyped(db: DurableDb, accountId: String, balanceToman: Double, at: Long) {
     db.anchors().put(BalanceAnchor(uuid7(at), accountId, at, Math.round(balanceToman * 10.0), "user", at, at))
@@ -1072,7 +1088,7 @@ suspend fun rewindIngest(db: DurableDb, now: Long = System.currentTimeMillis()) 
 val BACKUP_STRIPPED_META: List<String> = listOf(
     META_SYNC_BASE, META_SYNC_TOKEN, META_SYNC_TOKEN_AT, META_SYNC_DEVICE, META_SYNC_MEMBER,
     META_SYNC_SCOPE, META_SYNC_KEY, META_SYNC_SEQ, META_SYNC_IDENTITY_OK, META_SYNC_SHARE_SMS,
-    META_SYNC_ROTATION, META_SYNC_READ,
+    META_SYNC_ROTATION, META_SYNC_READ, META_SYNC_PAIRING,
 )
 
 /**
@@ -1082,8 +1098,7 @@ val BACKUP_STRIPPED_META: List<String> = listOf(
  * writer landing mid-copy tears the pages. So: checkpoint everything into the main file, then
  * take the database's own write lock for the duration of the copy. With the one writer slot held
  * and nothing committing, no page of the main file can move; WAL readers are untouched. A busy
- * checkpoint (a reader holding a snapshot) only makes the copy a few seconds older, never torn —
- * whatever it misses is still in the phone's own WAL, not lost.
+ * checkpoint leaves changes outside the main file. Refuse an incomplete export after retries.
  *
  * The copy — never the live file — then has [BACKUP_STRIPPED_META] deleted from it.
  *
@@ -1091,22 +1106,27 @@ val BACKUP_STRIPPED_META: List<String> = listOf(
  * even if the launch that should have swept has not got that far: a file, once saved, is out of
  * reach.
  */
-suspend fun backupDurableDbBytes(context: Context, db: DurableDb): ByteArray =
+suspend fun backupDurableDbBytes(
+    context: Context,
+    db: DurableDb,
+    readCopy: ((SQLiteDatabase) -> Unit)? = null,
+): ByteArray =
     withContext(Dispatchers.IO) {
         sweepSources(db)
         val sql = db.openHelper.writableDatabase
-        for (attempt in 1..3) {
-            var busy = 1
+        val checkpointed = (1..3).any {
             sql.query("PRAGMA wal_checkpoint(TRUNCATE)").use { c ->
-                if (c.moveToFirst()) busy = c.getInt(0)
+                c.moveToFirst() && c.getInt(0) == 0
             }
-            if (busy == 0) break
         }
+        check(checkpointed) { "database busy during backup" }
         val temp = File(context.cacheDir, "backup-${uuid7()}.db")
         try {
             sql.beginTransaction()
             try {
-                File(sql.path!!).copyTo(temp, overwrite = true)
+                val source = File(sql.path!!)
+                check(File(source.path + "-wal").length() == 0L) { "database changed during backup" }
+                source.copyTo(temp, overwrite = true)
             } finally {
                 sql.endTransaction()
             }
@@ -1114,8 +1134,11 @@ suspend fun backupDurableDbBytes(context: Context, db: DurableDb): ByteArray =
                 for (key in BACKUP_STRIPPED_META) {
                     plain.execSQL("DELETE FROM durable_meta WHERE k = ?", arrayOf(key))
                 }
+                // Rebuild the copy so old credentials and swept SMS cannot survive on free pages.
+                plain.execSQL("VACUUM")
+                readCopy?.invoke(plain)
                 // The sole connection, so this cannot be busy: the deletes land in the main file.
-                plain.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null).use { it.moveToFirst() }
+                plain.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null).use { check(it.moveToFirst() && it.getInt(0) == 0) }
             }
             temp.readBytes()
         } finally {
@@ -1212,6 +1235,11 @@ fun stageRestore(context: Context, dbBytes: ByteArray, prefsJson: String) {
     }
 }
 
+private fun restoreInProgress(context: Context): Boolean {
+    val dir = context.getDatabasePath("durable.db").parentFile
+    return File(dir, RESTORE_ROLLBACK_READY).exists() || File(dir, RESTORE_READY).exists()
+}
+
 private fun clearRestoreRollback(dir: File) {
     val marker = File(dir, RESTORE_ROLLBACK_READY)
     check(!marker.exists() || marker.delete()) { "could not finish restore rollback" }
@@ -1232,12 +1260,28 @@ private fun restoreOriginal(context: Context, target: File, dir: File) {
             check(!destination.exists() || destination.delete()) { "could not clear restored database" }
         }
     }
-    applyRestoredPrefs(context, prefs)
+    applyRestoredPrefs(context, prefs, rollback = true)
     clearRestoreRollback(dir)
 }
 
 /** Only called before the durable singleton is opened. Staging remains intact until commit. */
 internal fun finishStagedRestore(context: Context): Boolean {
+    try {
+        return installStagedRestore(context)
+    } catch (failure: Throwable) {
+        val dir = context.getDatabasePath("durable.db").parentFile
+        val ready = File(dir, RESTORE_READY)
+        // After a successful rollback the original ledger will accept edits again. A future
+        // launch must not replace them with a previously failed import.
+        if (!File(dir, RESTORE_ROLLBACK_READY).exists() && ready.delete()) {
+            File(dir, RESTORE_PREFS).delete()
+            DATABASE_SUFFIXES.forEach { File(dir, RESTORE_DB + it).delete() }
+        }
+        throw failure
+    }
+}
+
+private fun installStagedRestore(context: Context): Boolean {
     val target = context.getDatabasePath("durable.db")
     val dir = target.parentFile ?: return false
     val ready = File(dir, RESTORE_READY)

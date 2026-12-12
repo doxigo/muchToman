@@ -27,6 +27,8 @@ const NOW = Date.UTC(2026, 8, 20, 9, 0);
 
 beforeEach(async () => {
   vi.resetModules(); vi.unstubAllGlobals(); globalThis.indexedDB = new IDBFactory();
+  // Measure a single tab. The previous benchmark's fake database kept listening to every write.
+  if (process.env.LEDGER_BENCH === '1') vi.stubGlobal('BroadcastChannel', undefined);
   state = await import('../src/state'); sync = await import('../src/sync'); crypt = await import('../src/crypto');
   db = await import('../src/db'); derived = await import('../src/derived');
   await state.load();
@@ -231,7 +233,8 @@ describe('deletes', () => {
   it('drops a departed member\'s rows on their tombstone, and refuses an older copy after it', async () => {
     const asset = (at: number) => record(`asset:${THEM}`, 'asset', JSON.stringify({ memberId: THEM, totalToman: 100, items: [] }), { updatedAt: at });
     const txnOf = (ref: string, at: number) => record(sync.familyTxnId(THEM, ref), 'transaction', JSON.stringify({ ownerMemberId: THEM, at: 1, amountRial: 1, direction: 'out' }), { updatedAt: at });
-    await apply(await txnOf('m:1', NOW - 5000));
+    // The placeholder created for a transaction must not outrank a slower phone's removal.
+    await apply(await txnOf('m:1', NOW));
     await apply(await asset(NOW - 5000));
     expect(await apply(await record(`member:${THEM}`, 'member', JSON.stringify({ v: 1, id: `member:${THEM}`, deleted: true }), { deleted: true, updatedAt: NOW - 100 }))).toBe(true);
     expect(state.row('familyMembers', THEM)?.deleted).toBe(true);
@@ -274,6 +277,22 @@ describe('publishing', () => {
     publications: [], goals: [], decisions: [], categories: [], shareSms: false, shareAssets: false, excludedBanks: [], assets: null, exclusions: null, ...over,
   });
   const plainOf = async (r: { wire: WireRecord }) => JSON.parse((await sync.openRecord(session, r.wire))!);
+
+  it('previews every eligible SMS row and keeps notes on skipped rows local', async () => {
+    const sms = (ref: string, detail: Partial<Txn> = {}) => entry(txn(ref, -10_000, { sourceKind: 'sms', bank: 'SAMAN', ...detail }));
+    const visible = sms('s:a:0');
+    const entries = [
+      visible, entry(txn('m:b', -5)), { ...sms('s:c:0'), duplicate: true }, sms('s:d:0', { signedRial: null }),
+      sms('s:e:0', { bank: 'MELLI' }), sms('f:f', { familyRef: 'txn:f', ownerMemberId: THEM }),
+    ];
+    const preview = sync.smsSharingPreview(entries, ['MELLI']);
+    expect(preview).toEqual([visible]);
+    const note = { id: 'note:s:c:0', ref: 's:c:0', kind: 'note' as const, value: 'نه', createdAt: 1, updatedAt: 1, deleted: false, memberId: ME, familyRef: '' };
+    const out = await sync.outgoingRecords(input(entries, { shareSms: true, excludedBanks: ['MELLI'], decisions: [note] }));
+    expect(out.filter((r) => r.publication?.sourceKind === 'sms').map((r) => r.wire.id))
+      .toEqual(preview.map((e) => sync.familyTxnId(ME, e.txn.ref)));
+    expect(out.some((r) => r.wire.kind === 'note')).toBe(false);
+  });
 
   it('sends the member, her own shareable rows, and nothing already published unchanged', async () => {
     const own = entry(txn('m:one', -50_000));
@@ -523,6 +542,35 @@ describe('syncNow', () => {
     accountId: null, categoryId: null, merchant: `مورد ${i}`, note: '', createdAt: NOW, updatedAt: NOW, deleted: false,
   });
 
+  // LEDGER_BENCH=1 pnpm exec vitest run test/sync.test.ts -t 'profiles first sync'
+  it.runIf(process.env.LEDGER_BENCH === '1').each([1_000, 10_000, 50_000])(
+    'profiles first sync of %i transactions', { timeout: 120_000 }, async (size) => {
+      state.putAll('manual', Array.from({ length: size }, (_, i) => manual(i)));
+      await state.requireSettled();
+      let batches = 0, largest = 0, first = 0;
+      vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+        if (url.includes('/v1/sync?')) return Response.json({ records: [], seq: 0, hasMore: false });
+        if (url.endsWith('/v1/sync')) {
+          const records = (JSON.parse(String(init?.body)) as { records: WireRecord[] }).records;
+          if (records[0].kind === 'transaction') {
+            if (batches === 0) first = performance.now();
+            batches++;
+            largest = Math.max(largest, records.length);
+          }
+        }
+        return Response.json({});
+      });
+      const start = performance.now();
+      const result = await sync.syncNow(session, NOW);
+      await state.requireSettled();
+      const complete = performance.now();
+      expect(result.sent).toBe(size + 1);
+      expect(batches).toBe(Math.ceil(size / 200));
+      expect(largest).toBe(200);
+      console.log({ size, batches, largest, firstTransactionMs: Math.round(first - start), firstSyncMs: Math.round(complete - start) });
+    },
+  );
+
   it('drops on sync the rows an older build kept for a member already gone', async () => {
     // What a build before that rule left behind: the tombstone applied, the rows kept for good.
     state.put('familyMembers', { id: THEM, name: 'علی', sharesSms: false, avatar: '', updatedAt: 2, deleted: true });
@@ -606,20 +654,52 @@ describe('syncNow', () => {
   });
 
   it('pushes per kind in chunks of 200, skips a kind an old server refuses, and keeps its clamped stamps', async () => {
+    const sealed = vi.spyOn(crypt, 'seal');
+    const sealedAtPush: number[] = [];
     state.putAll('manual', Array.from({ length: 450 }, (_, i) => manual(i)));
     sync.setSyncPref('syncShareAssets', true);
     const clampedId = sync.familyTxnId(ME, `m:${manual(0).id}`);
     const server = serve([], (records) => {
+      sealedAtPush.push(sealed.mock.calls.length);
       if (records[0].kind === 'asset') return Response.json({ code: 'invalid_kind' }, { status: 400 });
       return Response.json({ clamped: records.some((r) => r.id === clampedId) ? [{ id: clampedId, updatedAt: 42 }] : [] });
     });
     const result = await sync.syncNow(session, NOW, [{ name: 'طلا', toman: 1000 }]);
+    sealed.mockRestore();
+    expect(sealedAtPush).toEqual([1, 201, 401, 451, 452]);
     expect(server.pushes.map((p) => `${p[0].kind}:${p.length}`)).toEqual(['member:1', 'transaction:200', 'transaction:200', 'transaction:50', 'asset:1']);
     expect(result).toMatchObject({ sent: 451, unsupportedKinds: ['asset'] });
     expect(state.row('publications', clampedId)?.updatedAt).toBe(42);
     expect(state.row('publications', `asset:${ME}`)).toBeUndefined();
     // Nothing changed, so the next sync sends nothing at all.
     serve([]);
+    expect((await sync.syncNow(session, NOW + 1)).sent).toBe(0);
+  });
+
+  it.each(['transaction', 'asset'])('withdraws a first %s upload even after a lost reply', async (kind) => {
+    if (kind === 'transaction') state.put('manual', manual(1));
+    else sync.setSyncPref('syncShareAssets', true);
+    const first = serve([], (records) => {
+      if (records[0].kind === kind) throw new Error('lost reply');
+      return Response.json({});
+    });
+    await expect(sync.syncNow(session, NOW, [{ name: 'طلا', toman: 2000 }])).rejects.toBeInstanceOf(sync.SyncIoError);
+    const sent = first.pushes.flat().find((r) => r.kind === kind)!;
+    vi.resetModules();
+    state = await import('../src/state');
+    sync = await import('../src/sync');
+    derived = await import('../src/derived');
+    await state.load();
+    derived.setMineId(ME);
+    expect(state.row('publications', sent.id)).toMatchObject({ contentHash: '', deleted: false });
+    if (kind === 'transaction') state.put('manual', { ...manual(1), deleted: true });
+    else sync.setSyncPref('syncShareAssets', false);
+    const next = serve([]);
+    await sync.syncNow(session, NOW);
+    const withdrawn = next.pushes.flat().find((r) => r.id === sent.id)!;
+    expect(withdrawn.deleted).toBe(true);
+    expect(withdrawn.updatedAt).toBeGreaterThan(sent.updatedAt);
+    expect(state.row('publications', sent.id)?.deleted).toBe(true);
     expect((await sync.syncNow(session, NOW + 1)).sent).toBe(0);
   });
 
@@ -665,6 +745,33 @@ describe('syncNow', () => {
 });
 
 describe('the household', () => {
+  it('resumes a replacement from the persisted credential without replaying the code', async () => {
+    await db.deleteMeta('session');
+    let pairs = 0;
+    let proposed!: { deviceId: string; secret: string };
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/v1/pair')) {
+        pairs++;
+        proposed = JSON.parse(String(init?.body));
+        throw new Error('lost reply');
+      }
+      if (url.endsWith('/v1/identity')) {
+        expect(new Headers(init?.headers).get('authorization')).toBe(`Bearer ${HID}.${proposed.secret}`);
+        return Response.json({ deviceId: proposed.deviceId, memberId: THEM });
+      }
+      throw new Error('unexpected request');
+    }));
+    const pairing = { base: session.base, hid: HID, scope: session.scope, key: crypt.fromBase64Url(session.raw!),
+      code: '0'.repeat(32), member: THEM, name: 'فاطمه' };
+    await expect(sync.joinHousehold(pairing, 'فاطمه')).rejects.toBeInstanceOf(sync.SyncIoError);
+    expect(await sync.loadSession()).toBeNull();
+    expect(proposed.secret).toMatch(/^[a-f0-9]{64}$/);
+    await sync.recoverPendingPairing();
+    expect(await sync.loadSession()).toMatchObject({ device: proposed.deviceId, member: THEM, token: `${HID}.${proposed.secret}` });
+    expect(await db.getMeta('pending-pair')).toBeUndefined();
+    expect(pairs).toBe(1);
+  });
+
   it('builds the invite URL the phone builds, byte for byte', () => {
     // Bytes whose standard base64 carries '+', '/' and padding, so every rule is exercised.
     const raw = new Uint8Array(32).fill(0xfb); raw[31] = 0xff;

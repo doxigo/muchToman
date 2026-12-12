@@ -89,6 +89,7 @@ class DailySnapshotWorker(context: Context, params: WorkerParameters) :
                 // while the phone was abroad or the fetch above failed — passed so a stockholder's
                 // "good" daily point cannot value shares at week-old prices. See [snapshotHistory].
                 store.cachedStocks.updatedAt,
+                staleIds = store.cachedRates.staleIds,
                 assetRates = store.assetRates,
                 live = store.cachedRates.toman + store.cachedStocks.toman,
                 // What she wants to buy is charted too, never counted — see `Wishlist.kt`.

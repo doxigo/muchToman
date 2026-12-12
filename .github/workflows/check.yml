@@ -40,7 +40,22 @@ jobs:
       # buildConfigField actually reached it, and it can only make that claim from inside the lite
       # variant. assembleDebug builds both so a lite-only compile error cannot wait until tag day.
       - name: Unit tests and lint
+        env:
+          MT_TRANSFER_TEST: '1'
         run: ./gradlew testFullDebugUnitTest testLiteDebugUnitTest lint assembleDebug
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: pwa/package.json
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v4
+        with:
+          node-version: "22"
+          cache: pnpm
+          cache-dependency-path: pwa/pnpm-lock.yaml
+      - name: Read the Android transfer file in the PWA
+        working-directory: pwa
+        env:
+          MT_TRANSFER_TEST: '1'
+        run: pnpm install --frozen-lockfile && pnpm exec vitest run test/backup.test.ts
 
   worker:
     runs-on: ubuntu-latest
@@ -94,7 +109,7 @@ jobs:
           key: playwright-${{ runner.os }}-${{ hashFiles('pwa/pnpm-lock.yaml') }}
       - name: Install browser
         working-directory: pwa
-        run: pnpm exec playwright install --with-deps chromium
+        run: pnpm exec playwright install --with-deps chromium webkit
       - name: Browser regressions
         working-directory: pwa
         run: pnpm run test:browser

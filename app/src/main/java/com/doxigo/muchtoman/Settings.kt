@@ -151,6 +151,7 @@ internal fun SettingsScreen(
     onTextSizeChange: (Int) -> Unit,
     /** Toman or Rial — see [showRial], which the row reads for itself. */
     onShowRialChange: (Boolean) -> Unit,
+    onFullAmounts: (Boolean) -> Unit,
     /** Days ahead an installment is reminded of, -1 for never — see [INSTALLMENT_REMINDER_DAYS]. */
     installmentReminder: Int,
     onInstallmentReminderChange: (Int) -> Unit,
@@ -233,6 +234,7 @@ internal fun SettingsScreen(
             onThemeChange = onThemeChange,
             onTextSizeChange = onTextSizeChange,
             onShowRialChange = onShowRialChange,
+            onFullAmounts = onFullAmounts,
             installmentReminder = installmentReminder,
             onInstallmentReminderChange = onInstallmentReminderChange,
             dailySummary = dailySummary,
@@ -322,6 +324,7 @@ private fun SettingsIndex(
     onThemeChange: (ThemeMode) -> Unit,
     onTextSizeChange: (Int) -> Unit,
     onShowRialChange: (Boolean) -> Unit,
+    onFullAmounts: (Boolean) -> Unit,
     installmentReminder: Int,
     onInstallmentReminderChange: (Int) -> Unit,
     dailySummary: Int,
@@ -539,6 +542,7 @@ private fun SettingsIndex(
     }
     if (unitSheet) {
         MoneyUnitSheet(
+            onFullAmounts = onFullAmounts,
             onPick = { onShowRialChange(it); unitSheet = false },
             onDismiss = { unitSheet = false },
         )
@@ -897,7 +901,7 @@ private fun ThemeSheet(
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun MoneyUnitSheet(onPick: (Boolean) -> Unit, onDismiss: () -> Unit) {
+private fun MoneyUnitSheet(onFullAmounts: (Boolean) -> Unit, onPick: (Boolean) -> Unit, onDismiss: () -> Unit) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     AppSheet(
         onDismissRequest = onDismiss,
@@ -918,6 +922,14 @@ private fun MoneyUnitSheet(onPick: (Boolean) -> Unit, onDismiss: () -> Unit) {
                 lineHeight = 22.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = Space.xs),
+            )
+            Spacer(Modifier.height(Space.l))
+            SegmentedChoice(
+                options = listOf(false, true),
+                selected = fullAmounts,
+                label = { if (it) "عدد کامل" else "خلاصه" },
+                onSelect = onFullAmounts,
+                fontSize = 16.sp,
             )
             Spacer(Modifier.height(Space.l))
             SegmentedChoice(
@@ -1578,6 +1590,8 @@ private fun BackupPage(activity: FragmentActivity, onBack: () -> Unit) {
     var exportSheet by remember { mutableStateOf(false) }
     // Held only across the file-picker round trip, then cleared. Never written anywhere — not
     // even to saved state, so a process death in the picker loses it (the dropEmptyBackup case).
+    var portable by remember { mutableStateOf(false) }
+    var verifyOnly by remember { mutableStateOf(false) }
     var exportPass by remember { mutableStateOf("") }
     var importUri by remember { mutableStateOf<Uri?>(null) }
 
@@ -1588,7 +1602,7 @@ private fun BackupPage(activity: FragmentActivity, onBack: () -> Unit) {
         exportPass = ""
         when {
             uri == null -> Unit
-            pass.isNotEmpty() -> vm.exportBackup(uri, pass)
+            pass.isNotEmpty() -> vm.exportBackup(uri, pass, portable)
             else -> vm.dropEmptyBackup(uri)
         }
     }
@@ -1619,20 +1633,37 @@ private fun BackupPage(activity: FragmentActivity, onBack: () -> Unit) {
             title = "پشتیبان‌گیری از همه‌چیز",
             subtitle = "پیامک‌ها، دسته‌بندی‌ها، موجودی‌ها و تنظیمات، توی یک فایل رمزدار",
             glyph = CategoryGlyph.STACK,
-            shape = bandShape(0, 2),
+            shape = bandShape(0, 4),
             divided = true,
             enabled = !backup.working,
-            onClick = { exportSheet = true },
+            onClick = { portable = false; exportSheet = true },
+        )
+        DoorRow(
+            title = "انتقال به آیفون",
+            subtitle = "یه پشتیبان رمزدار بساز که توی مرورگر هم باز بشه. روی آیفون «بازگردانی از پشتیبان» رو بزن.",
+            glyph = CategoryGlyph.TRAY,
+            shape = bandShape(1, 4),
+            divided = true,
+            enabled = !backup.working,
+            onClick = { portable = true; exportSheet = true },
+        )
+        DoorRow(
+            title = "بررسی پشتیبان",
+            subtitle = "رمز و محتوای فایل رو بدون تغییر دفترت بررسی کن",
+            glyph = CategoryGlyph.STACK,
+            shape = bandShape(2, 4),
+            divided = true,
+            enabled = !backup.working,
+            onClick = { verifyOnly = true; openFile.launch(arrayOf("*/*")) },
         )
         DoorRow(
             title = "بازگردانی از پشتیبان",
             subtitle = "همه‌چیز از روی فایل پشتیبان برمی‌گرده",
             glyph = CategoryGlyph.TRAY,
-            shape = bandShape(1, 2),
+            shape = bandShape(3, 4),
             divided = false,
             enabled = !backup.working,
-            // The file first, so the passphrase is only ever asked about a file that exists.
-            onClick = { openFile.launch(arrayOf("*/*")) },
+            onClick = { verifyOnly = false; openFile.launch(arrayOf("*/*")) },
         )
         Text(
             "فایل پشتیبان رمز داره. فایل و رمزش رو جای مطمئن نگه دار. " +
@@ -1693,6 +1724,7 @@ private fun BackupPage(activity: FragmentActivity, onBack: () -> Unit) {
     }
     importUri?.let { uri ->
         RestoreSheet(
+            verifyOnly = verifyOnly,
             backup = backup,
             onRead = { pass -> vm.readBackupFile(uri, pass) },
             onConfirm = { vm.confirmRestore() },
@@ -1955,7 +1987,7 @@ private fun FeedbackPage(onBack: () -> Unit) {
             modifier = Modifier.fillMaxWidth(),
         )
         Text(
-            "فقط همین‌ها، شمارهٔ نسخهٔ برنامه و مدل گوشیت به ${bidi("hey@muchtoman.com")} فرستاده می‌شه.",
+            "فقط همین‌ها، شمارهٔ نسخهٔ برنامه، مدل گوشی و نسخهٔ سیستم‌عاملت به ${bidi("hey@muchtoman.com")} فرستاده می‌شه.",
             fontSize = 13.sp,
             lineHeight = 20.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -2555,6 +2587,7 @@ private fun ExportPassSheet(onDismiss: () -> Unit, onDone: (String) -> Unit) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun RestoreSheet(
+    verifyOnly: Boolean,
     backup: BackupUi,
     onRead: (String) -> Unit,
     onConfirm: () -> Unit,
@@ -2583,7 +2616,7 @@ private fun RestoreSheet(
                 .padding(horizontal = Space.xl)
                 .padding(bottom = Space.l),
         ) {
-            SheetTitle("بازگردانی از پشتیبان")
+            SheetTitle(if (verifyOnly) "بررسی پشتیبان" else "بازگردانی از پشتیبان")
             if (!backup.ready) {
                 Text(
                     "رمزی که موقع ساختن فایل گذاشتی رو بزن.",
@@ -2635,11 +2668,15 @@ private fun RestoreSheet(
                 )
             } else {
                 Text(
-                    "${backup.readyWords} خونده شد و رمزش درسته.",
+                    "فایل باز شد و رمزش درسته.\n${backup.readyWords}",
                     fontSize = 15.sp,
                     lineHeight = 24.sp,
                     modifier = Modifier.padding(top = Space.xs),
                 )
+                if (verifyOnly) {
+                    PillButton("بستن", onDismiss, Modifier.fillMaxWidth().padding(top = Space.l), block = true)
+                    return@Column
+                }
                 Text(
                     "با بازگردانی، همه‌چیزِ الانِ برنامه — پیامک‌ها، دسته‌بندی‌ها، موجودی‌ها و " +
                         "تنظیمات — با نسخهٔ پشتیبان عوض می‌شه و برنمی‌گرده.",

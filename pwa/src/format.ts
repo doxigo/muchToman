@@ -63,6 +63,8 @@ export const tomanOf = (rial: number): number => rial / 10;
  * only: storage is Rial and the sums are Toman whatever this says. main.tsx points it at the
  * `showRial` pref, so it is read live and every screen that redraws after setPref follows it.
  */
+let fullAmounts = (): boolean => false;
+export const readFullAmountsFrom = (read: () => boolean): void => { fullAmounts = read; };
 let rialShown = (): boolean => false;
 export const readShowRialFrom = (read: () => boolean): void => { rialShown = read; };
 export const showRial = (): boolean => rialShown();
@@ -75,7 +77,7 @@ export const tomanOfShown = (typed: number): number => (rialShown() ? typed / 10
 
 /** «۳۰۰ میلیون» — a Toman figure in her unit (shownOf), the magnitude said out loud, truncated. */
 export function faCompact(toman: number, dec = 1, pad = false): string {
-  return faMagnitude(shownOf(toman), dec, pad);
+  return fullAmounts() ? faNumber(shownOf(toman)) : faMagnitude(shownOf(toman), dec, pad);
 }
 
 /** faCompact for a figure that is not Toman — a dollar, which showRial must never multiply. */

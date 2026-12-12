@@ -7,6 +7,7 @@
  * UTF-8 with a BOM, CRLF lines, RFC 4180 quoting, Latin digits in the figures so a number lands as one.
  */
 import type { AssetShareItem } from './data';
+import { splitParts } from './edits';
 import { faNumber } from './format';
 import { jalaliDay, jalaliOf, tehranDay, tehranDayStart } from './jalali';
 import type { LedgerEntry } from './model';
@@ -99,18 +100,17 @@ export const csvField = (s: string): string => (/[,"\r\n]/.test(s) ? `"${s.repla
 export interface CsvRow { at: number; rial: number; merchant: string; categoryFa: string; note: string }
 
 /** What a spreadsheet export holds that this ledger does not: `rows` to add, and why the rest stayed out. */
-export interface CsvImport { rows: CsvRow[]; already: number; others: number; unread: number }
+export interface CsvImport { rows: CsvRow[]; already: number; others: number; unread: number; privateRows: number }
 
 /**
  * A file `ledgerCsv` wrote, read back for «ورود از اکسل» — null when it is not one (no تاریخ or
  * مبلغ (ریال) in its header). Only what moved money comes back, as rows she typed: a «موجودی» line
  * or a مانده with no مبلغ says what was, not what happened. A row whose side nobody read stays out
  * rather than be guessed, and a row under a name other than `myName` is another member's, theirs to
- * bring. What `existing` already lists is not added again — matched on day, minute and Rial against
- * this ledger written out by `ledgerCsv` itself, so the two cannot disagree on a format, and counted,
- * so two real coffees in one minute stay two. Csv.kt `readLedgerCsv`.
+ * bring. Match against the retained ledger by parsed day, minute and Rial, counted so two real
+ * coffees in one minute stay two. Csv.kt `readLedgerCsv`.
  */
-export function readLedgerCsv(text: string, existing: LedgerEntry[], myName: string): CsvImport | null {
+export function readLedgerCsv(text: string, existing: LedgerEntry[], myName: string, paired = false): CsvImport | null {
   const records = csvRecords(text);
   const header = records[0];
   if (!header) return null;
@@ -119,29 +119,35 @@ export function readLedgerCsv(text: string, existing: LedgerEntry[], myName: str
   if (date < 0 || amount < 0) return null;
   const clock = col('ساعت'), bank = col('بانک'), merchant = col('طرف حساب'), category = col('دسته'), note = col('یادداشت');
   const kind = col('نوع'), owner = col('صاحب تراکنش');
-  // HEADER's order: تاریخ, ساعت, مبلغ (ریال).
   const have = new Map<string, number>();
-  for (const r of csvRecords(ledgerCsv(existing)).slice(1)) {
-    const key = `${r[0]}|${r[1]}|${r[2]}`;
-    have.set(key, (have.get(key) ?? 0) + 1);
+  const keyOf = (at: number, rial: number) => `${Math.floor(at / 60_000)}|${rial}`;
+  for (const entry of existing) {
+    if (entry.duplicate || entry.txn.ref.startsWith('f:')) continue;
+    for (const { txn } of splitParts(entry)) {
+      if (txn.signedRial == null) continue;
+      const key = keyOf(txn.at, txn.signedRial);
+      have.set(key, (have.get(key) ?? 0) + 1);
+    }
   }
-  const out: CsvImport = { rows: [], already: 0, others: 0, unread: 0 };
+  const out: CsvImport = { rows: [], already: 0, others: 0, unread: 0, privateRows: 0 };
   for (const r of records.slice(1)) {
     const cell = (i: number): string => r[i] ?? '';
     if (!cell(amount)) continue;
     const day = csvDay(cell(date));
     const minute = csvMinute(cell(clock));
-    const rial = /^-?\d{1,15}$/.test(cell(amount)) ? Number(cell(amount)) : 0;
+    const rial = /^-?\d{1,15}$/.test(cell(amount).trim()) ? Number(cell(amount)) : 0;
     if (day == null || minute == null || rial === 0 || (kind >= 0 && !cell(kind))) { out.unread++; continue; }
     const whose = csvUntext(cell(owner));
     if (whose && whose !== myName.trim()) { out.others++; continue; }
-    const key = `${cell(date)}|${cell(clock)}|${cell(amount)}`;
+    const at = tehranDayStart(day) + minute * 60_000;
+    const key = keyOf(at, rial);
     const left = have.get(key) ?? 0;
     if (left > 0) { have.set(key, left - 1); out.already++; continue; }
-    // A message that named nobody is titled by its bank in دفتر; typed in, the bank goes where the title is read.
-    const from = csvUntext(cell(bank));
+    // A manual row is shared. Never turn a private bank row into one in a household.
+    const from = csvUntext(cell(bank)).trim();
+    if (paired && from !== 'ورود دستی') { out.privateRows++; continue; }
     out.rows.push({
-      at: tehranDayStart(day) + minute * 60_000,
+      at,
       rial,
       merchant: csvUntext(cell(merchant)) || (from === 'ورود دستی' ? '' : from),
       categoryFa: csvUntext(cell(category)),
@@ -154,7 +160,9 @@ export function readLedgerCsv(text: string, existing: LedgerEntry[], myName: str
 /** What «ورود از اکسل» did, in words: what was added, then why anything else was not. */
 export function csvImportFa(read: CsvImport): string {
   return [
-    read.rows.length ? `${faNumber(read.rows.length)} تراکنش به دفتر اضافه شد.` : 'تراکنش تازه‌ای توی این فایل نبود.',
+    read.rows.length ? `${faNumber(read.rows.length)} تراکنش به دفتر اضافه شد.`
+      : read.privateRows ? 'تراکنشی اضافه نشد.' : 'تراکنش تازه‌ای توی این فایل نبود.',
+    read.privateRows ? `${faNumber(read.privateRows)} ردیف بدون برچسب «ورود دستی» وارد نشد تا اطلاعات بانکی با خانواده به اشتراک گذاشته نشه.` : null,
     read.already ? `${faNumber(read.already)} تاش از قبل توی دفتر بود.` : null,
     read.others ? `${faNumber(read.others)} تاش به اسم کس دیگه‌ای بود.` : null,
     read.unread ? `${faNumber(read.unread)} تاش خونده نشد.` : null,

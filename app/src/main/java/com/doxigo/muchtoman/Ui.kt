@@ -643,7 +643,7 @@ private fun AppScreens(
     }
 
     if (state.locked) {
-        val open = { promptUnlock(activity, onNothingToCheck = { vm.setLockEnabled(false) }) { vm.unlock() } }
+        val open = { promptUnlock(activity) { vm.unlock() } }
         // Prompt immediately; the button is there for when it is dismissed.
         LaunchedEffect(Unit) { open() }
         Surface(color = MaterialTheme.colorScheme.background) {
@@ -706,6 +706,7 @@ private fun AppScreens(
             onAvatarChange = vm::setFamilyAvatar,
             onShareSmsChange = vm::setFamilySmsSharing,
             onShareAssetsChange = vm::setFamilyAssetSharing,
+            previewAssets = vm::previewFamilyAssets,
             // A note switch: switching it on is the moment to ask for notifications, as the
             // reminder's does.
             onNotesChange = { on ->
@@ -753,6 +754,7 @@ private fun AppScreens(
             onThemeChange = vm::setThemeMode,
             onTextSizeChange = vm::setTextSize,
             onShowRialChange = vm::setShowRial,
+            onFullAmounts = vm::setFullAmounts,
             installmentReminder = state.installmentReminder,
             // Switching it on is the moment to ask for notifications if they are off, as the
             // messages switch does for its own permissions.
@@ -800,6 +802,9 @@ private fun AppScreens(
             BackHandler { transactionRef = null }
             TransactionScreen(
                 entry = entry,
+                refundEntries = state.ledger.entries,
+                refundLinks = vm.refundLinks,
+                onRefundLinks = { vm.refundLinks = it },
                 categories = state.ledger.categories,
                 onCategorise = vm::categorise,
                 onLoadSource = vm::sourceOf,
@@ -910,6 +915,7 @@ private fun AppScreens(
         BackHandler { bankPage = null }
         BankPage(
             account = account,
+            discrepancy = state.ledger.discrepancies[key],
             off = account.bank in state.disabledBanks,
             onAnchor = { balance -> vm.setBankBalance(key, balance) },
             onToggle = { on -> vm.setBankEnabled(account.bank, on) },
@@ -1199,6 +1205,7 @@ private fun AppScreens(
         screens.SaveableStateProvider(Tab.REPORT) {
           WidthCap {
             ReportScreen(
+              analysisState = state,
               history = state.history,
               current = state.totals.toman,
               composition = composition,
@@ -1631,12 +1638,13 @@ private fun AppScreens(
     if (banks) {
         BankSheet(
             accounts = countedBankAccounts(state.bankAccounts, state.smsEnabled, state.notified),
+            discrepancies = state.ledger.discrepancies,
             reads = state.readsBanks,
             disabled = state.disabledBanks,
             onOpen = { key -> banks = false; bankPage = key },
             onAddNumber = vm::addBankNumber,
             loadSenders = vm::loadSenderCandidates,
-            onRescan = vm::rescanSms,
+            onRescan = vm::rescanInbox,
             onDismiss = { banks = false },
         )
     }
@@ -1673,6 +1681,7 @@ private fun AppScreens(
         val type = resolveType(typeId, dynamicTypes)
         WantedSheet(
             id = id,
+            analysisState = state,
             type = type,
             item = item,
             rate = effective[typeId],

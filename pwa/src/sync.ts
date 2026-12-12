@@ -28,7 +28,7 @@ import { tehranDay } from './jalali';
 import { MAX_NOTE_CHARS } from './rules';
 import { MAX_PLAUSIBLE_RIAL, clampAt, sha256Hex } from './sms';
 import type { Category, CategoryKindId, Decision, FamilyMember, Goal, GoalKindId, GoalPeriodId, LedgerEntry, Prefs, Publication, Txn } from './model';
-import { batch, erase, pref, put, putAll, row, rows, setPref, settled, syncWrite } from './state';
+import { batch, commitHousehold, erase, pref, put, putAll, requireSettled, row, rows, setPref, syncWrite } from './state';
 
 // ---- constants (Sync.kt, Ledger.kt, Derived.kt, Rules.kt) ---------------------------------
 
@@ -132,16 +132,6 @@ async function storeSession(session: Session): Promise<void> {
   const { base, token, issuedAt, device, member, scope, key, raw } = session;
   await setMeta('session', { base, token, issuedAt, device, member, scope, key, raw });
 }
-/** Every caller is a moment a token was minted, so the issue date rides along. */
-async function saveSession(session: Session): Promise<void> {
-  session.issuedAt = Date.now();
-  await deleteMeta('pending-rotation', partition(session));
-  await storeSession(session);
-}
-async function clearSession(): Promise<void> {
-  await deleteMeta('session');
-}
-
 export function sameHouseholdSession(expected: Session, actual: Session): boolean {
   return expected.base === actual.base && expected.token.split('.')[0] === actual.token.split('.')[0] &&
     expected.member === actual.member && expected.device === actual.device && expected.scope === actual.scope &&
@@ -233,13 +223,13 @@ export function syncErrorFa(error: unknown): string {
   return 'همگام‌سازی کامل نشد. تغییرات روی گوشی محفوظ موند.';
 }
 
-async function request(url: string, method: string, token: string | null, payload?: string): Promise<string> {
+async function request(url: string, method: string, token: string | null, payload?: string, timeout = 20_000): Promise<string> {
   let response: Response;
   try {
     response = await fetch(url, {
       method,
       body: payload,
-      signal: timeoutSignal(20_000),
+      signal: timeoutSignal(timeout),
       headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(payload !== undefined ? { 'content-type': 'application/json' } : {}) },
     });
   } catch (error) {
@@ -638,12 +628,22 @@ const settleGoal = (id: string) => (serverAt: number): void => {
   if (goal && goal.updatedAt > serverAt) put('goals', { ...goal, updatedAt: serverAt });
 };
 
-/** Sync.kt `outgoingRecords`: everything this device owes the household, sealed and ready to push. */
-export async function outgoingRecords(p: PublishInput): Promise<PreparedRecord[]> {
+function shareableTransaction(entry: LedgerEntry, shareSms: boolean, excludedBanks: Set<string>): boolean {
+  const txn = entry.txn;
+  return !entry.duplicate && blank(txn.familyRef) && blank(txn.ownerMemberId) &&
+    txn.signedRial != null && (shareSms || txn.sourceKind !== 'sms') && !excludedBanks.has(bankOfRow(txn));
+}
+
+export function smsSharingPreview(entries: LedgerEntry[], excludedBanks: string[]): LedgerEntry[] {
+  const excluded = new Set(excludedBanks);
+  return entries.filter((entry) => entry.txn.sourceKind === 'sms' && shareableTransaction(entry, true, excluded));
+}
+
+/** Emit drafts in kind order so sync can seal and send a single batch at a time. */
+function* outgoingDrafts(p: PublishInput): Generator<Draft> {
   const { session, now } = p;
   const me = session.member;
   const excludedBanks = new Set(p.excludedBanks);
-  const out: Draft[] = [];
 
   const publications = new Map(p.publications.map((pub) => [pub.id, pub]));
   // The profile goes when it is new to this household or its content moved. It used to ride
@@ -653,10 +653,10 @@ export async function outgoingRecords(p: PublishInput): Promise<PreparedRecord[]
   const profileHash = sha256Hex(profile);
   const profileMark = publications.get(profileId);
   if (!profileMark || profileMark.deleted || profileMark.contentHash !== profileHash) {
-    out.push({
+    yield {
       id: profileId, kind: 'member', owner: p.member.id, updatedAt: p.member.updatedAt, payload: profile,
       publication: { id: profileId, sourceKind: 'member', contentHash: profileHash, updatedAt: p.member.updatedAt, deleted: false },
-    });
+    };
   }
 
   const categoryById = new Map(p.categories.filter((c) => !c.archived).map((c) => [c.id, c]));
@@ -665,15 +665,11 @@ export async function outgoingRecords(p: PublishInput): Promise<PreparedRecord[]
   const activeIds = new Set<string>();
 
   for (const entry of p.entries) {
+    if (!shareableTransaction(entry, p.shareSms, excludedBanks)) continue;
     const txn = entry.txn;
-    if (entry.duplicate || !blank(txn.familyRef) || !blank(txn.ownerMemberId)) continue;
     const signed = txn.signedRial;
     if (signed == null) continue;
     const sourceKind = txn.sourceKind;
-    if (sourceKind === 'sms' && !p.shareSms) continue;
-    // A bank she set aside: its rows never leave, and ones already out are swept below —
-    // dropping out of activeIds is what turns yesterday's share into today's tombstone.
-    if (excludedBanks.has(bankOfRow(txn))) continue;
     const id = familyTxnId(me, txn.ref);
     activeIds.add(id);
     const category = categoryById.get(entry.categoryId);
@@ -703,7 +699,7 @@ export async function outgoingRecords(p: PublishInput): Promise<PreparedRecord[]
     const previous = publications.get(id);
     if (previous && !previous.deleted && previous.contentHash === contentHash) continue;
     const updatedAt = nextStamp(previous?.updatedAt, now);
-    out.push({ id, kind: 'transaction', owner: me, updatedAt, payload, publication: { id, sourceKind, contentHash, updatedAt, deleted: false } });
+    yield { id, kind: 'transaction', owner: me, updatedAt, payload, publication: { id, sourceKind, contentHash, updatedAt, deleted: false } };
   }
 
   for (const publication of publications.values()) {
@@ -712,10 +708,10 @@ export async function outgoingRecords(p: PublishInput): Promise<PreparedRecord[]
     if (publication.sourceKind !== 'sms' && publication.sourceKind !== 'manual') continue;
     if (publication.deleted || activeIds.has(publication.id)) continue;
     const updatedAt = nextStamp(publication.updatedAt, now);
-    out.push({
+    yield {
       id: publication.id, kind: 'transaction', owner: me, updatedAt, payload: tombstonePayload(publication.id), deleted: true,
       publication: { ...publication, contentHash: '', updatedAt, deleted: true },
-    });
+    };
   }
 
   // دارایی is one record per person, replaced wholesale, tombstoned the sync after sharing stops.
@@ -727,15 +723,15 @@ export async function outgoingRecords(p: PublishInput): Promise<PreparedRecord[]
     const contentHash = sha256Hex(payload);
     if (!assetPublication || assetPublication.deleted || assetPublication.contentHash !== contentHash) {
       const updatedAt = nextStamp(assetPublication?.updatedAt, now);
-      out.push({ id: assetId, kind: 'asset', owner: me, updatedAt, payload, publication: { id: assetId, sourceKind: 'asset', contentHash, updatedAt, deleted: false } });
+      yield { id: assetId, kind: 'asset', owner: me, updatedAt, payload, publication: { id: assetId, sourceKind: 'asset', contentHash, updatedAt, deleted: false } };
     }
   } else if (assetPublication && !assetPublication.deleted && !p.shareAssets) {
     // Only her switch unshares: null prices with the switch on leave the record standing.
     const updatedAt = nextStamp(assetPublication.updatedAt, now);
-    out.push({
+    yield {
       id: assetId, kind: 'asset', owner: me, updatedAt, payload: tombstonePayload(assetId), deleted: true,
       publication: { ...assetPublication, contentHash: '', updatedAt, deleted: true },
-    });
+    };
   }
 
   // Shared budgets and goals, one record each. Every device that knows one holds a publication
@@ -750,18 +746,18 @@ export async function outgoingRecords(p: PublishInput): Promise<PreparedRecord[]
       if (previous && !previous.deleted && previous.contentHash === contentHash && previous.updatedAt >= goal.updatedAt) continue;
       // Stamped from the edit, not from this moment: the stamp is what decides whose edit won.
       const updatedAt = nextStamp(previous?.updatedAt, goal.updatedAt);
-      out.push({
+      yield {
         id: goalId, kind: 'goal', owner, updatedAt, payload, publication: { id: goalId, sourceKind: 'goal', contentHash, updatedAt, deleted: false },
         settle: settleGoal(goal.id),
-      });
+      };
     } else {
       // Never shared, or already retracted: nothing out there to take back.
       if (!previous || previous.deleted) continue;
       const updatedAt = nextStamp(previous.updatedAt, goal.updatedAt);
-      out.push({
+      yield {
         id: goalId, kind: 'goal', owner, updatedAt, payload: tombstonePayload(goalId), deleted: true,
         publication: { ...previous, contentHash: '', updatedAt, deleted: true }, settle: settleGoal(goal.id),
-      });
+      };
     }
   }
 
@@ -774,18 +770,21 @@ export async function outgoingRecords(p: PublishInput): Promise<PreparedRecord[]
     const previous = publications.get(REPORT_EXCLUSIONS_RECORD_ID);
     if (!previous || previous.deleted || previous.contentHash !== contentHash || previous.updatedAt < exclusions.updatedAt) {
       const updatedAt = nextStamp(previous?.updatedAt, exclusions.updatedAt);
-      out.push({
+      yield {
         id: REPORT_EXCLUSIONS_RECORD_ID, kind: 'exclusion', owner: editor, updatedAt, payload,
         publication: { id: REPORT_EXCLUSIONS_RECORD_ID, sourceKind: 'exclusion', contentHash, updatedAt, deleted: false },
         settle: (serverAt) => {
           const state = syncPref('reportExclusions');
           if (state && state.updatedAt > serverAt) setSyncPref('reportExclusions', { ...state, updatedAt: serverAt });
         },
-      });
+      };
     }
   }
 
-  const entriesByRef = new Map(p.entries.map((e) => [e.txn.ref, e]));
+  const entriesByRef = new Map<string, LedgerEntry>();
+  for (const e of p.entries) {
+    if (!blank(e.txn.familyRef) || shareableTransaction(e, p.shareSms, excludedBanks)) entriesByRef.set(e.txn.ref, e);
+  }
   const splits = new Map(p.decisions.filter((d) => d.kind === 'split' && !d.deleted).map((d) => [d.ref, parseSplit(d.value)]));
   for (const decision of categoryDecisions) {
     const categoryId = decision.value;
@@ -814,10 +813,10 @@ export async function outgoingRecords(p: PublishInput): Promise<PreparedRecord[]
     const previous = publications.get(id);
     if (previous && !previous.deleted && previous.contentHash === contentHash) continue;
     const updatedAt = nextStamp(previous?.updatedAt, decision.updatedAt);
-    out.push({
+    yield {
       id, kind: 'category', owner: ownerOfFamilyTxnId(target) ?? me, updatedAt, payload,
       publication: { id, sourceKind: 'category', contentHash, updatedAt, deleted: false }, settle: settleAnswers(decision.ref, 'category', 'split'),
-    });
+    };
   }
 
   // Notes go out on records of their own; a retracted one is walked too, or her words stay put.
@@ -835,15 +834,35 @@ export async function outgoingRecords(p: PublishInput): Promise<PreparedRecord[]
     const contentHash = sha256Hex(payload);
     if (previous && !previous.deleted && previous.contentHash === contentHash) continue;
     const updatedAt = nextStamp(previous?.updatedAt, decision.updatedAt);
-    out.push({
+    yield {
       id, kind: 'note', owner: ownerOfFamilyTxnId(target) ?? me, updatedAt, payload,
       publication: { id, sourceKind: 'note', contentHash, updatedAt, deleted: false }, settle: settleAnswers(decision.ref, 'note'),
-    });
+    };
   }
+}
 
-  return Promise.all(out.map(async (d) => ({
+async function prepareBatch(session: Session, drafts: Draft[]): Promise<PreparedRecord[]> {
+  return Promise.all(drafts.map(async (d) => ({
     wire: await wireRecord(session, d.id, d.kind, d.owner, d.updatedAt, d.payload, d.deleted), publication: d.publication, settle: d.settle,
   })));
+}
+
+function* outgoingBatches(p: PublishInput): Generator<Draft[]> {
+  let batch: Draft[] = [];
+  for (const draft of outgoingDrafts(p)) {
+    if (batch.length && (batch.length === PUSH_CHUNK || batch[0].kind !== draft.kind)) {
+      yield batch;
+      batch = [];
+    }
+    batch.push(draft);
+  }
+  if (batch.length) yield batch;
+}
+
+export async function outgoingRecords(p: PublishInput): Promise<PreparedRecord[]> {
+  const out: PreparedRecord[] = [];
+  for (const batch of outgoingBatches(p)) out.push(...await prepareBatch(p.session, batch));
+  return out;
 }
 
 async function wireRecord(session: Session, id: string, kind: string, ownerMemberId: string, updatedAt: number, payload: string, deleted = false): Promise<WireRecord> {
@@ -874,8 +893,8 @@ export async function openRecord(session: Session, record: WireRecord): Promise<
 
 // ---- applying: applyRecord ------------------------------------------------------------------
 
-function ensureMemberPlaceholder(id: string, at: number): void {
-  if (!row('familyMembers', id)) put('familyMembers', { id, name: MEMBER_FALLBACK, sharesSms: false, avatar: '', updatedAt: at, deleted: false });
+function ensureMemberPlaceholder(id: string): void {
+  if (!row('familyMembers', id)) put('familyMembers', { id, name: MEMBER_FALLBACK, sharesSms: false, avatar: '', updatedAt: 0, deleted: false });
 }
 
 /**
@@ -941,7 +960,7 @@ function applyTransaction(session: Session, record: WireRecord, payload: SyncEnt
   // Somebody who has left or been removed: their rows went with them, and an older copy arriving
   // behind the tombstone must not bring them back.
   if (row('familyMembers', owner)?.deleted) return false;
-  ensureMemberPlaceholder(owner, record.updatedAt);
+  ensureMemberPlaceholder(owner);
   const sourceKind = payload.sourceKind === 'sms' || payload.sourceKind === 'manual' ? payload.sourceKind : record.id.startsWith('s:') ? 'sms' : 'manual';
   // Clamped as a message's stamp is: a poison `at` derives a day the Jalali arithmetic throws on,
   // and the ledger would stop publishing on every member's device.
@@ -1062,7 +1081,7 @@ function applyAsset(session: Session, record: WireRecord, payload: SyncAssetPayl
   const items = payload.items.slice(0, 64)
     .map((i) => ({ name: safeSyncedText(i.name, 60, 'دارایی'), toman: i.toman }))
     .filter((i) => Number.isFinite(i.toman) && i.toman >= 0 && i.toman <= MAX_PLAUSIBLE_RIAL);
-  ensureMemberPlaceholder(memberId, record.updatedAt);
+  ensureMemberPlaceholder(memberId);
   const sane = Number.isFinite(payload.totalToman) && payload.totalToman >= 0 && payload.totalToman <= MAX_PLAUSIBLE_RIAL;
   put('familyAssets', {
     id: memberId, items,
@@ -1109,7 +1128,7 @@ function applyGoal(record: WireRecord, payload: SyncGoalPayload, now: number): b
   if (existing && existing.updatedAt === record.updatedAt && existing.editedByMemberId > editor) return false;
   const owner = isValidSyncIdentity(payload.ownerMemberId) ? payload.ownerMemberId : record.ownerMemberId;
   const goal = syncedGoal(payload, kind, record.updatedAt, owner, editor);
-  ensureMemberPlaceholder(owner, record.updatedAt);
+  ensureMemberPlaceholder(owner);
   put('goals', goal);
   // This device's copy of what the household record says, hashed from what it would send.
   put('publications', { id: record.id, sourceKind: 'goal', contentHash: sha256Hex(goalPayload(goal)), updatedAt: record.updatedAt, deleted: false });
@@ -1299,7 +1318,7 @@ export async function syncNow(session: Session, now = Date.now(), assets: AssetS
       syncWrite(() => setSyncPref('syncPullFirst', false));
     }
     const shareSms = syncPref('syncShareSms');
-    const outgoing = await outgoingRecords({
+    const outgoing = outgoingBatches({
       session: active, now, entries: ledger().allEntries, member: ownMemberRow(active, shareSms, now),
       publications: rows('publications'), goals: rows('goals'), decisions: rows('decisions'), categories: rows('categories'),
       shareSms, shareAssets: syncPref('syncShareAssets'), excludedBanks: syncPref('syncExcludedBanks'),
@@ -1309,50 +1328,59 @@ export async function syncNow(session: Session, now = Date.now(), assets: AssetS
     let sent = 0;
     const unsupportedKinds = new Set<string>();
     let refused: SyncHttpError | null = null;
-    const byKind = new Map<string, PreparedRecord[]>();
-    for (const r of outgoing) {
-      const group = byKind.get(r.wire.kind);
-      if (group) group.push(r); else byKind.set(r.wire.kind, [r]);
-    }
-    for (const group of byKind.values()) {
-      for (let i = 0; i < group.length; i += PUSH_CHUNK) {
-        const chunk = group.slice(i, i + PUSH_CHUNK);
-        const kind = chunk[0].wire.kind;
-        if (unsupportedKinds.has(kind)) continue;
-        let response: string;
-        try {
-          response = await request(`${active.base}/v1/sync`, 'POST', active.token, JSON.stringify({ records: chunk.map((r) => r.wire) }));
-        } catch (error) {
-          if (!(error instanceof SyncHttpError)) throw error;
-          // An old server refuses a kind it does not know for the whole batch; the rest still go.
-          if (error.status === 400 && error.code === 'invalid_kind') {
-            unsupportedKinds.add(kind);
-            continue;
-          }
-          // A 401 or 403 is the session's to answer, and a pull would only hear it again.
-          if (error.status === 401 || error.status === 403) throw error;
-          // Anything else refused is no reason to stop hearing the household: the rest go, the
-          // pull runs, then it surfaces. Its marks stay unwritten, so the next sync offers it again.
-          refused ??= error;
+    for (const drafts of outgoing) {
+      const kind = drafts[0].kind;
+      if (unsupportedKinds.has(kind)) continue;
+      const chunk = await prepareBatch(active, drafts);
+      // A server can commit a prefix or lose its reply. An empty hash keeps each uncertain
+      // row eligible for both a resend and a withdrawal, even across a restart.
+      const pending = chunk.flatMap(({ publication }) =>
+        publication && (kind === 'transaction' || kind === 'asset')
+          ? [{ ...publication, contentHash: '', deleted: false }] : []);
+      const before = new Map(pending.map(({ id }) => [id, row('publications', id)]));
+      if (pending.length) {
+        syncWrite(() => putAll('publications', pending));
+        await requireSettled();
+      }
+      let response: string;
+      try {
+        response = await request(`${active.base}/v1/sync`, 'POST', active.token, JSON.stringify({ records: chunk.map((r) => r.wire) }));
+      } catch (error) {
+        if (!(error instanceof SyncHttpError)) throw error;
+        // An old server refuses a kind it does not know for the whole batch; the rest still go.
+        if (error.status === 400 && error.code === 'invalid_kind') {
+          syncWrite(() => batch(() => {
+            for (const { id } of pending) {
+              const old = before.get(id);
+              if (old) put('publications', old); else erase('publications', id);
+            }
+          }));
+          unsupportedKinds.add(kind);
           continue;
         }
-        // The server clamps far-future stamps and says what it stored; the marks take its word.
-        const clamped = new Map<string, number>();
-        const ack = decode(response, (o) => field(o, 'clamped', (v): v is Json[] => Array.isArray(v) && v.every(isWire), []));
-        for (const c of ack ?? []) if (isString(c.id) && isLong(c.updatedAt)) clamped.set(c.id, c.updatedAt);
-        const publications = chunk.flatMap((r) => (r.publication ? [{ ...r.publication, updatedAt: clamped.get(r.publication.id) ?? r.publication.updatedAt }] : []));
-        syncWrite(() => {
-          putAll('publications', publications);
-          // The rows that carry their own stamp take the server's word too, or the publisher reads
-          // «row newer than publication» as an unsent edit for as long as this clock stays ahead. An
-          // edit landing meanwhile still goes: its content no longer matches the publication's hash.
-          for (const r of chunk) {
-            const serverAt = clamped.get(r.wire.id);
-            if (serverAt !== undefined) r.settle?.(serverAt);
-          }
-        });
-        sent += chunk.length;
+        // A 401 or 403 is the session's to answer, and a pull would only hear it again.
+        if (error.status === 401 || error.status === 403) throw error;
+        // Anything else refused is no reason to stop hearing the household: the rest go, the
+        // pull runs, then it surfaces. Pending marks force a retry on the next sync.
+        refused ??= error;
+        continue;
       }
+      // The server clamps far-future stamps and says what it stored; the marks take its word.
+      const clamped = new Map<string, number>();
+      const ack = decode(response, (o) => field(o, 'clamped', (v): v is Json[] => Array.isArray(v) && v.every(isWire), []));
+      for (const c of ack ?? []) if (isString(c.id) && isLong(c.updatedAt)) clamped.set(c.id, c.updatedAt);
+      const publications = chunk.flatMap((r) => (r.publication ? [{ ...r.publication, updatedAt: clamped.get(r.publication.id) ?? r.publication.updatedAt }] : []));
+      syncWrite(() => {
+        putAll('publications', publications);
+        // The rows that carry their own stamp take the server's word too, or the publisher reads
+        // «row newer than publication» as an unsent edit for as long as this clock stays ahead. An
+        // edit landing meanwhile still goes: its content no longer matches the publication's hash.
+        for (const r of chunk) {
+          const serverAt = clamped.get(r.wire.id);
+          if (serverAt !== undefined) r.settle?.(serverAt);
+        }
+      });
+      sent += chunk.length;
     }
 
     await pull();
@@ -1433,12 +1461,10 @@ export function claimHousehold(base: string, memberName: string): Promise<Sessio
   return withFamilySync(async () => {
     const session = await claimFreshHousehold(base, newIdentity(), newIdentity());
     // No session does not mean no household: whatever an earlier one left here is buried first.
-    batch(() => {
+    await commitHousehold(() => {
       buryHousehold(null, null);
       ownRow(session, memberName);
-    });
-    await settled();
-    await saveSession(session);
+    }, session);
     return session;
   });
 }
@@ -1546,18 +1572,59 @@ export interface PairingInvite {
   name?: string;
 }
 
-/** The network half of a join: redeem the one-time code for a session. Persists nothing. */
+interface PendingPair { session: Session; name: string }
+
+async function confirmedPair(pending: PendingPair): Promise<Session | null> {
+  const { session } = pending;
+  const { base, token, member, device } = session;
+  try {
+    const response = await request(`${base}/v1/identity`, 'POST', token, JSON.stringify({ memberId: member, deviceId: device }), 3000);
+    const identity = JSON.parse(response) as { memberId?: string; deviceId?: string };
+    if (identity.memberId !== member || identity.deviceId !== device) throw new Error('pairing identity mismatch');
+    return session;
+  } catch (error) {
+    if (!(error instanceof SyncHttpError) || error.status !== 401) throw error;
+    await deleteMeta('pending-pair');
+    return null;
+  }
+}
+
+/** Only the already confirmed new-phone action can be resumed. Never redeem a code on startup. */
+export function recoverPendingPairing(): Promise<Session | null> {
+  return withFamilySync(async () => {
+    const pending = await getMeta<PendingPair>('pending-pair');
+    if (!pending) return null;
+    const recovered = await confirmedPair(pending);
+    if (recovered) await finishRejoin(await loadSession(), recovered, pending.name, true);
+    return recovered;
+  });
+}
+
 async function pairHousehold(pairing: PairingInvite): Promise<Session> {
-  // A new phone for someone already here is them; anyone else arrives as somebody new.
   const member = pairing.member ?? newIdentity();
+  const raw = toBase64Url(pairing.key);
+  const pending = await getMeta<PendingPair>('pending-pair');
+  if (pending && pending.session.member === member && pending.session.raw === raw &&
+      pending.session.base === pairing.base && pending.session.scope === pairing.scope &&
+      pending.session.token.split('.')[0] === pairing.hid) {
+    const recovered = await confirmedPair(pending);
+    if (recovered) return recovered;
+  }
   const device = newIdentity();
-  const response = await request(`${pairing.base}/v1/pair`, 'POST', `${pairing.hid}.${'0'.repeat(64)}`,
-    JSON.stringify({ code: pairing.code, memberId: member, deviceId: device }));
-  const secret = (JSON.parse(response) as { secret?: string }).secret ?? '';
-  return {
-    base: pairing.base, token: `${pairing.hid}.${secret}`, issuedAt: Date.now(), device, member, scope: pairing.scope,
-    key: await importKey(pairing.key), raw: toBase64Url(pairing.key),
+  const secret = pairing.member ? randomHex(32) : undefined;
+  const session: Session = {
+    base: pairing.base, token: `${pairing.hid}.${secret ?? ''}`, issuedAt: Date.now(), device, member, scope: pairing.scope,
+    key: await importKey(pairing.key), raw,
   };
+  // The old phone loses its only token when the server accepts the takeover.
+  if (secret) await setMeta('pending-pair', { session, name: cleanMemberName(pairing.name ?? '') });
+  const response = await request(`${pairing.base}/v1/pair`, 'POST', `${pairing.hid}.${'0'.repeat(64)}`,
+    JSON.stringify({ code: pairing.code, memberId: member, deviceId: device, secret }));
+  const accepted = (JSON.parse(response) as { secret?: string }).secret;
+  if (!accepted) throw new Error('missing pairing credential');
+  session.token = `${pairing.hid}.${accepted}`;
+  if (secret && secret !== accepted) await setMeta('pending-pair', { session, name: cleanMemberName(pairing.name ?? '') });
+  return session;
 }
 
 /**
@@ -1568,13 +1635,11 @@ async function pairHousehold(pairing: PairingInvite): Promise<Session> {
  * the oldest stamp there is, so the household's copy of her — face and name — wins the first sync.
  */
 async function commitJoin(session: Session, memberName: string, former: string | null, takeover: boolean): Promise<void> {
-  batch(() => {
+  await commitHousehold(() => {
     buryHousehold(null, former);
     setSyncPref('reportExclusions', null);
     ownRow(session, memberName, takeover ? 1 : Date.now());
-  });
-  await settled();
-  await saveSession(session);
+  }, session);
 }
 
 export function joinHousehold(pairing: PairingInvite, memberName: string): Promise<Session> {
@@ -1590,15 +1655,17 @@ export function rejoinHousehold(pairing: PairingInvite, memberName: string): Pro
   return withFamilySync(async () => {
     const old = await loadSession();
     const session = await pairHousehold(pairing);
-    // A new phone for somebody in this same household, taken by a browser that was already in it
-    // as somebody else: that somebody says goodbye, or the list keeps a second of her with a key
-    // nobody holds. Best effort — the join has happened, and a ghost can still be removed.
-    if (old && old.token.split('.')[0] === pairing.hid && old.member !== session.member) {
-      await sayGoodbye(old).catch(() => {});
-    }
-    await commitJoin(session, pairing.name || memberName, old?.member ?? null, pairing.member != null);
+    await finishRejoin(old, session, pairing.name || memberName, pairing.member != null);
     return session;
   });
+}
+
+async function finishRejoin(old: Session | null, session: Session, name: string, takeover: boolean): Promise<void> {
+  // Retire the other identity on this phone only when it belonged to this same household.
+  if (old && old.token.split('.')[0] === session.token.split('.')[0] && old.member !== session.member) {
+    await sayGoodbye(old).catch(() => {});
+  }
+  await commitJoin(session, name, old?.member ?? null, takeover);
 }
 
 /**
@@ -1635,12 +1702,10 @@ export function leaveFamily(session: Session): Promise<void> {
     } catch (error) {
       if (!(error instanceof SyncHttpError) || (error.status !== 401 && error.status !== 403)) throw error;
     }
-    batch(() => {
+    await commitHousehold(() => {
       buryHousehold(null, session.member);
       setSyncPref('syncPrimaryMember', '');
-    });
-    await settled();
-    await clearSession();
+    }, null);
   });
 }
 
@@ -1662,17 +1727,13 @@ export function renewHousehold(): Promise<Session> {
     const old = await loadSession();
     if (!old) throw new Error('no household to renew');
     const session = await claimFreshHousehold(old.base, old.member, old.device);
-    buryHousehold(session.member, old.member);
-    await settled();
-    await saveSession(session);
+    await commitHousehold(() => buryHousehold(session.member, old.member), session);
     return session;
   });
 }
 
 /**
- * Every local trace of the household being left, buried in place. Written before the session
- * that replaces it: a crash between the two leaves the old session with a buried ledger, which
- * the next sync republishes, never a new session holding the old household's rows.
+ * Every local trace of the household being left, buried in the same commit as the session.
  */
 function buryHousehold(keepMember: string | null, formerMember: string | null): void {
   const now = Date.now();

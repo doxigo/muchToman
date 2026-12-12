@@ -588,6 +588,30 @@ describe('a member\'s new phone', () => {
     body: JSON.stringify({ code, memberId, deviceId }),
   });
 
+  it('recovers a founder takeover after a lost reply using only the saved credential', async () => {
+    const hid = '84'.repeat(16);
+    const founder = await claimDevice(hid, ['family:84']);
+    const { code } = await (await invite(founder.token, founder.memberId)).json() as { code: string };
+    const deviceId = '85'.repeat(16);
+    const pair = (secret: string) => SELF.fetch('https://sync.test/v1/pair', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${hid}.${'0'.repeat(64)}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ code, memberId: founder.memberId, deviceId, secret }),
+    });
+    expect((await pair('bad')).status).toBe(400);
+    expect((await pull(founder.token)).status).toBe(200);
+    const secret = '86'.repeat(32);
+    expect((await pair(secret)).status).toBe(200);
+    expect((await pair(secret)).status).toBe(403);
+    expect((await pull(founder.token)).status).toBe(401);
+    const identity = await SELF.fetch('https://sync.test/v1/identity', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${hid}.${secret}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ memberId: founder.memberId, deviceId }),
+    });
+    expect(await identity.json()).toMatchObject({ deviceId, memberId: founder.memberId });
+  });
+
   it('takes the member over, keeps their rows theirs and cuts the old phone off', async () => {
     const hid = '9a'.repeat(16);
     const scope = 'family:9a';
@@ -714,6 +738,34 @@ describe('revocation', () => {
     const { json } = await pull(owner.token);
     const row = json.records.find((r) => r.id === `member:${removed.memberId}`);
     expect(row.deleted).toBe(true);
+  });
+
+  it.each(['leave', 'remove'])('keeps departed rows out of every page after %s, including for a new member', async (operation) => {
+    const scope = 'family:fresh';
+    const founder = await claimDevice((operation === 'leave' ? '51' : '52').repeat(16), [scope]);
+    const member = await pairDevice(founder.token, '53'.repeat(16), '54'.repeat(16));
+    const owned = { scope, ownerMemberId: member.memberId };
+    const posted = await push(member.token, [
+      record({ ...owned, id: `txn:${member.memberId}:01`, kind: 'transaction' }),
+      record({ ...owned, id: `asset:${member.memberId}`, kind: 'asset' }),
+      record({ ...owned, id: 'legacy-id' }),
+      record({ ...owned, id: 'note:related', kind: 'note' }),
+      record({ ...owned, id: 'category:related', kind: 'category' }),
+      record({ ...owned, id: 'goal:shared', kind: 'goal' }),
+    ]);
+    expect(posted.status).toBe(200);
+    const result = operation === 'leave'
+      ? await leave(member.token, member.memberId, scope)
+      : await removeMember(founder.token, member.memberId, scope);
+    expect(result.status).toBe(200);
+    const next = await pairDevice(founder.token, '55'.repeat(16), '56'.repeat(16));
+    for (const token of [founder.token, next.token]) {
+      const page = await SELF.fetch('https://sync.test/v1/sync?limit=5', { headers: { authorization: `Bearer ${token}` } });
+      expect(await page.json()).toMatchObject({ seq: 5, hasMore: true, records: [] });
+      const rest = await pull(token, 5);
+      expect(rest.json.records.map((r) => r.id)).toEqual(['goal:shared', `member:${member.memberId}`]);
+      expect(rest.json.records[1].deleted).toBe(true);
+    }
   });
 
   it('does not let a member tombstone the founder through sync', async () => {

@@ -16,19 +16,19 @@ import { useLedger } from './derived';
 import {
   acceptPairing, avatarThumbnail, confirmRejoin, contributionsOf, dismissRejoin, inviteDevice, inviteHeading, joinFamily, leaveFamily, loadDevices,
   newPhoneText, rejoinLead, removeMember, renewFamily, scannedInvite, setFamilyAssetSharing, setFamilyAvatar, setFamilyName, setFamilySmsSharing,
-  startFamily, syncFamily, takeoverLead, toggleFamilyExcludedBank, useFamily,
+  sharedAssets, startFamily, syncFamily, takeoverLead, toggleFamilyExcludedBank, useFamily,
 } from './family';
 import type { FamilyState } from './family';
-import { faDay, faNumber } from './format';
+import { faDay, faDayMoment, faNumber, moneyUnit, shownOf, tomanOf } from './format';
 import { tehranDay } from './jalali';
 import { Chevron, PlusMark, TabIcon } from './icons';
 import { BankLogo } from './logos';
-import type { FamilyMember } from './model';
+import type { FamilyMember, LedgerEntry } from './model';
 import { closeSheet, openSheet, registerPage, registerSheet } from './nav';
 import { ArmedAction, Band, DoorRow, Note, QuietButton, SectionLabel, SettingCard, SettingsPage } from './settings';
 import { bankFa } from './sms';
 import { pref } from './state';
-import { AVATAR_MAN, AVATAR_PHOTO_PREFIX, AVATAR_WOMAN } from './sync';
+import { AVATAR_MAN, AVATAR_PHOTO_PREFIX, AVATAR_WOMAN, smsSharingPreview } from './sync';
 import { MemberFace } from './timeline';
 import { Live, PillButton, Sheet, SheetTitle, TextField } from './ui';
 
@@ -301,10 +301,10 @@ function Family() {
           <Band>
             <SettingCard mark={<TabIcon tab="LEDGER" />} title="تراکنش‌های پیامکی"
               subtitle={state.sharesSms ? 'برای خانواده فرستاده می‌شن' : 'فقط روی همین گوشی می‌مونن'}
-              checked={state.sharesSms} onChange={setFamilySmsSharing} />
+              checked={state.sharesSms} onChange={(on) => on ? openSheet('share-preview', { sms: true, member: state.memberId }) : setFamilySmsSharing(false)} />
             <SettingCard mark={<TabIcon tab="ASSETS" />} title="دارایی‌ها"
               subtitle={state.sharesAssets ? 'فقط اسم و ارزش تومنی‌شون می‌ره' : 'فقط روی همین گوشی می‌مونن'}
-              checked={state.sharesAssets} onChange={setFamilyAssetSharing} />
+              checked={state.sharesAssets} onChange={(on) => on ? openSheet('share-preview', { sms: false, member: state.memberId }) : setFamilyAssetSharing(false)} />
           </Band>
           {/* The set-aside banks, only while something is being shared for them to be set aside from. */}
           {banks.length > 0 && (state.sharesSms || state.sharesAssets) && (
@@ -327,7 +327,7 @@ function Family() {
 
       <SectionHeading title="حریم خصوصی" />
       <p class="set-note" style={{ paddingTop: 0, lineHeight: 'calc(22px * var(--text))' }}>
-        متن خام پیامک هیچ‌وقت از گوشی صاحبش خارج نمی‌شه. فقط مبلغ، زمان، بانک، فروشنده و دسته‌بندیِ استخراج‌شده، رمز‌شده جابه‌جا می‌شن. از دارایی‌ها هم فقط اسم و ارزش تومنی می‌ره؛ مقدار، آدرس کیف پول و شماره حساب هیچ‌وقت نه. خاموش کردن اشتراک، موارد قبلی رو بعد از همگام‌سازی از دفتر بقیه حذف می‌کنه؛ چیزی که قبلاً دیده یا کپی شده قابل پس‌گرفتن نیست.
+        تراکنش‌های دستی از همون اول مشترکن. متن خام پیامک از گوشی خارج نمی‌شه. مبلغ، زمان، بانک، فروشنده، دسته‌بندی و یادداشت تراکنش‌های مشترک رمز‌شده فرستاده می‌شن. از دارایی‌ها هم فقط اسم و ارزش تومنی می‌ره؛ مقدار، آدرس کیف پول و شماره حساب هیچ‌وقت نه. خاموش کردن اشتراک، موارد قبلی رو بعد از همگام‌سازی از دفتر بقیه حذف می‌کنه؛ چیزی که قبلاً دیده یا کپی شده قابل پس‌گرفتن نیست.
       </p>
 
       {state.paired && (
@@ -347,6 +347,54 @@ function Family() {
 }
 
 // ---- sheets --------------------------------------------------------------------------------------
+
+function previewTransactionFa(entry: LedgerEntry): string {
+  const txn = entry.txn;
+  const amount = (rial: number) => `${faNumber(shownOf(tomanOf(Math.abs(rial))))} ${moneyUnit()}`;
+  return [
+    `${txn.signedRial! > 0 ? 'واریز' : 'برداشت'} ${amount(txn.signedRial!)}`,
+    bankFa(txn.bank), faDayMoment(txn.at, txn.day), txn.merchant, entry.categoryFa,
+    entry.split?.map((part) => `${part.categoryFa} ${amount(part.rial)}`).join('، '),
+    entry.noteAuthorName ? '' : entry.note,
+  ].filter((part) => part?.trim()).join(' • ');
+}
+
+function SharePreviewSheet({ sms, member }: { sms: boolean; member: string }) {
+  const state = useFamily();
+  const { allEntries } = useLedger();
+  const [limit, setLimit] = useState(30);
+  const transactions = useMemo(() => sms ? smsSharingPreview(allEntries, state.excludedBanks) : [],
+    [sms, allEntries, state.excludedBanks]);
+  const assets = sms ? [] : sharedAssets();
+  const count = transactions.length + assets.length;
+  const title = sms ? 'پیش‌نمایش تراکنش‌ها' : 'پیش‌نمایش دارایی‌ها';
+  const confirm = () => {
+    closeSheet();
+    if (member !== state.memberId || !state.paired) return;
+    if (sms) setFamilySmsSharing(true); else setFamilyAssetSharing(true);
+  };
+  const lines = sms ? transactions.slice(0, limit).map(previewTransactionFa)
+    : assets.map((item) => `${item.name} • ${faNumber(shownOf(item.toman))} ${moneyUnit()}`);
+  return (
+    <Sheet label={title}>
+      <SheetTitle>{title}</SheetTitle>
+      <p class="sheet-body">
+        {count === 0 ? 'فعلاً چیزی برای فرستادن نیست.' : `خانواده این ${faNumber(count)} مورد رو می‌بینه.`}{' '}
+        تا وقتی اشتراک روشنه، موارد تازه و تغییرات هم فرستاده می‌شن.
+      </p>
+      {count > 0 && (
+        <div style={{ maxHeight: '40dvh', overflowY: 'auto', overscrollBehavior: 'contain', marginTop: 'var(--m)' }}>
+          {lines.map((line, i) => <p key={i} class="sheet-body" style={{ paddingBlock: 'var(--m)', borderTop: '1px solid var(--outline-variant)' }}>{line}</p>)}
+          {lines.length < count && <QuietButton label="موارد بیشتر" onClick={() => setLimit(limit + 30)} />}
+        </div>
+      )}
+      <div class="sheet-actions">
+        <PillButton label="اشتراک با خانواده" voice="primary" block onClick={confirm} />
+        <PillButton label="انصراف" block onClick={closeSheet} />
+      </div>
+    </Sheet>
+  );
+}
 
 /** Somebody else in the household, and the one thing I can do about them. */
 function MemberSheet({ id }: { id: string }) {
@@ -450,3 +498,4 @@ function NewPhone({ text, enabled, onClick }: { text: string; enabled: boolean; 
 registerPage('family', Family);
 registerSheet('me', MeSheet);
 registerSheet('member', MemberSheet);
+registerSheet('share-preview', SharePreviewSheet);

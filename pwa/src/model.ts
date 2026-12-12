@@ -13,6 +13,7 @@ import type { LoanBook } from './loans';
 
 /** A pasted bank message: the browser's `sms_source`. `id` is the message's content hash. */
 export interface Source {
+  addrKey?: string;
   id: string;
   /** `Bank` enum name the message was read as (the paste sheet asks), or '' when unknown. */
   bank: string;
@@ -258,7 +259,7 @@ export interface Coin { id: string; name: string; en: string; icon: string; wall
 export interface Quip { tone: string; category: string; text: string }
 
 /** [quips] is absent when the Worker sent none, so the lines already heard are kept. */
-export interface Rates { updatedAt: number; toman: Record<string, number>; coins: Coin[]; quips?: Record<string, Quip[]> }
+export interface Rates { staleIds?: string[]; updatedAt: number; toman: Record<string, number>; coins: Coin[]; quips?: Record<string, Quip[]> }
 
 export type ThemeMode = 'SYSTEM' | 'LIGHT' | 'DARK';
 
@@ -310,6 +311,9 @@ export interface Prefs {
   quipTone: QuipTone;
   /** Figures shown and typed in Rial rather than Toman (format.ts showRial). Hers, so backed up. */
   showRial: boolean;
+  fullAmounts: boolean;
+  analysisSettings: string;
+  refundLinks: string;
   /** Which lines this browser already said (quips.ts pickQuip) — a mark, kept out of backups. */
   quipsSeen: string[];
   /** The spend the quiet note last asked about (quips.ts quietDays) — a mark too. */
@@ -374,6 +378,9 @@ export const PREF_DEFAULTS: Prefs = {
   installmentMarks: {},
   quipTone: 'WITTY',
   showRial: false,
+  fullAmounts: false,
+  analysisSettings: '',
+  refundLinks: '',
   quipsSeen: [],
   quietMark: 0,
   lastBackupAt: 0,

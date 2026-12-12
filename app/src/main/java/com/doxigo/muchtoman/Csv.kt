@@ -163,18 +163,17 @@ internal fun csvField(s: String): String =
 internal data class CsvRow(val at: Long, val rial: Long, val merchant: String, val categoryFa: String, val note: String)
 
 /** What a spreadsheet export holds that this ledger does not: [rows] to add, and why the rest stayed out. */
-internal data class CsvImport(val rows: List<CsvRow>, val already: Int, val others: Int, val unread: Int)
+internal data class CsvImport(val rows: List<CsvRow>, val already: Int, val others: Int, val unread: Int, val privateRows: Int = 0)
 
 /**
  * A file [ledgerCsv] wrote, read back for «ورود از اکسل» — null when it is not one (no تاریخ or
  * مبلغ (ریال) in its header). Only what moved money comes back, as rows she typed: a «موجودی» line
  * or a مانده with no مبلغ says what was, not what happened. A row whose side nobody read stays out
  * rather than be guessed, and a row under a name other than [myName] is another member's, theirs
- * to bring. What [existing] already lists is not added again — matched on day, minute and Rial
- * against this ledger written out by [ledgerCsv] itself, so the two cannot disagree on a format,
- * and counted, so two real coffees in one minute stay two. Mirrored in `pwa/src/csv.ts`.
+ * to bring. Match against the retained ledger by parsed day, minute and Rial, counted so two
+ * real coffees in one minute stay two. Mirrored in `pwa/src/csv.ts`.
  */
-internal fun readLedgerCsv(text: String, existing: List<LedgerEntry>, myName: String): CsvImport? {
+internal fun readLedgerCsv(text: String, existing: List<LedgerEntry>, myName: String, paired: Boolean = false): CsvImport? {
     val records = csvRecords(text)
     val header = records.firstOrNull() ?: return null
     val date = header.indexOf("تاریخ")
@@ -187,19 +186,25 @@ internal fun readLedgerCsv(text: String, existing: List<LedgerEntry>, myName: St
     val note = header.indexOf("یادداشت")
     val kind = header.indexOf("نوع")
     val owner = header.indexOf("صاحب تراکنش")
-    // CSV_HEADER's order: تاریخ, ساعت, مبلغ (ریال).
-    val have = HashMap<String, Int>()
-    for (r in csvRecords(ledgerCsv(existing)).drop(1)) have.merge("${r[0]}|${r[1]}|${r[2]}", 1, Int::plus)
+    val have = HashMap<Pair<Long, Long>, Int>()
+    for (entry in existing) {
+        if (entry.duplicate || entry.txn.ref.startsWith("f:")) continue
+        for (part in splitParts(entry)) {
+            val rial = part.txn.signedRial ?: continue
+            have.merge(Math.floorDiv(part.txn.at, 60_000L) to rial, 1, Int::plus)
+        }
+    }
     val rows = mutableListOf<CsvRow>()
     var already = 0
     var others = 0
     var unread = 0
+    var privateRows = 0
     for (r in records.drop(1)) {
         fun cell(i: Int) = r.getOrNull(i).orEmpty()
         if (cell(amount).isEmpty()) continue
         val day = csvDay(cell(date))
         val minute = csvMinute(cell(clock))
-        val rial = cell(amount).takeIf { CSV_RIAL.matches(it) }?.toLong()?.takeIf { it != 0L }
+        val rial = cell(amount).trim().takeIf { CSV_RIAL.matches(it) }?.toLong()?.takeIf { it != 0L }
         if (day == null || minute == null || rial == null || kind >= 0 && cell(kind).isEmpty()) {
             unread++
             continue
@@ -209,29 +214,42 @@ internal fun readLedgerCsv(text: String, existing: List<LedgerEntry>, myName: St
             others++
             continue
         }
-        val key = "${cell(date)}|${cell(clock)}|${cell(amount)}"
+        val at = tehranDayStart(day) + minute * 60_000L
+        val key = Math.floorDiv(at, 60_000L) to rial
         val left = have[key] ?: 0
         if (left > 0) {
             have[key] = left - 1
             already++
             continue
         }
-        // A message that named nobody is titled by its bank in دفتر; typed in, the bank goes where the title is read.
-        val from = csvUntext(cell(bank)).takeIf { it != "ورود دستی" }.orEmpty()
+        // A manual row is shared. Never turn a private bank row into one in a household.
+        val source = csvUntext(cell(bank)).trim()
+        if (paired && source != "ورود دستی") {
+            privateRows++
+            continue
+        }
+        val from = source.takeIf { it != "ورود دستی" }.orEmpty()
         rows += CsvRow(
-            at = tehranDayStart(day) + minute * 60_000L,
+            at = at,
             rial = rial,
             merchant = csvUntext(cell(merchant)).ifEmpty { from },
             categoryFa = csvUntext(cell(category)),
             note = csvUntext(cell(note)),
         )
     }
-    return CsvImport(rows, already, others, unread)
+    return CsvImport(rows, already, others, unread, privateRows)
 }
 
 /** What «ورود از اکسل» did, in words: what was added, then why anything else was not. */
 internal fun csvImportFa(read: CsvImport): String = listOfNotNull(
-    if (read.rows.isEmpty()) "تراکنش تازه‌ای توی این فایل نبود." else "${faNumber(read.rows.size.toDouble())} تراکنش به دفتر اضافه شد.",
+    when {
+        read.rows.isNotEmpty() -> "${faNumber(read.rows.size.toDouble())} تراکنش به دفتر اضافه شد."
+        read.privateRows > 0 -> "تراکنشی اضافه نشد."
+        else -> "تراکنش تازه‌ای توی این فایل نبود."
+    },
+    read.privateRows.takeIf { it > 0 }?.let {
+        "${faNumber(it.toDouble())} ردیف بدون برچسب «ورود دستی» وارد نشد تا اطلاعات بانکی با خانواده به اشتراک گذاشته نشه."
+    },
     read.already.takeIf { it > 0 }?.let { "${faNumber(it.toDouble())} تاش از قبل توی دفتر بود." },
     read.others.takeIf { it > 0 }?.let { "${faNumber(it.toDouble())} تاش به اسم کس دیگه‌ای بود." },
     read.unread.takeIf { it > 0 }?.let { "${faNumber(it.toDouble())} تاش خونده نشد." },
@@ -264,13 +282,15 @@ internal fun csvRecords(text: String): List<List<String>> {
 
 /** A figure as [ledgerCsv] writes one: whole Rial, Latin digits, a minus or nothing. */
 private val CSV_RIAL = Regex("""-?\d{1,15}""")
+private val CSV_DAY = Regex("""(\d{4})/(\d{1,2})/(\d{1,2})""")
+private val CSV_CLOCK = Regex("""(\d{1,2}):(\d{2})""")
 
 /** [csvText] undone: the ' that kept a formula a formula comes off. */
 private fun csvUntext(s: String): String = if (s.length > 1 && s[0] == '\'' && s[1] in "=+-@\t\r") s.substring(1) else s
 
 /** `1405/07/11` back to its day, or null when it names none. */
 private fun csvDay(s: String): Long? {
-    val (y, m, d) = Regex("""(\d{4})/(\d{1,2})/(\d{1,2})""").matchEntire(s.trim())?.destructured ?: return null
+    val (y, m, d) = CSV_DAY.matchEntire(s.trim())?.destructured ?: return null
     val day = jalaliDay(y.toInt(), m.toInt(), d.toInt())
     return day.takeIf { jalaliOf(it).let { j -> j.year == y.toInt() && j.month == m.toInt() && j.day == d.toInt() } }
 }
@@ -278,7 +298,7 @@ private fun csvDay(s: String): Long? {
 /** `14:03` as minutes past midnight; blank is a row entered from a bare date, on its midnight. */
 private fun csvMinute(s: String): Int? {
     if (s.isBlank()) return 0
-    val (h, m) = Regex("""(\d{1,2}):(\d{2})""").matchEntire(s.trim())?.destructured ?: return null
+    val (h, m) = CSV_CLOCK.matchEntire(s.trim())?.destructured ?: return null
     return (h.toInt() * 60 + m.toInt()).takeIf { h.toInt() < 24 && m.toInt() < 60 }
 }
 

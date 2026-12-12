@@ -181,11 +181,11 @@ Everything the app reports about itself, which `Diagnostics.kt` holds on the pho
   a running total. That total is phone-days, not people: with no identifier there is nothing to
   dedupe on. Days before the first count get no bar and no row. It never reads the crash dataset.
 - **Feedback.** Not about the app but from her: تنظیمات ← درباره ← بازخورد posts
-  `{message, contact, version}` to `POST /feedback` (the PWA through the sync Worker's proxy), and
+  `{message, contact, version, device}` to `POST /feedback` (the PWA through the sync Worker's proxy), and
   the Worker emails it to the developer through the `FEEDBACK` `send_email` binding, pinned in
   `cloudflare.config.ts` to that one recipient and to `feedback@muchtoman.com` as the sender. A contact
-  that is plainly an address becomes the Reply-To. The phone's model goes too (the app's maker and
-  model, the PWA's iPhone and iOS version), and the page says so. Nothing is stored and the message
+  that is plainly an address becomes the Reply-To. Device details include the model and OS version
+  when available, and the page says so. Nothing is stored and the message
   is never logged. The zone has only Email Routing, so the binding can send only to a *verified
   destination address*: hey@ is one (`wrangler email routing addresses list`). A forwarding rule for
   hey@ alone does not make it one: until it was verified, every send failed with «destination
@@ -846,7 +846,7 @@ run against the production build:
 ```bash
 cd pwa
 pnpm install
-pnpm exec playwright install chromium
+pnpm exec playwright install chromium webkit
 pnpm run check
 pnpm run test:browser
 ```
@@ -862,8 +862,29 @@ that sheet prefilled, or files an iOS Shortcut's bundle straight away when every
 (the Shortcut runs on its own as each bank SMS lands, with nobody there to tap ثبت). Beyond that the standing platform gaps are: no home-screen widget, no
 background work or notifications while the page is closed (budget and instalment notes fire while
 it is open, through the service worker), no TSETMC prices (geo-blocked, no CORS), and the app lock
-is a passkey (Face ID / Touch ID) rather than BiometricPrompt. An Android `.mtbak` cannot be
-restored in the browser — the browser writes the same encrypted container around its own payload.
+is a passkey (Face ID / Touch ID) rather than BiometricPrompt. The Android transfer option includes
+a browser payload alongside SQLite in the authenticated `.mtbak` envelope. Ordinary Android
+backups omit that extra copy. Browser exports contain only the browser payload. Android
+verification checks SQLite integrity and runs Room migrations on a disposable copy. The PWA
+checks authentication, payload version, table structure, unique keys and whole Rial values.
+Neither verification flow replaces the open ledger.
+
+To check the actual Android-to-browser export locally, run the following from the project root.
+The file under `app/build/interop` uses artificial data and a test-only password.
+
+```bash
+MT_TRANSFER_TEST=1 ./gradlew testFullDebugUnitTest --tests '*PersistenceTest*' --rerun
+(cd pwa && MT_TRANSFER_TEST=1 pnpm exec vitest run test/backup.test.ts)
+```
+
+For timings at 1,000, 10,000 and 50,000 rows, run the synthetic tests below. JVM and Node
+timings depend on the machine. Use a phone to evaluate frame times and memory pressure.
+
+```bash
+LEDGER_BENCH=1 ./gradlew testFullDebugUnitTest --tests '*PinClassTest.profileLedger' --rerun --info
+(cd pwa && LEDGER_BENCH=1 pnpm exec vitest run test/ledgerPerformance.test.ts)
+(cd pwa && LEDGER_BENCH=1 pnpm exec vitest run test/sync.test.ts -t 'profiles first sync')
+```
 
 It is a port, file for file, so the Kotlin is the spec and the two read side by side:
 

@@ -190,6 +190,32 @@ class CsvTest {
     }
 
     @Test
+    fun `duplicates use the parsed minute and signed amount, including blank midnight`() {
+        val file = sheet(
+            "1405/7/11,9:05,-0070,-7,,,ورود دستی,نون,خوراکی,,خرج,",
+            "1405/07/11,,-80,-8,,,ورود دستی,نون,خوراکی,,خرج,",
+        )
+        val start = tehranDayStart(day)
+        val history = listOf(entry(signed = -70, at = start + (9 * 60 + 5) * 60_000L + 1), entry(signed = -80, at = start))
+        val result = readLedgerCsv(file, history, "")!!
+        assertEquals(2, result.already)
+        assertTrue(result.rows.isEmpty())
+    }
+
+    @Test
+    fun `paired imports never turn private bank messages into shared manual rows`() {
+        val file = sheet(
+            "1405/07/11,14:03,-10,-1,,,بانک سامان,,خوراکی,,خرج,",
+            "1405/07/11,14:03,-20,-2,,,,,خوراکی,,خرج,",
+            "1405/07/11,14:03,-30,-3,,,ورود دستی,,خوراکی,,خرج,",
+        )
+        val result = readLedgerCsv(file, emptyList(), "", paired = true)!!
+        assertEquals(listOf(-30L), result.rows.map { it.rial })
+        assertEquals(2, result.privateRows)
+        assertTrue(csvImportFa(result).contains("خانواده"))
+    }
+
+    @Test
     fun `a file Excel saved back without its BOM or CRs is still read`() {
         val lf = sheet("1405/07/11,09:05,-70,-7,,,ورود دستی,نون,خوراکی,,خرج,").replace("\r", "")
         assertEquals(

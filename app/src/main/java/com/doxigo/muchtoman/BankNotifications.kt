@@ -74,15 +74,16 @@ class BankNotificationListener : NotificationListenerService() {
             runCatching {
                 val extra = extraLookup(Store(app).extraBankNumbers)
                 val durable = DurableDb.get(app)
-                val added = ledgerGate.withLock {
-                    ingestNotifications(durable, notes, extra).also {
-                        // Derived here rather than left to the worker: the worker derives when its
-                        // own inbox read found something new, and this row did not come from there.
-                        if (it > 0) derive(durable, DerivedDb.get(app), extra)
-                    }
+                val changed = ledgerGate.withLock {
+                    val added = ingestNotifications(durable, notes, extra)
+                    val derived = DerivedDb.get(app)
+                    // A previous attempt may have stopped after storing this same notification.
+                    if (added == 0 && !needsDerive(derived, durable)) return@withLock false
+                    derive(durable, derived, extra)
+                    true
                 }
                 // The worker for what it says (budgets, «این چی بود؟») and the family sync.
-                if (added > 0) {
+                if (changed) {
                     ledgerLanded.tryEmit(Unit)
                     watchLedgerSoon(app)
                 }
