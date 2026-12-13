@@ -1110,6 +1110,26 @@ test('the payment picker offers the likely rows, finds any other by a word or a 
   await expect(plan.locator('.pay-row').filter({ has: page.getByRole('checkbox', { checked: true }) })).toContainText('تاکسی');
 });
 
+test('an installment amount focused as the add menu closes keeps every digit', async ({ page }) => {
+  await onboard(page);
+  // Focus the field on insertion, before the previous sheet's after-paint cleanup can run.
+  await page.evaluate(() => {
+    const observer = new MutationObserver(() => {
+      const field = document.querySelector<HTMLInputElement>('input[aria-label="مبلغ هر قسط به تومان"]');
+      if (!field) return;
+      observer.disconnect();
+      field.focus();
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+  });
+  await addToFuture(page, 'قسط یا خرج ثابت');
+  await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+  const amount = page.getByRole('textbox', { name: 'مبلغ هر قسط به تومان' });
+  await expect(amount).toBeFocused();
+  await page.keyboard.type('1000000');
+  await expect(amount).toHaveValue('۱٬۰۰۰٬۰۰۰');
+});
+
 test('a payment paid by hand is filed from the plan\'s sheet and counted as paid; backing out writes nothing', async ({ page }) => {
   await onboard(page);
   await addToFuture(page, 'قسط یا خرج ثابت');

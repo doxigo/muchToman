@@ -328,7 +328,8 @@ export function Sheet({ children, onClose = closeSheet, label, dirty = false }: 
       return true;
     },
   };
-  useEffect(() => {
+  // Return focus before the next sheet can accept input. A later cleanup can steal its first keystrokes.
+  useLayoutEffect(() => {
     const el = dialog.current;
     if (!el) return;
     openers.set(el, opener);
