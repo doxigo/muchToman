@@ -16,7 +16,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import './settings.css';
 import { applyRestore, backupFaultFa, backupPassphraseProblem, exportBackup, readBackupFile } from './backup';
 import type { BrowserPayload } from './backup';
-import { CategoryIcon } from './categoryIcon';
+import { ActIcon, CategoryIcon } from './categoryIcon';
 import type { CategoryGlyph } from './categoryIcon';
 import { currentTotals, recordSnapshot, refreshAll, timeoutSignal } from './data';
 import { csvImportFa, downloadLedgerCsv, readLedgerCsv } from './csv';
@@ -24,7 +24,7 @@ import { ledger, useLedger } from './derived';
 import type { LedgerHealth } from './derived';
 import { csvBalances, familyState, useFamily } from './family';
 import { bidi, faAgo, faCompact, faDate, faNumber, moneyUnit, parseAmount, showRial, tomanOf, tomanOfShown } from './format';
-import { Chevron, MinusMark, PersonMark, PlusMark } from './icons';
+import { CheckMark, Chevron, MinusMark, PersonMark, PlusMark } from './icons';
 import { INSTALLMENT_REMINDER_DAYS, installmentReminderFa } from './installments';
 import { tehranDay } from './jalali';
 import { addCsvRows, setBankBalance, setLedgerStartsOn, toggleBankDisabled } from './ledger';
@@ -832,6 +832,7 @@ function FeedbackPage() {
   const [contact, setContact] = useState('');
   const [sending, setSending] = useState<'IDLE' | 'SENDING' | 'SENT' | 'FAILED'>('IDLE');
   const [failure, setFailure] = useState('');
+  const writingAgain = useRef(false);
   // Raised by a send tap with nothing written: the pill stays live, so the refusal needs words.
   const [missingMessage, setMissingMessage] = useState(false);
   const send = async (): Promise<void> => {
@@ -855,29 +856,45 @@ function FeedbackPage() {
     } catch { /* offline or timed out: no answer, so the connection is what she checks */ }
     const ok = status != null && status >= 200 && status < 300;
     if (ok) setMessage('');
-    setFailure(feedbackFailureFa(status));
+    else setFailure(feedbackFailureFa(status));
     setSending(ok ? 'SENT' : 'FAILED');
   };
+  const sent = sending === 'SENT';
   return (
     <SettingsPage title="بازخورد">
-      <p class="set-lead">مشکلی که دیدی، چیزی که کم داری، یا بانکی که پیامکش خونده نمی‌شه — هر چی هست بنویس.</p>
-      <div style={{ height: 'var(--l)' }} />
-      <div class="stack feedback">
-        {/* A new word after «فرستاده شد» is a new message, and the receipt is for the old one. */}
-        <TextField multiline label="" ariaLabel="پیامت" placeholder="پیامت" value={message} maxLength={MAX_FEEDBACK_CHARS}
-          error={missingMessage && !message.trim() ? 'پیامت رو بنویس.' : null}
-          onInput={(v) => { setMessage(v); if (sending !== 'SENDING') setSending('IDLE'); }} />
-        <TextField label="اگه جواب می‌خوای: ایمیل یا آیدی تلگرام" value={contact} maxLength={100} inputMode="email" onInput={setContact} />
+      {!sent && (
+        <>
+          <p class="set-lead">مشکلی که دیدی، چیزی که کم داری، یا بانکی که پیامکش خونده نمی‌شه — هر چی هست بنویس.</p>
+          <div style={{ height: 'var(--l)' }} />
+          <fieldset class="stack feedback" disabled={sending === 'SENDING'}>
+            <TextField multiline label="" ariaLabel="پیامت" placeholder="پیامت" value={message} maxLength={MAX_FEEDBACK_CHARS}
+              autoFocus={writingAgain.current} error={missingMessage && !message.trim() ? 'پیامت رو بنویس.' : null}
+              onInput={(v) => { setMessage(v); setSending('IDLE'); }} />
+            <TextField label="اگه جواب می‌خوای: ایمیل یا آیدی تلگرام" value={contact} maxLength={100} inputMode="email" onInput={setContact} />
+          </fieldset>
+          <Note>فقط همین‌ها، شمارهٔ نسخهٔ برنامه، مدل گوشی و نسخهٔ سیستم‌عاملت به <bdi>hey@muchtoman.com</bdi> فرستاده می‌شه.</Note>
+          <div style={{ height: 'var(--xl)' }} />
+          <PillButton label={sending === 'SENDING' ? 'در حال فرستادن…' : 'فرستادن'} voice="primary" block
+            disabled={sending === 'SENDING'} onClick={() => void send()} />
+        </>
+      )}
+      <div class={sent ? 'welcome feedback-sent' : undefined}>
+        {sent && (
+          <div class="feedback-mark" aria-hidden="true">
+            <span class="disc"><CategoryIcon glyph="ENVELOPE" size={40} stroke={2.4} /></span>
+            <span class="feedback-check"><CheckMark size={24} stroke={2} /></span>
+          </div>
+        )}
+        <Live>
+          {sent && <><h2>پیامت فرستاده شد</h2><p>ممنون که وقت گذاشتی.</p></>}
+          {sending === 'FAILED' && <Note tone="error">{failure}</Note>}
+        </Live>
+        {sent && (
+          <PillButton label="نوشتن پیام تازه" onClick={() => { writingAgain.current = true; setSending('IDLE'); }}>
+            <ActIcon glyph="PENCIL" size={16} />
+          </PillButton>
+        )}
       </div>
-      <Note>فقط همین‌ها، شمارهٔ نسخهٔ برنامه، مدل گوشی و نسخهٔ سیستم‌عاملت به <bdi>hey@muchtoman.com</bdi> فرستاده می‌شه.</Note>
-      <div style={{ height: 'var(--xl)' }} />
-      {/* Dimmed only while it is on its way, so one message is never sent twice. */}
-      <PillButton label={sending === 'SENDING' ? 'در حال فرستادن…' : 'فرستادن'} voice="primary" block
-        disabled={sending === 'SENDING'} onClick={() => void send()} />
-      <Live>
-        {sending === 'SENT' && <Note tone="strong">فرستاده شد.</Note>}
-        {sending === 'FAILED' && <Note tone="error">{failure}</Note>}
-      </Live>
     </SettingsPage>
   );
 }

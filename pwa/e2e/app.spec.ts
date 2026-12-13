@@ -1145,6 +1145,35 @@ test('a refund reduces the linked purchase once and can be unlinked', async ({ p
   await expect(page.getByText(/خرج خالص این خرید/)).toHaveCount(0);
 });
 
+test('بازخورد keeps a failed draft, then replaces the form on success', async ({ context, page }) => {
+  let attempts = 0;
+  await context.route('**/feedback', (route) => route.fulfill({ status: ++attempts === 1 ? 502 : 204 }));
+  await onboard(page);
+  await page.getByRole('button', { name: 'تنظیمات' }).click();
+  await page.getByRole('button', { name: 'بازخورد' }).click();
+  const message = page.getByRole('textbox', { name: 'پیامت' });
+  const contact = page.getByRole('textbox', { name: /ایمیل یا آیدی تلگرام/ });
+  const send = page.getByRole('button', { name: 'فرستادن', exact: true });
+  await message.fill('پیامک بانکم خونده نمی‌شه.');
+  await contact.fill('test@example.com');
+  await send.click();
+  await expect(page.getByText(/فرستاده نشد، ولی مشکل از اینترنتت نیست/)).toBeVisible();
+  await expect(message).toHaveValue('پیامک بانکم خونده نمی‌شه.');
+  await expect(contact).toHaveValue('test@example.com');
+
+  await send.click();
+  const sent = page.getByRole('heading', { name: 'پیامت فرستاده شد' });
+  await expect(sent).toBeVisible();
+  await expect(page.getByRole('textbox')).toHaveCount(0);
+  await expect(send).toHaveCount(0);
+  await page.getByRole('button', { name: 'نوشتن پیام تازه' }).click();
+  await expect(sent).toHaveCount(0);
+  await expect(message).toBeFocused();
+  await expect(message).toHaveValue('');
+  await expect(contact).toHaveValue('test@example.com');
+  expect(attempts).toBe(2);
+});
+
 test('checking an encrypted backup shows the contents without a replacement action', async ({ page }) => {
   await onboard(page);
   await addManual(page, '250000', 'میوه‌فروشی', 'خواربار');

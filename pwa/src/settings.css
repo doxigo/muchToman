@@ -59,6 +59,7 @@ button.set-row:disabled { cursor: default; }
 .set-note { font-size: calc(13px * var(--text)); line-height: calc(20px * var(--text)); color: var(--on-surface-variant); padding: var(--m) var(--xs) 0; }
 .set-note.strong { color: var(--on-surface); }
 .set-note.error { color: var(--error); }
+.feedback { margin: 0; padding: 0; border: 0; min-width: 0; }
 .feedback textarea { min-height: 168px; resize: vertical; }
 .set-lead { font-size: calc(15px * var(--text)); line-height: calc(26px * var(--text)); color: var(--on-surface-variant); padding: 0 var(--xs); }
 
@@ -87,11 +88,20 @@ button.set-row:disabled { cursor: default; }
 .bank-picked > .grow { flex: 1; min-width: 0; font-size: calc(17px * var(--text)); font-weight: 700; }
 .stack > * + * { margin-top: var(--m); }
 
-/* ---- خانواده --------------------------------------------------------------------------------- */
+/* ---- خانواده and the feedback confirmation -------------------------------------------------- */
 .welcome { display: flex; flex-direction: column; align-items: center; text-align: center; padding-top: var(--l); }
 .welcome .disc { width: 84px; height: 84px; background: var(--primary-container); color: var(--on-primary-container); }
 .welcome h2 { margin-top: var(--xl); font-size: calc(22px * var(--text)); line-height: calc(32px * var(--text)); font-weight: 800; color: var(--on-bg); }
 .welcome p { margin-top: var(--s); font-size: calc(15px * var(--text)); line-height: calc(25px * var(--text)); color: var(--on-surface-variant); }
+.feedback-sent { min-height: 65dvh; justify-content: center; padding-top: 0; }
+.feedback-sent .pill { margin-top: var(--xxl); }
+.feedback-mark { position: relative; display: grid; place-items: center; width: 96px; height: 96px; }
+.feedback-check { position: absolute; inset-inline-end: 0; bottom: 0; display: grid; place-items: center; width: 36px; height: 36px; border: var(--xs) solid var(--bg); border-radius: 50%; background: var(--primary); color: var(--on-primary); }
+@media (max-height: 480px) and (min-width: 480px) {
+  .feedback-sent { display: grid; grid-template-columns: auto auto; align-content: center; justify-items: center; gap: var(--l) var(--xxl); min-height: 50dvh; }
+  .feedback-mark { grid-row: span 2; }
+  .feedback-sent h2, .feedback-sent .pill { margin-top: 0; }
+}
 
 .set-row > .member-face, .member-head > .member-face { flex: none; }
 .mine { flex: none; margin-inline-start: var(--s); padding: 2px var(--s); border-radius: var(--r-pill); background: var(--primary); color: var(--on-primary); font-size: calc(11px * var(--text)); font-weight: 700; line-height: calc(16px * var(--text)); }

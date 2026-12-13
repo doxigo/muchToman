@@ -78,6 +78,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -1921,7 +1922,69 @@ private fun UpgradePage(activity: FragmentActivity, onBackup: () -> Unit, onBack
     }
 }
 
-private enum class Sending { IDLE, SENDING, SENT, FAILED }
+@Composable
+private fun SentEnvelope() {
+    val colors = MaterialTheme.colorScheme
+    Box(Modifier.size(96.dp), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier.size(84.dp).background(colors.primaryContainer, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            GlyphIcon(CategoryGlyph.ENVELOPE, colors.onPrimaryContainer, size = 40.dp, stroke = 2.4.dp)
+        }
+        Box(
+            Modifier
+                .align(Alignment.BottomEnd)
+                .size(36.dp)
+                .background(colors.background, CircleShape)
+                .padding(Space.xs)
+                .background(colors.primary, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            CheckMark(colors.onPrimary, size = 24.dp, stroke = 2.dp)
+        }
+    }
+}
+
+@Composable
+private fun FeedbackSent(onWrite: () -> Unit) {
+    val window = LocalWindowInfo.current.containerDpSize
+    val wide = window.height <= 480.dp && window.width >= 480.dp
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = window.height * if (wide) 0.5f else 0.65f),
+        horizontalArrangement = Arrangement.spacedBy(Space.xxl, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (wide) SentEnvelope()
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            if (!wide) {
+                SentEnvelope()
+                Spacer(Modifier.height(Space.xl))
+            }
+            Text(
+                "پیامت فرستاده شد",
+                fontSize = 22.sp,
+                lineHeight = 32.sp,
+                fontWeight = FontWeight.ExtraBold,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.semantics {
+                    heading()
+                    liveRegion = LiveRegionMode.Polite
+                },
+            )
+            Spacer(Modifier.height(Space.s))
+            Text(
+                "ممنون که وقت گذاشتی.",
+                fontSize = 15.sp,
+                lineHeight = 25.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(if (wide) Space.l else Space.xxl))
+            PillButton("نوشتن پیام تازه", onWrite) { ink -> ActIcon(ActGlyph.PENCIL, ink, size = 16.dp) }
+        }
+    }
+}
 
 /**
  * «بازخورد» — a message to hey@muchtoman.com from inside the app.
@@ -1936,13 +1999,25 @@ private fun FeedbackPage(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     var message by rememberSaveable { mutableStateOf("") }
     var contact by rememberSaveable { mutableStateOf("") }
-    var sending by rememberSaveable { mutableStateOf(Sending.IDLE) }
-    var failure by rememberSaveable { mutableStateOf("") }
+    var sent by rememberSaveable { mutableStateOf(false) }
+    var failure by rememberSaveable { mutableStateOf<String?>(null) }
+    // The request only lives as long as its coroutine scope.
+    var sending by remember { mutableStateOf(false) }
+    val messageFocus = remember { FocusRequester() }
+    var writingAgain by remember { mutableStateOf(false) }
     // Raised by a send tap with nothing written: the pill stays live, so the refusal needs words.
     var missingMessage by remember { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
 
     SettingsPage("بازخورد", onBack) {
+        if (sent) {
+            FeedbackSent {
+                sent = false
+                writingAgain = true
+            }
+            return@SettingsPage
+        }
+        LaunchedEffect(Unit) { if (writingAgain) messageFocus.requestFocus() }
         Text(
             "مشکلی که دیدی، چیزی که کم داری، یا بانکی که پیامکش خونده نمی‌شه — هر چی هست بنویس.",
             fontSize = 15.sp,
@@ -1953,10 +2028,10 @@ private fun FeedbackPage(onBack: () -> Unit) {
         Spacer(Modifier.height(Space.l))
         OutlinedTextField(
             value = message,
+            readOnly = sending,
             onValueChange = {
                 message = it.take(MAX_FEEDBACK_CHARS)
-                // A new word after «فرستاده شد» is a new message, and the receipt is for the old one.
-                if (sending != Sending.SENDING) sending = Sending.IDLE
+                failure = null
             },
             minLines = 6,
             placeholder = { Text("پیامت") },
@@ -1974,11 +2049,13 @@ private fun FeedbackPage(onBack: () -> Unit) {
             shape = RoundedCornerShape(Radius.field),
             modifier = Modifier
                 .fillMaxWidth()
+                .focusRequester(messageFocus)
                 .semantics { contentDescription = "پیامت" },
         )
         Spacer(Modifier.height(Space.m))
         OutlinedTextField(
             value = contact,
+            readOnly = sending,
             onValueChange = { contact = it.take(100) },
             singleLine = true,
             label = { Text("اگه جواب می‌خوای: ایمیل یا آیدی تلگرام") },
@@ -1995,39 +2072,38 @@ private fun FeedbackPage(onBack: () -> Unit) {
         )
         Spacer(Modifier.height(Space.xl))
         PillButton(
-            if (sending == Sending.SENDING) "در حال فرستادن…" else "فرستادن",
+            if (sending) "در حال فرستادن…" else "فرستادن",
             {
                 // An empty message is refused in words, not by a pill that will not press.
                 focusManager.clearFocus()
                 missingMessage = message.isBlank()
                 if (!missingMessage) {
-                    sending = Sending.SENDING
+                    sending = true
+                    failure = null
                     scope.launch {
                         val result = postFeedback(BuildConfig.RATES_URL, message, contact)
-                        if (result.isSuccess) message = ""
-                        failure = feedbackFailureFa(result.exceptionOrNull())
-                        sending = if (result.isSuccess) Sending.SENT else Sending.FAILED
+                        sending = false
+                        if (result.isSuccess) {
+                            message = ""
+                            sent = true
+                        } else {
+                            failure = feedbackFailureFa(result.exceptionOrNull())
+                        }
                     }
                 }
             },
             Modifier.fillMaxWidth(),
             voice = ButtonVoice.PRIMARY,
             // Dimmed only while it is on its way, so one message is never sent twice.
-            enabled = sending != Sending.SENDING,
+            enabled = !sending,
             block = true,
         )
-        val outcome = when (sending) {
-            Sending.SENT -> "فرستاده شد."
-            Sending.FAILED -> failure
-            else -> null
-        }
-        if (outcome != null) {
+        failure?.let { outcome ->
             Text(
                 outcome,
                 fontSize = 13.sp,
                 lineHeight = 20.sp,
-                color = if (sending == Sending.FAILED) MaterialTheme.colorScheme.error
-                else MaterialTheme.colorScheme.onSurface,
+                color = MaterialTheme.colorScheme.error,
                 modifier = Modifier
                     .padding(top = Space.m, start = Space.xs, end = Space.xs)
                     // Said aloud: the button she pressed is the last thing TalkBack read.
