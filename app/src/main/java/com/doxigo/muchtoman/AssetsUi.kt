@@ -347,10 +347,10 @@ internal fun RowAmount(
             }
         },
         maxLines = 1,
-        autoSize = TextAutoSize.StepBased(minFontSize = 13.sp, maxFontSize = 19.sp),
+        autoSize = TextAutoSize.StepBased(minFontSize = amountMin(13.sp), maxFontSize = 19.sp),
         // Bounded so the figure, not the asset's name, is what gives way on a narrow phone:
         // "۵۵۹٫۵۰۰ میلیون" is half again as wide as "۵۵۹٫۵ میلیون" was.
-        modifier = Modifier.widthIn(max = if (unit == null) 116.dp else 140.dp),
+        modifier = Modifier.widthIn(max = if (unit == null && !fullAmounts) 116.dp else 140.dp),
         style = figureStyle(color, FontWeight.Bold).copy(
             textDecoration = if (struck) TextDecoration.LineThrough else null,
         ),

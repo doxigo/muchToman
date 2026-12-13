@@ -503,7 +503,7 @@ internal fun BankPage(
                 style = figureStyle(if (counted) MaterialTheme.colorScheme.onBackground else muted, FontWeight.Black)
                     .copy(textDecoration = if (counted) null else TextDecoration.LineThrough),
                 maxLines = 1,
-                autoSize = TextAutoSize.StepBased(minFontSize = 28.sp, maxFontSize = 46.sp),
+                autoSize = TextAutoSize.StepBased(minFontSize = amountMin(28.sp), maxFontSize = 46.sp),
                 modifier = Modifier.padding(top = Space.s),
             )
             faWordsToman(account.balance)?.let {

@@ -517,6 +517,107 @@ test('holding a row in دفتر selects it; the picks are filed, deleted and bro
   await expect(fruit).not.toHaveAttribute('aria-checked');
 });
 
+test('نمایش مبلغ‌ها previews both formats and keeps the ledger choice across reloads and unit changes', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await onboard(page);
+  await addManual(page, '145800', 'نانوایی', 'خواربار');
+  const home = page.getByRole('tab', { name: 'خانه' });
+  const ledger = page.getByRole('tab', { name: 'دفتر' });
+  const row = page.getByRole('button', { name: /نانوایی/ });
+  const settings = page.getByRole('button', { name: 'تنظیمات' });
+  const format = page.getByRole('button', { name: /نمایش مبلغ‌ها/ });
+  const picker = page.getByRole('dialog', { name: 'نمایش مبلغ‌ها' });
+  const back = page.getByRole('button', { name: 'برگشت', exact: true });
+
+  await ledger.click();
+  await expect(row).toContainText(signed('−۱۴۵٫۸', 'هزار'));
+  await home.click();
+  await settings.click();
+  await expect(format).toContainText('خلاصه');
+  await format.click();
+  await expect(picker.getByRole('radio', { name: /خلاصه/ })).toBeChecked();
+  await expect(picker.getByRole('radio', { name: /خلاصه/ })).toContainText('۱۴۵٫۸ هزار تومان');
+  const full = picker.getByRole('radio', { name: /عدد کامل/ });
+  await expect(full).toContainText('۱۴۵٬۸۰۰ تومان');
+  await full.click();
+  await expect(format).toContainText('عدد کامل');
+  await back.click();
+  await ledger.click();
+  await expect(row).toContainText(signed('−۱۴۵٬۸۰۰', 'تومان'));
+
+  await page.goto('/?tab=LEDGER');
+  await expect(row).toContainText(signed('−۱۴۵٬۸۰۰', 'تومان'));
+  await page.getByRole('tab', { name: 'گزارش' }).click();
+  const spending = page.getByRole('button', { name: /تراکنش‌های خرج/ });
+  await expect(spending.locator('.rp-side-figure')).toContainText('۱۴۵٬۸۰۰');
+  await expect(spending.locator('.rp-side-exact')).toHaveText('تومان');
+  await home.click();
+  await settings.click();
+  await page.getByRole('button', { name: /واحد پول/ }).click();
+  await page.getByRole('radio', { name: 'ریال' }).click();
+  await back.click();
+  await ledger.click();
+  await expect(row).toContainText(signed('−۱٬۴۵۸٬۰۰۰', 'ریال'));
+  await home.click();
+  await settings.click();
+  await format.click();
+  await expect(full).toBeChecked();
+  await expect(full).toContainText('۱٬۴۵۸٬۰۰۰ ریال');
+  await picker.getByRole('radio', { name: /خلاصه/ }).click();
+  await back.click();
+  await ledger.click();
+  await expect(row).toContainText(signed('−۱٫۴', 'میلیون'));
+});
+
+test('نمایش مبلغ‌ها keeps long grouped amounts readable on a narrow phone with large text', async ({ page }) => {
+  const fits = async (target: Locator) => {
+    await expect(target).toBeVisible();
+    await expect.poll(() => target.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  };
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await onboard(page);
+  await addManual(page, '9876543210987', 'خرید', 'خواربار');
+  await page.getByRole('button', { name: 'تنظیمات' }).click();
+  await page.getByRole('button', { name: /ظاهر برنامه/ }).click();
+  const larger = page.getByRole('button', { name: 'بزرگ‌تر' });
+  for (let i = 0; i < 3; i++) await larger.click();
+  await page.keyboard.press('Escape');
+  const format = page.getByRole('button', { name: /نمایش مبلغ‌ها/ });
+  await format.click();
+  await page.getByRole('radio', { name: /عدد کامل/ }).click();
+  await expect(format).toContainText('عدد کامل');
+  await fits(format.locator('.set-title'));
+  await page.getByRole('button', { name: 'برگشت', exact: true }).click();
+
+  await page.getByRole('tab', { name: 'دفتر' }).click();
+  const purchase = page.getByRole('button', { name: /خرید/ });
+  await expect(purchase).toContainText(signed('−۹٬۸۷۶٬۵۴۳٬۲۱۰٬۹۸۷', 'تومان'));
+  await fits(purchase);
+  await purchase.click();
+  await fits(page.locator('.txn-figure'));
+  await page.getByRole('button', { name: 'برگشت', exact: true }).click();
+  await page.getByRole('tab', { name: 'گزارش' }).click();
+  const spending = page.getByRole('button', { name: /تراکنش‌های خرج/ });
+  await fits(spending.locator('.rp-side-figure'));
+  const category = page.locator('.rp-share-row:visible').filter({ hasText: 'خواربار' });
+  await fits(category.locator('.rp-share-name'));
+  await fits(category.locator('.rp-share-amount'));
+
+  await page.getByRole('tab', { name: 'دارایی' }).click();
+  await page.getByRole('button', { name: 'اضافه کردن دارایی' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: /پول نقد/ }).click();
+  const cash = page.getByRole('dialog', { name: 'پول نقد' });
+  await cash.getByRole('textbox', { name: /^چقدر .* داری؟$/ }).pressSequentially('9876543210987');
+  await cash.getByRole('button', { name: 'ذخیره', exact: true }).click();
+  await expect(cash).toHaveCount(0);
+  await fits(page.locator('.row-amount:visible'));
+  await fits(page.locator('.hero-total:visible'));
+  await page.getByRole('tab', { name: 'خانه' }).click();
+  await fits(page.locator('.hero-total:visible'));
+  await expect(page.locator('.home-hero .full:visible')).toHaveCount(0);
+});
+
 test('a tenth of a Toman is typed, kept and edited, never read as a tenfold amount', async ({ page }) => {
   await onboard(page);
   // A whole-number field dropped the ٫ and filed this as 123,456 Toman.

@@ -33,7 +33,7 @@ import type { CashFlowReport, CategoryWindow, Insight, MemberShare, PeriodReport
 import { CAT_UNCATEGORISED } from './rules';
 import { pref, rows, setPref, textSize } from './state';
 import { DayHeading, FilterCategoryChip, MemberFace, TimelineRow, openTxn, useTehranDay } from './timeline';
-import { ChipChoice, Panel, PillButton, PillToggle, Said, ScreenTitle, SegmentedChoice, Sheet, SheetLabel, SheetTitle } from './ui';
+import { ChipChoice, Panel, PillButton, PillToggle, Said, ScreenTitle, SegmentedChoice, Sheet, SheetLabel, SheetTitle, amountMin } from './ui';
 
 // ─────────────────────────── small shared pieces ───────────────────────────
 
@@ -70,8 +70,11 @@ function windowRate(range: ReportRange, today = tehranDay(Date.now())): number |
   const rate = range.contains(today) ? currentEffective().usd ?? null : range.usdRate(pref('rateHistory'));
   return rate != null && rate > 0 && Number.isFinite(rate) ? rate : null;
 }
-/** An amount as a row states it: compact Toman, or dollars at [rate]. */
+/** The chosen local unit or dollars at the report's rate. */
 const figureOf = (rial: number, rate: number | null): string => rate != null ? faUsd(tomanOf(rial) / rate) : faCompact(tomanOf(rial));
+/** A full local figure already gives the digits. Dollars still need their local equivalent. */
+const figureCaption = (rial: number, rate: number | null): string =>
+  pref('fullAmounts') && rate == null ? moneyUnit() : `${faNumber(shownOf(tomanOf(rial)))} ${moneyUnit()}`;
 /** The same with its unit, on a line that does not already say it. */
 const amountOf = (rial: number, rate: number | null): string =>
   rate != null ? faUsd(tomanOf(rial) / rate) : `${faCompact(tomanOf(rial))} ${moneyUnit()}`;
@@ -366,7 +369,7 @@ function ChangeFigure({ change, usd }: { change: Change; usd: boolean }) {
   const delta = Math.abs(change.delta);
   return (
     <div class="rp-fitbox rp-change">
-      <Fit text={flat ? 'بدون تغییر' : usd ? faUsd(delta) : `${faCompact(delta, 2, true)} ${moneyUnit()}`} min={22} max={44}
+      <Fit text={flat ? 'بدون تغییر' : usd ? faUsd(delta) : `${faCompact(delta, 2, true)} ${moneyUnit()}`} min={amountMin(22)} max={44}
         class="figure rp-w900" color={tone} spoken={usd && !flat ? `${faRate(delta)} دلار` : undefined} />
       {!flat && (
         <>
@@ -377,8 +380,7 @@ function ChangeFigure({ change, usd }: { change: Change; usd: boolean }) {
             </span>
             <span class="muted">{gained ? 'بیشتر شده' : 'کمتر شده'}</span>
           </div>
-          {/* The exact Toman under its magnitude; a dollar figure is short enough to read whole. */}
-          {!usd && <p class="figure muted rp-change-exact">{`${faNumber(shownOf(delta))} ${moneyUnit()}`}</p>}
+          {!usd && !pref('fullAmounts') && <p class="figure muted rp-change-exact">{`${faNumber(shownOf(delta))} ${moneyUnit()}`}</p>}
         </>
       )}
     </div>
@@ -632,9 +634,9 @@ function MonthSummary({ month, current, today, usdRate, rateHistory, rate: usd, 
       <div class="rp-net">
         <span class="muted">{kept ? `مانده${named}` : `کسری${named}`}</span>
         {/* The figure yields, not the label: it is the half that grows by orders of magnitude. */}
-        <div class="rp-fitbox grow"><Fit text={bidi(figureOf(net, usd))} min={15} max={22} class="figure rp-w800 rp-end" color={tone} /></div>
+        <div class="rp-fitbox grow"><Fit text={bidi(figureOf(net, usd))} min={amountMin(15)} max={22} class="figure rp-w800 rp-end" color={tone} /></div>
       </div>
-      <p class="figure muted rp-net-exact">{`${faNumber(shownOf(tomanOf(net)))} ${moneyUnit()}`}</p>
+      <p class="figure muted rp-net-exact">{figureCaption(net, usd)}</p>
       <UsdAside rial={net} rate={rate} end />
       <SpendPace month={month} today={today} rate={usd} />
     </Panel>
@@ -662,8 +664,7 @@ function PaceLine({ label, rial, rate }: { label: string; rial: number; rate: nu
   return (
     <div class="rp-pace">
       <span class="muted">{label}</span>
-      {/* Compact only: the exact Rial of an average is precision the division never had. */}
-      <div class="rp-fitbox grow"><Fit text={bidi(amountOf(rial, rate))} min={11} max={14} class="figure rp-w700 rp-end" /></div>
+      <div class="rp-fitbox grow"><Fit text={bidi(amountOf(rial, rate))} min={amountMin(11)} max={14} class="figure rp-w700 rp-end" /></div>
     </div>
   );
 }
@@ -683,9 +684,8 @@ function FlowSide({ label, rial, tone, rate, usd, onOpen }: {
         <Fit text={label} min={10} max={12} />
         <Chevron size={16} />
       </span>
-      <Fit text={bidi(figureOf(rial, usd))} min={13} max={26} class="figure rp-w800 rp-side-figure" color={tone} />
-      {/* faCompact truncates, so the magnitude is never more than she has; the exact is right here. */}
-      <Fit text={`${faNumber(shownOf(tomanOf(rial)))} ${moneyUnit()}`} min={8} max={11} class="figure muted rp-side-exact" />
+      <Fit text={bidi(figureOf(rial, usd))} min={amountMin(13)} max={26} class="figure rp-w800 rp-side-figure" color={tone} />
+      <Fit text={figureCaption(rial, usd)} min={8} max={11} class="figure muted rp-side-exact" />
       <UsdAside rial={rial} rate={rate} />
     </button>
   );
@@ -780,7 +780,7 @@ function RunningChart({ cash, running, rate, onOpenDay }: {
   const figure = (label: string, text: string, color: string) => (
     <div class="rp-fitbox rp-side">
       <p class="muted rp-running-label">{label}</p>
-      <Fit text={bidi(text)} min={13} max={20} class="figure rp-w800 rp-side-figure" color={color} />
+      <Fit text={bidi(text)} min={amountMin(13)} max={20} class="figure rp-w800 rp-side-figure" color={color} />
     </div>
   );
   return (
@@ -1032,6 +1032,32 @@ function CategoryDetail({ period, excluded, rate, household }: {
   );
 }
 
+/** Keep the name and the percentage legible when the full amount takes a line of its own. */
+function ShareDetails({ name, rial, rate, usd, muted }: {
+  name: string; rial: number; rate: number | null; usd?: number | null; muted?: boolean;
+}) {
+  const label = <span class={`rp-share-name${muted ? ' muted' : ''}`}>{name}</span>;
+  const amount = bidi(figureOf(rial, rate));
+  if (pref('fullAmounts')) {
+    return (
+      <span class="grow">
+        {label}
+        <Fit text={amount} min={amountMin(14)} max={14} class="figure rp-share-amount" />
+        {usd != null && <Fit text={faUsd(usd)} min={8} max={11} class="figure muted" />}
+      </span>
+    );
+  }
+  return (
+    <>
+      {label}
+      <span class="figure rp-share-amount">
+        {amount}
+        {usd != null && <span class="rp-share-usd muted">{faUsd(usd)}</span>}
+      </span>
+    </>
+  );
+}
+
 /**
  * One row the report is not counting: [ShareRow] with the share and the bar taken off, dim on
  * purpose — the amount is stated, not weighed. The share's well is kept empty so both lists'
@@ -1043,8 +1069,7 @@ function AsideCategoryRow({ name, rial, rate, onOpen }: { name: string; rial: nu
       aria-label={`${name}: ${spokenOf(rial, rate)}، در جمع حساب نشده`}>
       <span class="rp-share-row">
         <CategoryDisc name={name} size={32} icon={17} stroke={1.5} fill={10} ink={70} />
-        <span class="rp-share-name muted">{name}</span>
-        <span class="figure rp-share-amount">{bidi(figureOf(rial, rate))}</span>
+        <ShareDetails name={name} rial={rial} rate={rate} muted />
         <span class="rp-share-pct" />
         <span class="muted"><Chevron size={18} /></span>
       </span>
@@ -1112,13 +1137,7 @@ function ShareRow({ name, rial, total, tint, lead, onOpen, rate = null, pct, asi
     <>
       <span class="rp-share-row">
         {lead}
-        {/* Wraps rather than truncates: a clipped name is the one thing she cannot reconstruct. */}
-        <span class="rp-share-name">{name}</span>
-        <span class="figure rp-share-amount">
-          {bidi(figureOf(rial, rate))}
-          {/* Its dollars under it, hugging the edge the amounts line up on. */}
-          {usd != null && <span class="rp-share-usd muted">{faUsd(usd)}</span>}
-        </span>
+        <ShareDetails name={name} rial={rial} rate={rate} usd={usd} />
         <span class="figure rp-share-pct">{percent}</span>
         {onOpen && <span class="muted"><Chevron size={18} /></span>}
       </span>
@@ -1286,7 +1305,7 @@ function ReportCategorySheet({
         : (
           <>
             <div class="rp-fitbox rp-l">
-              <Fit text={bidi(amountOf(win.totalRial, rate))} min={22} max={34} class="figure rp-w900"
+              <Fit text={bidi(amountOf(win.totalRial, rate))} min={amountMin(22)} max={34} class="figure rp-w900"
                 color={income ? INCOME_TINT : 'var(--on-surface)'} />
             </div>
             <UsdAside rial={win.totalRial} rate={aside} />

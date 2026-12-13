@@ -12,8 +12,9 @@ Get it from [Cafe Bazaar](https://cafebazaar.ir/app/com.doxigo.muchtoman) or as 
 [Releases](https://github.com/doxigo/muchToman/releases); on an iPhone, open <https://sync.muchtoman.com> and
 add it to the Home Screen. [Install](#install) has the details.
 
-Persian UI, RTL, Persian digits, big type, and large amounts spoken the way people actually
-say them ("4.7 billion Toman", not "4,666,251,136"). Legibility beats density everywhere.
+The interface uses Persian digits, large type and a right-to-left layout. In Settings
+(«تنظیمات»), open «نمایش مبلغ‌ها» to choose between «خلاصه» (۱۴۵٫۸ هزار تومان, the default)
+and «عدد کامل» (۱۴۵٬۸۰۰ تومان). Choose Toman or Rial separately under «واحد پول».
 
 Holds plain Toman, fiat (USD, EUR, GBP, NOK, TRY, AED, CAD), **any of the top 250
 cryptocurrencies**, 18k gold by the gram or the mesghal, silver by the gram at 999 and 925,
@@ -60,9 +61,9 @@ Sample data, live rates.
 
 ## What it does
 
-- **One total, three ways.** Scannable ("10.8 million Toman"), spelled out in Persian words,
-  and exact digits. Displayed figures truncate rather than round, so the number shown is never
-  larger than the real one.
+- **Total assets.** Home shows the total in digits and spells it out in Persian. In compact
+  mode, the full amount also appears underneath. The app truncates displayed amounts and
+  never rounds them up.
 - **Bank balances from SMS.** Read and parsed locally from the phone's inbox, with no bank API.
   SMS sharing is off by default.
 - **Budgets, per category.** Set a spending cap on "Restaurants & cafés" — weekly, monthly, or by

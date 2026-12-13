@@ -23,7 +23,7 @@ import { csvImportFa, downloadLedgerCsv, readLedgerCsv } from './csv';
 import { ledger, useLedger } from './derived';
 import type { LedgerHealth } from './derived';
 import { csvBalances, familyState, useFamily } from './family';
-import { bidi, faAgo, faCompact, faDate, faNumber, moneyUnit, parseAmount, showRial, tomanOf, tomanOfShown } from './format';
+import { amountExampleFa, amountFormatFa, bidi, faAgo, faCompact, faDate, faNumber, moneyUnit, parseAmount, showRial, tomanOf, tomanOfShown } from './format';
 import { CheckMark, Chevron, MinusMark, PersonMark, PlusMark } from './icons';
 import { INSTALLMENT_REMINDER_DAYS, installmentReminderFa } from './installments';
 import { tehranDay } from './jalali';
@@ -83,7 +83,7 @@ function IndexRow({ title, value, onClick, href, mark }: {
   const body = (
     <>
       <span class="set-disc door">{mark}</span>
-      <span class="set-text"><span class="set-title one" style={{ display: 'block' }}>{title}</span></span>
+      <span class="set-text"><span class="set-title" style={{ display: 'block' }}>{title}</span></span>
       {value != null && <span class="set-value">{value}</span>}
       <Chev />
     </>
@@ -223,6 +223,7 @@ function SettingsIndex() {
       <Band>
         <IndexRow title="ظاهر برنامه" value={THEME_FA[pref('themeMode')]} onClick={() => openSheet('theme')} mark={<AppearanceGlyph />} />
         <IndexRow title="واحد پول" value={moneyUnit()} onClick={() => openSheet('moneyUnit')} mark={<Glyph glyph="PIGGY" />} />
+        <IndexRow title="نمایش مبلغ‌ها" value={amountFormatFa(pref('fullAmounts'))} onClick={() => openSheet('amountFormat')} mark={<Glyph glyph="RECEIPT" />} />
         <IndexRow title="قفل و امنیت" value={pref('lockEnabled') ? 'روشن' : 'خاموش'} onClick={() => openRoom('SECURITY')} mark={<LockGlyph />} />
         <IndexRow title="یادآوری قسط و چک" value={installmentReminderFa(pref('installmentReminder'))} onClick={() => openSheet('installmentReminder')}
           mark={<Glyph glyph="INSTALMENT" />} />
@@ -307,12 +308,39 @@ function MoneyUnitSheet() {
       <SheetTitle>واحد پول</SheetTitle>
       <p class="sheet-body">همهٔ مبلغ‌ها با همین واحد نشون داده می‌شن و با همین واحد وارد می‌شن.</p>
       <div style={{ height: 'var(--l)' }} />
-      <SegmentedChoice options={[false, true]} selected={pref('fullAmounts')} label={(on) => on ? 'عدد کامل' : 'خلاصه'} fontSize={16}
-        onSelect={(on) => setPref('fullAmounts', on)} />
-      <div style={{ height: 'var(--l)' }} />
       <SegmentedChoice options={[false, true]} selected={showRial()} label={(rial) => (rial ? 'ریال' : 'تومان')} fontSize={16}
         onSelect={(rial) => { setPref('showRial', rial); closeSheet(); }} />
     </Sheet>
+  );
+}
+
+function AmountFormatSheet() {
+  useData();
+  return (
+    <Sheet label="نمایش مبلغ‌ها">
+      <SheetTitle>نمایش مبلغ‌ها</SheetTitle>
+      <div style={{ height: 'var(--l)' }} />
+      <div class="set-band flat" role="radiogroup" aria-label="نمایش مبلغ‌ها">
+        {[false, true].map((full) => (
+          <SettingChoice label={<span class="figure">{amountExampleFa(full)}</span>} detail={amountFormatFa(full)} selected={full === pref('fullAmounts')}
+            onPick={() => { setPref('fullAmounts', full); closeSheet(); }} />
+        ))}
+      </div>
+    </Sheet>
+  );
+}
+
+function SettingChoice({ label, detail, selected, onPick }: {
+  label: ComponentChildren; detail: string | null; selected: boolean; onPick: () => void;
+}) {
+  return (
+    <button type="button" class="set-row" role="radio" aria-checked={selected} style={{ padding: 'var(--m) var(--l)' }} onClick={onPick}>
+      <span class="grow">
+        <span style={{ display: 'block', fontSize: 'calc(16px * var(--text))', fontWeight: selected ? 700 : 600 }}>{label}</span>
+        {detail && <span class="set-sub" style={{ display: 'block', marginTop: 0 }}>{detail}</span>}
+      </span>
+      <span class="radio" aria-hidden="true" />
+    </button>
   );
 }
 
@@ -972,16 +1000,9 @@ function LedgerStartSheet() {
         {options.map(([day, label]) => {
           const setAside = health.months.reduce((sum, [start, count]) => sum + (start < day ? count : 0), 0);
           const detail = day === 0 ? null : setAside > 0 ? `${faNumber(setAside)} تراکنش قبلش کنار می‌ره` : 'چیزی کنار نمی‌ره';
-          const selected = day === health.startsOn;
           return (
-            <button type="button" class="set-row" role="radio" aria-checked={selected} style={{ padding: 'var(--m) var(--l)' }}
-              onClick={() => { setLedgerStartsOn(day); closeSheet(); }}>
-              <span class="grow">
-                <span style={{ display: 'block', fontSize: 'calc(16px * var(--text))', fontWeight: selected ? 700 : 600 }}>{label}</span>
-                {detail && <span class="set-sub" style={{ display: 'block', marginTop: 0 }}>{detail}</span>}
-              </span>
-              <span class="radio" aria-hidden="true" />
-            </button>
+            <SettingChoice label={label} detail={detail} selected={day === health.startsOn}
+              onPick={() => { setLedgerStartsOn(day); closeSheet(); }} />
           );
         })}
       </div>
@@ -1007,6 +1028,7 @@ registerPage('settings', Settings);
 registerSheet('name', NameSheet);
 registerSheet('theme', ThemeSheet);
 registerSheet('moneyUnit', MoneyUnitSheet);
+registerSheet('amountFormat', AmountFormatSheet);
 registerSheet('installmentReminder', InstallmentReminderSheet);
 registerSheet('dailySummary', DailySummarySheet);
 registerSheet('quipTone', QuipToneSheet);

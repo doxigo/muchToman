@@ -51,11 +51,6 @@ fun faDecimal(value: Double, decimals: Int, pad: Boolean = false): String {
     return f.format(value)
 }
 
-/**
- * Toman amounts get long fast (3000 USD is a nine-digit number of Toman), and a wall of
- * digits is exactly what an older reader can't scan. Iranians say the magnitude out loud,
- * so we do too: "۳۰۰ میلیون" instead of "۳۰۰٬۰۰۰٬۰۰۰".
- */
 fun tomanOf(rial: Long): Double = rial / 10.0
 
 /**
@@ -77,9 +72,16 @@ fun shownOf(toman: Double): Double = if (showRial) toman * 10 else toman
 /** A figure she typed, in her unit, back in Toman — [shownOf] undone. */
 fun tomanOfShown(typed: Double): Double = if (showRial) typed / 10 else typed
 
-/** A Toman figure in her unit ([shownOf]), the magnitude said as a word. */
+/** A Toman figure in the chosen unit and display format. */
 fun faCompact(toman: Double, dec: Int = 1, pad: Boolean = false): String =
-    if (fullAmounts) faNumber(shownOf(toman)) else faMagnitude(shownOf(toman), dec, pad)
+    amountDigits(shownOf(toman), fullAmounts, dec, pad)
+
+private fun amountDigits(value: Double, full: Boolean, dec: Int = 1, pad: Boolean = false): String =
+    if (full) faNumber(value) else faMagnitude(value, dec, pad)
+
+fun amountFormatFa(full: Boolean): String = if (full) "عدد کامل" else "خلاصه"
+
+fun amountExampleFa(full: Boolean): String = "${amountDigits(shownOf(145_800.0), full)} $moneyUnit"
 
 /** [faCompact] for a figure that is not Toman — a dollar, which [showRial] must never multiply. */
 private fun faMagnitude(value: Double, dec: Int = 1, pad: Boolean = false): String {
@@ -278,12 +280,9 @@ fun faHeld(amount: Double, dec: Int): String {
     )
 }
 
-/**
- * How one unit is worth, sized to the number: a dollar reads better in full ("۱۸۷٬۰۰۰"),
- * a gold coin does not ("۱۸۰ میلیون" beats nine digits).
- */
+/** Even in compact mode, keep prices below one million in full. */
 fun faRate(rate: Double): String =
-    if (rate >= 1_000_000) faMagnitude(rate) else faNumber(rate)
+    if (rate >= 1_000_000 && !fullAmounts) faMagnitude(rate) else faNumber(rate)
 
 /**
  * «$۸۳۲»: the "$" on the left of its digits, the way a dollar figure is written even inside a
@@ -394,6 +393,12 @@ fun faSignedCompact(toman: Double, positive: Boolean): String =
 fun faSignedParts(toman: Double, positive: Boolean): Pair<String, String?> {
     val parts = faCompact(abs(toman)).split(' ', limit = 2)
     return ltrFigure((if (positive) "+" else "−") + parts[0]) to parts.getOrNull(1)
+}
+
+/** In the ledger, full figures put the currency where the magnitude used to be. */
+fun ledgerAmountParts(rial: Long, positive: Boolean): Pair<String, String?> {
+    val parts = faSignedParts(tomanOf(rial), positive)
+    return if (fullAmounts) parts.first to moneyUnit else parts
 }
 
 /**

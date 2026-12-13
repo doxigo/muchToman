@@ -35,7 +35,7 @@ import { PaidSection, usePaidDraft } from './paidUi';
 import { SettingCard } from './settings';
 import { RateTrend } from './rateTrend';
 import { pref, textSize, useData } from './state';
-import { AmountField, PillButton, Screen, SegmentedChoice, Sheet, SheetLabel, SheetTitle, TextField, useChangedSinceOpen } from './ui';
+import { AmountField, PillButton, Screen, SegmentedChoice, Sheet, SheetLabel, SheetTitle, TextField, amountMin, useChangedSinceOpen } from './ui';
 import './home.css';
 
 // ---- shared row pieces ------------------------------------------------------------------------
@@ -80,9 +80,9 @@ export function RowTitle({ text, max = 18, class: cls = '' }: { text: string; ma
  */
 export function RowAmount({ toman, struck, unit, class: cls = '' }: { toman: number; struck?: boolean; unit?: string; class?: string }) {
   const text = faCompact(toman, 2, true);
-  const ref = useAutoSize<HTMLSpanElement>(19, 13, text + (unit ?? ''));
+  const ref = useAutoSize<HTMLSpanElement>(19, amountMin(13), text + (unit ?? ''));
   return (
-    <span ref={ref} class={`row-amount figure${struck ? ' struck' : ''} ${cls}`} style={{ maxWidth: unit ? '140px' : '116px', fontSize: 'calc(19px * var(--text))' }}>
+    <span ref={ref} class={`row-amount figure${struck ? ' struck' : ''} ${cls}`} style={{ maxWidth: unit || pref('fullAmounts') ? '140px' : '116px', fontSize: 'calc(19px * var(--text))' }}>
       {text}{unit && <> <span class="unit">{unit}</span></>}
     </span>
   );
@@ -735,7 +735,7 @@ function BankCaption({ account, now, page }: { account: BankAccountView; now: nu
 function BankFigure({ toman, struck }: { toman: number; struck: boolean }) {
   const [digits, ...rest] = faCompact(toman, 2, true).split(' ');
   const words = [...rest, moneyUnit()].join(' ');
-  const ref = useAutoSize<HTMLParagraphElement>(46, 28, `${digits} ${words}`);
+  const ref = useAutoSize<HTMLParagraphElement>(46, amountMin(28), `${digits} ${words}`);
   return <p ref={ref} class={`bank-figure figure${struck ? ' off struck' : ''}`}>{digits}<span class="magnitude">{` ${words}`}</span></p>;
 }
 

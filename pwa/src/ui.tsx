@@ -9,6 +9,7 @@ import type { ComponentChildren, HTMLAttributes } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { ARMED_MS, armedConfirms } from './armed';
 import { closePage, closeSheet, guardSheetBack } from './nav';
+import { pref, textSize } from './state';
 import { faWordsToman, groupDigits, parseAmount, spokenFa, tomanOfShown } from './format';
 import { PlusMark } from './icons';
 
@@ -72,6 +73,10 @@ export function HeroPanel({ children, class: cls = '' }: { children: ComponentCh
 export function SignedFigure({ parts: [digits, word] }: { parts: [string, string | null] }) {
   return <>{digits}{word && <>{' '}<span class="magnitude">{word}</span></>}</>;
 }
+
+/** Match Theme.kt: allow full amounts to shrink below the compact minimum before clipping digits. */
+export const amountMin = (compact: number): number =>
+  pref('fullAmounts') ? Math.min(compact, 10 / (textSize() / 100)) : compact;
 
 /** How loudly a pill speaks — Ui.kt's ButtonVoice. `armed` is only ever set by ArmedButton. */
 export type Voice = 'primary' | 'tonal' | 'hero' | 'danger' | 'armed';

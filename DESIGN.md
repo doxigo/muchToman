@@ -58,9 +58,12 @@ figure, always with `tnum`.
 
 - **ScreenTitle** — 30sp Black, one voice for every root page.
 - **SheetTitle** — 26sp Black, one voice for every sheet.
-- Hero total: Black, autosized 28–60sp (20–34sp on دارایی's compact header), in `Hero.accent`;
-  the words and exact digits always under it on خانه's card. Figures autoshrink, never wrap,
-  never ellipsise mid-number.
+- «نمایش مبلغ‌ها» in تنظیمات previews «خلاصه» (default) and «عدد کامل» in the selected
+  currency. A full transaction amount keeps the sign with the grouped digits and carries
+  the currency in place of the magnitude. «واحد پول» controls the currency independently.
+- The hero total uses Black in `Hero.accent`, autosized 28–60sp (20–34sp on دارایی's compact
+  header). خانه spells it out underneath and adds the full digits there only in compact mode.
+  Full amounts can shrink further to fit. Never wrap or ellipsise mid-number.
 - A signed figure with a magnitude or unit word sets the word a step down, at every size: 0.58em
   at display size (the transaction hero), 0.72em at row size (`signedFigure` / `SignedFigure`).
   At the digits' own size the sign reads as a dash joining two words («میلیون −۱»).

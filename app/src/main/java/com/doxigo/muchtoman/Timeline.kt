@@ -1087,7 +1087,7 @@ internal fun DayHeading(
         // the filter turned a rare bit of redundancy into the dominant pattern on the screen.
         if (net != 0L && moved.size > 1) {
             Text(
-                signedFigure(faSignedParts(tomanOf(net), net > 0)),
+                signedFigure(ledgerAmountParts(net, net > 0)),
                 // A step under the rows it summarises: the day's figure is context for them,
                 // not another entry competing with them.
                 style = figureStyle(
@@ -1355,9 +1355,12 @@ internal fun TimelineRow(
         Spacer(Modifier.width(Space.s))
         if (rial != null) {
             Text(
-                signedFigure(faSignedParts(tomanOf(rial), incoming)),
+                signedFigure(ledgerAmountParts(rial, incoming)),
                 style = figureStyle(tone, FontWeight.Bold),
                 fontSize = 15.sp,
+                maxLines = 1,
+                autoSize = if (fullAmounts) TextAutoSize.StepBased(amountMin(12.sp), 15.sp) else null,
+                modifier = if (fullAmounts) Modifier.widthIn(max = 148.dp) else Modifier,
                 textDecoration = if (entry.transfer) TextDecoration.LineThrough else null,
             )
         } else {
@@ -2150,7 +2153,7 @@ private fun TransactionHero(
                     // the phrase still ends where a Persian sentence ends.
                     text = heroFigure(signedFigure(faSignedParts(toman, incoming), step = 0.58f), tone),
                     maxLines = 1,
-                    autoSize = TextAutoSize.StepBased(minFontSize = 24.sp, maxFontSize = 52.sp),
+                    autoSize = TextAutoSize.StepBased(minFontSize = amountMin(24.sp), maxFontSize = 52.sp),
                     style = figureStyle(tone, FontWeight.Black),
                 )
                 // faCompact truncates, so the words are the only exact figure on this screen —

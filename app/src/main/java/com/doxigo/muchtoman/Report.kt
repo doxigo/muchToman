@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -562,7 +563,7 @@ private fun ChangeFigure(change: Change, usd: Boolean) {
                 else -> "${faCompact(abs(change.delta), 2, pad = true)} $moneyUnit"
             },
             maxLines = 1,
-            autoSize = TextAutoSize.StepBased(minFontSize = 22.sp, maxFontSize = 44.sp),
+            autoSize = TextAutoSize.StepBased(minFontSize = amountMin(22.sp), maxFontSize = 44.sp),
             style = figureStyle(tone, FontWeight.Black),
             // "$" is read out as punctuation or skipped; the unit has to survive for listeners.
             modifier = Modifier.semantics {
@@ -598,8 +599,7 @@ private fun ChangeFigure(change: Change, usd: Boolean) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            // The exact Toman under its magnitude; a dollar figure is short enough to read whole.
-            if (!usd) {
+            if (!usd && !fullAmounts) {
                 Text(
                     "${faNumber(shownOf(abs(change.delta)))} $moneyUnit",
                     fontSize = 12.sp,
@@ -725,10 +725,15 @@ private class ReportUsd(val rate: Double, val rateFor: (ReportRange) -> Double?)
 
 private val LocalReportUsd = compositionLocalOf<ReportUsd?> { null }
 
-/** An amount as a row of this report states it: compact Toman, or dollars — see [ReportUsd]. */
+/** The chosen local unit or dollars at the report's rate. */
 @Composable
 private fun figureOf(rial: Long): String =
     LocalReportUsd.current?.let { faUsd(tomanOf(rial) / it.rate) } ?: faCompact(tomanOf(rial))
+
+/** A full local figure above already gives the digits. Dollars still need their local equivalent. */
+@Composable
+private fun figureCaption(rial: Long): String =
+    if (fullAmounts && LocalReportUsd.current == null) moneyUnit else "${faNumber(shownOf(tomanOf(rial)))} $moneyUnit"
 
 /** The same with its unit, on a line that does not already say it. */
 @Composable
@@ -1213,14 +1218,14 @@ private fun MonthSummary(
             BasicText(
                 text = bidi(figureOf(abs(month.netRial))),
                 maxLines = 1,
-                autoSize = TextAutoSize.StepBased(minFontSize = 15.sp, maxFontSize = 22.sp),
+                autoSize = TextAutoSize.StepBased(minFontSize = amountMin(15.sp), maxFontSize = 22.sp),
                 // Trailing, on the same edge as the exact figure printed under it.
                 style = figureStyle(tone, FontWeight.ExtraBold).copy(textAlign = TextAlign.End),
                 modifier = Modifier.weight(1f),
             )
         }
         Text(
-            "${faNumber(shownOf(tomanOf(abs(month.netRial))))} $moneyUnit",
+            figureCaption(abs(month.netRial)),
             fontSize = 11.sp,
             fontFamily = ModamFigures,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1258,9 +1263,6 @@ private fun SpendPace(month: PeriodReport, today: Long) {
     Spacer(Modifier.height(Space.m))
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
     Spacer(Modifier.height(Space.m))
-    // Quieter than every figure above: this is the reading of them, not a third amount she
-    // earned or spent. Compact only — the exact Rial of an average is precision the division
-    // never had.
     PaceLine("میانگین خرج روزانه", daily)
     weekly?.let {
         Spacer(Modifier.height(Space.xs))
@@ -1285,7 +1287,7 @@ private fun PaceLine(label: String, rial: Long) {
         BasicText(
             text = bidi(amountOf(rial)),
             maxLines = 1,
-            autoSize = TextAutoSize.StepBased(minFontSize = 11.sp, maxFontSize = 14.sp),
+            autoSize = TextAutoSize.StepBased(minFontSize = amountMin(11.sp), maxFontSize = 14.sp),
             style = figureStyle(MaterialTheme.colorScheme.onSurface, FontWeight.Bold)
                 .copy(textAlign = TextAlign.End),
             modifier = Modifier.weight(1f),
@@ -1362,18 +1364,12 @@ private fun FlowSide(
             BasicText(
                 text = bidi(figureOf(rial)),
                 maxLines = 1,
-                // Down to 13sp before it gives up, not 16: at 16 a year's «۹۳۹٫۵ میلیون» is wider
-                // than half a phone, and what it loses off the end is the word — «۹۳۹٫۵» of nothing,
-                // silently, because auto-sizing clips rather than ellipsising when it runs out.
-                autoSize = TextAutoSize.StepBased(minFontSize = 13.sp, maxFontSize = 26.sp),
+                // Each side has less than half the screen. A clipped magnitude changes the value.
+                autoSize = TextAutoSize.StepBased(minFontSize = amountMin(13.sp), maxFontSize = 26.sp),
                 style = figureStyle(tone, FontWeight.ExtraBold),
             )
-            // faCompact truncates rather than rounds, so «۱٫۲ میلیون» is never more than she has —
-            // and the exact number is right here for when the difference matters. Which is the whole
-            // reason it shrinks rather than ellipsising: «۹۳۹,۵۵۳,۹۳۳ تو…» is the exact figure with
-            // its unit cut off, on the one line that exists to be exact.
             BasicText(
-                text = "${faNumber(shownOf(tomanOf(rial)))} $moneyUnit",
+                text = figureCaption(rial),
                 maxLines = 1,
                 autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = 11.sp),
                 style = figureStyle(MaterialTheme.colorScheme.onSurfaceVariant, FontWeight.Normal),
@@ -1665,7 +1661,7 @@ private fun RunningFigure(label: String, figure: String, tone: Color, modifier: 
         BasicText(
             text = bidi(figure),
             maxLines = 1,
-            autoSize = TextAutoSize.StepBased(minFontSize = 13.sp, maxFontSize = 20.sp),
+            autoSize = TextAutoSize.StepBased(minFontSize = amountMin(13.sp), maxFontSize = 20.sp),
             style = figureStyle(tone, FontWeight.ExtraBold),
             modifier = Modifier.padding(top = Space.xs),
         )
@@ -2088,6 +2084,37 @@ private fun CategoryDetail(
     }
 }
 
+/** Keep the name and the percentage legible when the full amount takes a line of its own. */
+@Composable
+private fun RowScope.ShareDetails(
+    name: String,
+    rial: Long,
+    usdRate: Double? = null,
+    nameColor: Color = MaterialTheme.colorScheme.onBackground,
+) {
+    val amount = bidi(figureOf(rial))
+    val style = figureStyle(MaterialTheme.colorScheme.onSurfaceVariant, FontWeight.Bold)
+    if (fullAmounts) {
+        Column(Modifier.weight(1f)) {
+            Text(name, color = nameColor)
+            BasicText(
+                text = amount,
+                style = style,
+                maxLines = 1,
+                autoSize = TextAutoSize.StepBased(minFontSize = amountMin(14.sp), maxFontSize = 14.sp),
+            )
+            UsdAside(rial, usdRate)
+        }
+    } else {
+        Text(name, Modifier.weight(1f), color = nameColor)
+        Spacer(Modifier.width(Space.s))
+        Column(horizontalAlignment = Alignment.End) {
+            Text(amount, style = style, fontSize = 14.sp)
+            UsdAside(rial, usdRate, align = TextAlign.End)
+        }
+    }
+}
+
 /**
  * One category the report is not counting: the same row shape as [CategoryShare] with the two
  * things it must not claim taken off — no share, because the figure is inside no total, and no
@@ -2122,13 +2149,7 @@ private fun AsideCategoryRow(
             contentAlignment = Alignment.Center,
         ) { CategoryIcon(name, hue.copy(alpha = 0.7f), size = 17.dp, stroke = 1.5.dp) }
         Spacer(Modifier.width(Space.m))
-        Text(name, Modifier.weight(1f), color = muted)
-        Spacer(Modifier.width(Space.s))
-        Text(
-            bidi(figureOf(rial)),
-            style = figureStyle(muted, FontWeight.Bold),
-            fontSize = 14.sp,
-        )
+        ShareDetails(name, rial, nameColor = muted)
         Spacer(Modifier.width(Space.s))
         // The empty well where the counted rows above keep their percentage — reserved, never
         // drawn, so the two lists' amounts sit on one column instead of the aside figures
@@ -2279,17 +2300,7 @@ private fun MemberShareRow(
             // The face they picked — the family screen's own disc, at the category disc's size.
             MemberFace(name, avatar, size = 32.dp)
             Spacer(Modifier.width(Space.m))
-            Text(name, Modifier.weight(1f), color = MaterialTheme.colorScheme.onBackground)
-            Spacer(Modifier.width(Space.s))
-            // Its dollars under it, hugging the edge the amounts line up on.
-            Column(horizontalAlignment = Alignment.End) {
-                Text(
-                    bidi(figureOf(rial)),
-                    style = figureStyle(MaterialTheme.colorScheme.onSurfaceVariant, FontWeight.Bold),
-                    fontSize = 14.sp,
-                )
-                UsdAside(rial, usdRate, align = TextAlign.End)
-            }
+            ShareDetails(name, rial, usdRate)
             Spacer(Modifier.width(Space.s))
             Text(
                 pct,
@@ -2382,26 +2393,7 @@ internal fun CategoryShare(
                 ) { CategoryIcon(name, hue, size = 17.dp, stroke = 1.5.dp) }
                 Spacer(Modifier.width(Space.m))
             }
-            // Wraps rather than truncates: «دسته‌بندی نشده» beside a percentage and a figure is
-            // one character over the line on a narrow phone, and a clipped category name is the
-            // one thing in the row she cannot reconstruct from the rest of it.
-            Text(name, Modifier.weight(1f), color = MaterialTheme.colorScheme.onBackground)
-            // A long category name fills its weight and would otherwise butt straight against the
-            // figure, which is the one pair on the row that must never read as a single string.
-            Spacer(Modifier.width(Space.s))
-            // The amount before the share, and the share in a box wide enough for «۱۰۰٪».
-            //
-            // With the amount last, its own width — «۴۰۲٫۱ میلیون» against «۲٫۶ میلیون» — moved
-            // the share sideways on every row, so the percentages ran down the column on no edge
-            // at all. Putting the fixed-width thing at the end pins both: the shares line up on
-            // the box, and the amounts line up on where the box begins. It also reads in the
-            // right order now, the figure first and the comparison after it, which is the order
-            // the bar underneath states them in.
-            Text(
-                bidi(figureOf(rial)),
-                style = figureStyle(MaterialTheme.colorScheme.onSurfaceVariant, FontWeight.Bold),
-                fontSize = 14.sp,
-            )
+            ShareDetails(name, rial)
             Spacer(Modifier.width(Space.s))
             Text(
                 faShare(rial.toDouble() / total),
@@ -2541,7 +2533,7 @@ private fun CategorySheet(
                     BasicText(
                         text = bidi(amountOf(window.totalRial)),
                         maxLines = 1,
-                        autoSize = TextAutoSize.StepBased(minFontSize = 22.sp, maxFontSize = 34.sp),
+                        autoSize = TextAutoSize.StepBased(minFontSize = amountMin(22.sp), maxFontSize = 34.sp),
                         style = figureStyle(
                             if (window.income) INCOME_TINT else MaterialTheme.colorScheme.onSurface,
                             FontWeight.Black,

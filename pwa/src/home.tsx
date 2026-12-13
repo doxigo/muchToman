@@ -46,7 +46,7 @@ import { buildStory, monthSplit, monthSplitFa, reportMonthOf } from './reports';
 import type { HomeStory, IncomePart, MonthSplit } from './reports';
 import { BAR_TINT, CategoryShareRow, InsightCard, QuietStart } from './report';
 import { dataVersion, pref, setPref, useData } from './state';
-import { ActionCircle, HeroPanel, PillToggle, Said, ScreenTitle, Section, TitleAddButton } from './ui';
+import { ActionCircle, HeroPanel, PillToggle, Said, ScreenTitle, Section, TitleAddButton, amountMin } from './ui';
 import { AssetIcon, RowAmount, RowTitle, rateIn, useAutoSize, useNow } from './homeSheets';
 import { LoansHeroStrip } from './loansUi';
 import { MemberFace, TimelineRow, openTxn, useTehranDay } from './timeline';
@@ -194,7 +194,7 @@ function HeroCard({ totals, usdRate, portfolio, familyAssets }: {
         <HeroFigure key={figure} figure={figure} />
         {/* Digits are quick to scan but easy to misread by a factor of ten; the words are the check. */}
         {words && <p class="words">{words}</p>}
-        <p class="full figure">{`${faNumber(shownOf(total))} ${moneyUnit()}`}</p>
+        {!pref('fullAmounts') && <p class="full figure">{`${faNumber(shownOf(total))} ${moneyUnit()}`}</p>}
         {shownChange ? <ChangePill change={shownChange} onClick={() => openReport('ASSETS')} />
           // Before thirty days there is no honest figure; the slot keeps its target and drops the number.
           : <ReportLink onClick={() => openReport('ASSETS')} />}
@@ -248,7 +248,7 @@ export function FreshnessLine() {
  * headline is the one figure she watches move.
  */
 function HeroFigure({ figure, max = 60, min = 28 }: { figure: string; max?: number; min?: number }) {
-  const ref = useAutoSize<HTMLSpanElement>(max, min, figure);
+  const ref = useAutoSize<HTMLSpanElement>(max, amountMin(min), figure + moneyUnit());
   return <span ref={ref} class="hero-total figure fig">{figure}<span class="unit">{moneyUnit()}</span></span>;
 }
 

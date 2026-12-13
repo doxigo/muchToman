@@ -35,12 +35,12 @@ import { readPlans, answerWorthIt } from './plans';
 import { currentMonthReport, reportMonthOf } from './reports';
 import { tehranDay, tehranDayStart } from './jalali';
 import {
-  bidi, faCompact, faDay, faDayMoment, faMoment, faNumber, faShare, faSignedCompact, faSignedParts, faWordsToman, tomanOf, moneyUnit,
+  bidi, faCompact, faDay, faDayMoment, faMoment, faNumber, faShare, faSignedCompact, faSignedParts, faWordsToman, ledgerAmountParts, tomanOf, moneyUnit,
 } from './format';
 import { closePage, closeSheet, openPage, openSheet, registerPage, registerSheet, registerTab, showNotice } from './nav';
-import { dataVersion, row, rows } from './state';
+import { dataVersion, pref, row, rows } from './state';
 import { CheckMark, SearchMark } from './icons';
-import { HeroPanel, PillButton, Said, Screen, ScreenTitle, Sheet, SheetLabel, SheetTitle, SegmentedChoice, SignedFigure, SuggestionStrip, Switch, TitleAddButton } from './ui';
+import { HeroPanel, PillButton, Said, Screen, ScreenTitle, Sheet, SheetLabel, SheetTitle, SegmentedChoice, SignedFigure, SuggestionStrip, Switch, TitleAddButton, amountMin } from './ui';
 import type { Category, LedgerEntry, Txn } from './model';
 
 // ---- words ------------------------------------------------------------------------------------
@@ -633,7 +633,7 @@ export function DayHeading({ day, today, rows: dayRows, pick }: {
       )}
       <h2 class="grow">{faDay(day, today)}</h2>
       {net !== 0 && moved.length > 1 && (
-        <span class={`figure${net > 0 ? ' gain' : ' muted'}`}><SignedFigure parts={faSignedParts(tomanOf(net), net > 0)} /></span>
+        <span class={`figure${net > 0 ? ' gain' : ' muted'}`}><SignedFigure parts={ledgerAmountParts(net, net > 0)} /></span>
       )}
     </div>
   );
@@ -675,6 +675,9 @@ export function TimelineRow({ entry, showIcon = true, line, onClick, picked, onH
   const incoming = txn.direction === 'in';
   const categoryFa = ledgerCategoryFa(entry);
   const rial = txn.signedRial ?? txn.amountRial;
+  const amount = rial == null ? null : ledgerAmountParts(rial, incoming);
+  // Keep the title's share of a narrow row without measuring every transaction in the ledger.
+  const fit = amount && pref('fullAmounts') ? amount[0].length * 0.62 + 1.6 : undefined;
   const waiting = entry.needsReview && !entry.transfer;
   const owner = entry.ownerName.trim();
   // The amber dot is colour alone, so on a waiting row the whole line is restated in words.
@@ -707,9 +710,9 @@ export function TimelineRow({ entry, showIcon = true, line, onClick, picked, onH
           {waiting && <span class="review-dot" />}
         </span>
       </span>
-      {rial != null ? (
-        <span class={`figure txn-amount${entry.transfer ? ' transfer' : incoming ? ' gain' : ''}`}>
-          <SignedFigure parts={faSignedParts(tomanOf(rial), incoming)} />
+      {amount ? (
+        <span class={`figure txn-amount${entry.transfer ? ' transfer' : incoming ? ' gain' : ''}`} style={{ '--fit': fit }}>
+          <SignedFigure parts={amount} />
         </span>
       ) : <span class="muted txn-balance">مانده</span>}
     </button>
@@ -830,7 +833,7 @@ function TransactionHero({ entry, backLabel = 'برگشت', onBack = closePage, 
       {toman != null ? (
         <>
           {/* The sign travels with the digits; «میلیون» and «تومان» stay in the RTL line. */}
-          <p class="figure txn-figure" style={{ color: incoming ? 'var(--hero-mint)' : 'var(--hero-strong)', '--fit': fit }}>
+          <p class="figure txn-figure" style={{ color: incoming ? 'var(--hero-mint)' : 'var(--hero-strong)', '--fit': fit, '--min': `${amountMin(24)}px` }}>
             <SignedFigure parts={[digits, magnitude]} />
             {' '}<span class="unit">{moneyUnit()}</span>
           </p>

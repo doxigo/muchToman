@@ -279,6 +279,35 @@ class MoneyTest {
     }
 
     @Test
+    fun `the amount picker previews the ledger in either unit without changing the saved format`() {
+        val originalFormat = fullAmounts
+        val originalUnit = showRial
+        try {
+            showRial = false
+            fullAmounts = false
+            assertEquals("۱۴۵٫۸ هزار تومان", amountExampleFa(false))
+            assertEquals("۱۴۵٬۸۰۰ تومان", amountExampleFa(true))
+            assertEquals(ltrFigure("−۱۴۵٫۸") to "هزار", ledgerAmountParts(-1_458_009L, false))
+
+            fullAmounts = true
+            assertEquals(ltrFigure("−۱۴۵٬۸۰۰") to "تومان", ledgerAmountParts(-1_458_009L, false))
+            assertEquals("۱۴۵٬۸۰۰", faCompact(145_800.9, 2, pad = true))
+            assertEquals("۱۸۰٬۰۰۰٬۰۰۰", faRate(180_000_000.0))
+
+            showRial = true
+            assertEquals("۱٫۴ میلیون ریال", amountExampleFa(false))
+            assertEquals("۱٬۴۵۸٬۰۰۰ ریال", amountExampleFa(true))
+            assertEquals(ltrFigure("+۱٬۴۵۸٬۰۰۹") to "ریال", ledgerAmountParts(1_458_009L, true))
+            assertEquals(ltrFigure("\$۱٬۴۵۸٬۰۰۰"), faUsd(1_458_000.0))
+            fullAmounts = false
+            assertEquals(ltrFigure("+۱٫۴") to "میلیون", ledgerAmountParts(1_458_009L, true))
+        } finally {
+            fullAmounts = originalFormat
+            showRial = originalUnit
+        }
+    }
+
+    @Test
     fun `a signed row figure says what faSignedCompact says, the magnitude a step down`() {
         // Same characters as before — TalkBack reads it unchanged — only the word is set smaller.
         val figure = signedFigure(faSignedParts(400_000_000.0, false))

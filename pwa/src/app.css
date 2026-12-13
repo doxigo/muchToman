@@ -316,5 +316,5 @@ body:has(.select-bar) .tabbar { visibility: hidden; }
 hr.hairline { border: 0; border-top: 1px solid var(--outline-variant); margin: var(--l) 0; }
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: 1ms !important; transition-duration: 1ms !important; }
+  *, *::before, *::after { animation-duration: 1ms !important; transition: none !important; }
 }

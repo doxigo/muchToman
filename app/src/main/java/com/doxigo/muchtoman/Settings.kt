@@ -35,6 +35,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -46,12 +47,15 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -346,6 +350,7 @@ private fun SettingsIndex(
     var renaming by rememberSaveable { mutableStateOf(false) }
     var themeSheet by remember { mutableStateOf(false) }
     var unitSheet by remember { mutableStateOf(false) }
+    var amountFormatSheet by remember { mutableStateOf(false) }
     var reminderSheet by remember { mutableStateOf(false) }
     var summarySheet by remember { mutableStateOf(false) }
     var toneSheet by remember { mutableStateOf(false) }
@@ -418,24 +423,32 @@ private fun SettingsIndex(
             }
 
             SectionLabel("برنامه")
+            val appRows = if (full) 7 else 4
             IndexRow(
                 title = "ظاهر برنامه",
                 value = themeMode.fa,
-                shape = bandShape(0, if (full) 6 else 3),
+                shape = bandShape(0, appRows),
                 divided = true,
                 onClick = { themeSheet = true },
             ) { AppearanceGlyph(MaterialTheme.colorScheme.onPrimaryContainer) }
             IndexRow(
                 title = "واحد پول",
                 value = moneyUnit,
-                shape = bandShape(1, if (full) 6 else 3),
+                shape = bandShape(1, appRows),
                 divided = true,
                 onClick = { unitSheet = true },
             ) { GlyphIcon(CategoryGlyph.PIGGY, MaterialTheme.colorScheme.onPrimaryContainer, size = 22.dp) }
             IndexRow(
+                title = "نمایش مبلغ‌ها",
+                value = amountFormatFa(fullAmounts),
+                shape = bandShape(2, appRows),
+                divided = true,
+                onClick = { amountFormatSheet = true },
+            ) { GlyphIcon(CategoryGlyph.RECEIPT, MaterialTheme.colorScheme.onPrimaryContainer, size = 22.dp) }
+            IndexRow(
                 title = "قفل و امنیت",
                 value = if (lockEnabled) "روشن" else "خاموش",
-                shape = bandShape(2, if (full) 6 else 3),
+                shape = bandShape(3, appRows),
                 divided = full,
                 onClick = { onOpen(SettingsRoom.SECURITY) },
             ) { LockGlyph(MaterialTheme.colorScheme.onPrimaryContainer) }
@@ -443,7 +456,7 @@ private fun SettingsIndex(
                 IndexRow(
                     title = "یادآوری قسط و چک",
                     value = installmentReminderFa(installmentReminder),
-                    shape = bandShape(3, 6),
+                    shape = bandShape(4, appRows),
                     divided = true,
                     onClick = { reminderSheet = true },
                 ) { GlyphIcon(CategoryGlyph.INSTALMENT, MaterialTheme.colorScheme.onPrimaryContainer, size = 22.dp) }
@@ -451,7 +464,7 @@ private fun SettingsIndex(
                 IndexRow(
                     title = "خلاصهٔ روزانه",
                     value = dailySummaryFa(dailySummary),
-                    shape = bandShape(4, 6),
+                    shape = bandShape(5, appRows),
                     divided = true,
                     onClick = { summarySheet = true },
                 ) { GlyphIcon(CategoryGlyph.NOTE, MaterialTheme.colorScheme.onPrimaryContainer, size = 22.dp) }
@@ -459,7 +472,7 @@ private fun SettingsIndex(
                 IndexRow(
                     title = "لحن اعلان‌ها",
                     value = quipTone.fa,
-                    shape = bandShape(5, 6),
+                    shape = bandShape(6, appRows),
                     onClick = { toneSheet = true },
                 ) { GlyphIcon(CategoryGlyph.MUSIC, MaterialTheme.colorScheme.onPrimaryContainer, size = 22.dp) }
             }
@@ -547,9 +560,14 @@ private fun SettingsIndex(
     }
     if (unitSheet) {
         MoneyUnitSheet(
-            onFullAmounts = onFullAmounts,
             onPick = { onShowRialChange(it); unitSheet = false },
             onDismiss = { unitSheet = false },
+        )
+    }
+    if (amountFormatSheet) {
+        AmountFormatSheet(
+            onPick = { onFullAmounts(it); amountFormatSheet = false },
+            onDismiss = { amountFormatSheet = false },
         )
     }
     if (reminderSheet) {
@@ -701,8 +719,6 @@ private fun IndexRow(
                 title,
                 fontSize = 17.sp,
                 fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(horizontal = Space.m).weight(1f),
             )
             if (value != null) {
@@ -906,7 +922,7 @@ private fun ThemeSheet(
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun MoneyUnitSheet(onFullAmounts: (Boolean) -> Unit, onPick: (Boolean) -> Unit, onDismiss: () -> Unit) {
+private fun MoneyUnitSheet(onPick: (Boolean) -> Unit, onDismiss: () -> Unit) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     AppSheet(
         onDismissRequest = onDismiss,
@@ -931,19 +947,47 @@ private fun MoneyUnitSheet(onFullAmounts: (Boolean) -> Unit, onPick: (Boolean) -
             Spacer(Modifier.height(Space.l))
             SegmentedChoice(
                 options = listOf(false, true),
-                selected = fullAmounts,
-                label = { if (it) "عدد کامل" else "خلاصه" },
-                onSelect = onFullAmounts,
-                fontSize = 16.sp,
-            )
-            Spacer(Modifier.height(Space.l))
-            SegmentedChoice(
-                options = listOf(false, true),
                 selected = showRial,
                 label = { if (it) "ریال" else "تومان" },
                 onSelect = onPick,
                 fontSize = 16.sp,
             )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AmountFormatSheet(onPick: (Boolean) -> Unit, onDismiss: () -> Unit) {
+    AppSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded)),
+        shape = RoundedCornerShape(topStart = Radius.sheet, topEnd = Radius.sheet),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+        Column(
+            Modifier
+                .navigationBarsPadding()
+                .nestedScroll(SheetFlingGuard)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = Space.xl)
+                .padding(bottom = Space.l),
+        ) {
+            SheetTitle("نمایش مبلغ‌ها")
+            Spacer(Modifier.height(Space.l))
+            Column(Modifier.selectableGroup()) {
+                listOf(false, true).forEachIndexed { index, full ->
+                    SettingChoice(
+                        label = amountExampleFa(full),
+                        labelStyle = figureStyle(MaterialTheme.colorScheme.onSurface),
+                        detail = amountFormatFa(full),
+                        selected = full == fullAmounts,
+                        shape = bandShape(index, 2),
+                        divided = index == 0,
+                        onPick = { onPick(full) },
+                    )
+                }
+            }
         }
     }
 }
@@ -2243,7 +2287,7 @@ private fun LedgerStartSheet(health: LedgerHealth, onPick: (Long) -> Unit, onDis
             Spacer(Modifier.height(Space.l))
             options.forEachIndexed { index, (day, label) ->
                 val setAside = health.months.sumOf { (start, count) -> if (start < day) count else 0 }
-                StartChoice(
+                SettingChoice(
                     label = label,
                     detail = when {
                         day == 0L -> null
@@ -2260,14 +2304,14 @@ private fun LedgerStartSheet(health: LedgerHealth, onPick: (Long) -> Unit, onDis
     }
 }
 
-/** One choice in [LedgerStartSheet]: a radio row, the whole row the target. */
 @Composable
-private fun StartChoice(
+private fun SettingChoice(
     label: String,
     detail: String?,
     selected: Boolean,
     shape: Shape,
     divided: Boolean,
+    labelStyle: TextStyle = LocalTextStyle.current,
     onPick: () -> Unit,
 ) {
     Box(
@@ -2287,6 +2331,7 @@ private fun StartChoice(
             Column(Modifier.weight(1f)) {
                 Text(
                     label,
+                    style = labelStyle,
                     fontSize = 16.sp,
                     fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface,

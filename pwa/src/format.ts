@@ -58,13 +58,14 @@ export function faDecimal(value: number, decimals: number, pad = false): string 
 
 export const tomanOf = (rial: number): number => rial / 10;
 
+let fullAmounts = (): boolean => false;
+export const readFullAmountsFrom = (read: () => boolean): void => { fullAmounts = read; };
+
 /**
  * Whether figures are shown, and typed, in Rial rather than Toman (Format.kt showRial). Display
  * only: storage is Rial and the sums are Toman whatever this says. main.tsx points it at the
  * `showRial` pref, so it is read live and every screen that redraws after setPref follows it.
  */
-let fullAmounts = (): boolean => false;
-export const readFullAmountsFrom = (read: () => boolean): void => { fullAmounts = read; };
 let rialShown = (): boolean => false;
 export const readShowRialFrom = (read: () => boolean): void => { rialShown = read; };
 export const showRial = (): boolean => rialShown();
@@ -75,10 +76,17 @@ export const shownOf = (toman: number): number => (rialShown() ? toman * 10 : to
 /** A figure she typed, in her unit, back in Toman — shownOf undone. */
 export const tomanOfShown = (typed: number): number => (rialShown() ? typed / 10 : typed);
 
-/** «۳۰۰ میلیون» — a Toman figure in her unit (shownOf), the magnitude said out loud, truncated. */
+/** A Toman figure in the chosen unit and display format. */
 export function faCompact(toman: number, dec = 1, pad = false): string {
-  return fullAmounts() ? faNumber(shownOf(toman)) : faMagnitude(shownOf(toman), dec, pad);
+  return amountDigits(shownOf(toman), fullAmounts(), dec, pad);
 }
+
+const amountDigits = (value: number, full: boolean, dec = 1, pad = false): string =>
+  full ? faNumber(value) : faMagnitude(value, dec, pad);
+
+export const amountFormatFa = (full: boolean): string => full ? 'عدد کامل' : 'خلاصه';
+
+export const amountExampleFa = (full: boolean): string => `${amountDigits(shownOf(145_800), full)} ${moneyUnit()}`;
 
 /** faCompact for a figure that is not Toman — a dollar, which showRial must never multiply. */
 function faMagnitude(value: number, dec = 1, pad = false): string {
@@ -198,7 +206,7 @@ export function faHeld(amount: number, dec: number): string {
 }
 
 export function faRate(rate: number): string {
-  return rate >= 1_000_000 ? faMagnitude(rate) : faNumber(rate);
+  return rate >= 1_000_000 && !fullAmounts() ? faMagnitude(rate) : faNumber(rate);
 }
 
 /** «$۸۳۲»: "$" and digits as one LTR island, a magnitude word outside it — as faSignedParts. */
@@ -258,6 +266,13 @@ export function faSignedParts(toman: number, positive: boolean): [string, string
   const magnitude = at < 0 ? null : text.slice(at + 1);
   return [ltrFigure((positive ? '+' : '−') + digits), magnitude];
 }
+
+/** In the ledger, full figures put the currency where the magnitude used to be. */
+export function ledgerAmountParts(rial: number, positive: boolean): [string, string | null] {
+  const parts = faSignedParts(tomanOf(rial), positive);
+  return fullAmounts() ? [parts[0], moneyUnit()] : parts;
+}
+
 export function faSignedCompact(toman: number, positive: boolean): string {
   const [digits, magnitude] = faSignedParts(toman, positive);
   return magnitude == null ? digits : `${digits} ${magnitude}`;

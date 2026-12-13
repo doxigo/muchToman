@@ -282,13 +282,15 @@ internal fun HeroCard(
                     modifier = Modifier.padding(top = Space.s),
                 )
             }
-            Text(
-                "${faNumber(shownOf(total))} $moneyUnit",
-                fontSize = 13.sp,
-                fontFamily = ModamFigures,
-                color = Hero.muted,
-                modifier = Modifier.padding(top = Space.xs),
-            )
+            if (!fullAmounts) {
+                Text(
+                    "${faNumber(shownOf(total))} $moneyUnit",
+                    fontSize = 13.sp,
+                    fontFamily = ModamFigures,
+                    color = Hero.muted,
+                    modifier = Modifier.padding(top = Space.xs),
+                )
+            }
 
             when {
                 change != null -> {
@@ -345,7 +347,7 @@ private fun HeroTotal(total: Double, min: TextUnit, max: TextUnit, modifier: Mod
         BasicText(
             text = heroFigure(figure, Hero.accent),
             maxLines = 1,
-            autoSize = TextAutoSize.StepBased(minFontSize = min, maxFontSize = max),
+            autoSize = TextAutoSize.StepBased(minFontSize = amountMin(min), maxFontSize = max),
             style = figureStyle(Hero.accent, FontWeight.Black),
         )
     }

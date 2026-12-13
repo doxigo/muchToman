@@ -35,6 +35,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -117,6 +118,11 @@ fun figureStyle(color: Color, weight: FontWeight = FontWeight.ExtraBold) = TextS
     fontFeatureSettings = TABULAR,
     color = color,
 )
+
+/** A long grouped amount can outgrow the compact minimum. Only step below it to avoid clipping digits. */
+@Composable
+internal fun amountMin(compact: TextUnit): TextUnit =
+    if (fullAmounts) with(LocalDensity.current) { minOf(compact.value, 10.dp.toSp().value).sp } else compact
 
 internal fun heroFigure(figure: String, tone: Color): AnnotatedString =
     heroFigure(AnnotatedString(figure), tone)

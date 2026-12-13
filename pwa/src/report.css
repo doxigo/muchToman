@@ -126,7 +126,7 @@ button.rp-side:active { background: color-mix(in srgb, var(--on-surface) 6%, tra
 .rp-share { display: block; padding: var(--s) 0; border-radius: var(--r-field); }
 .rp-share-row { display: flex; align-items: center; }
 .rp-share-row > .disc, .rp-share-row > .member-face { margin-inline-end: var(--m); }
-.rp-share-name { flex: 1; min-width: 0; margin-inline-end: var(--s); color: var(--on-bg); }
+.rp-share-name { display: block; flex: 1; min-width: 0; margin-inline-end: var(--s); color: var(--on-bg); }
 .rp-share-amount { font-size: calc(14px * var(--text)); font-weight: 700; color: var(--on-surface-variant); white-space: nowrap; }
 .rp-share-usd { display: block; text-align: end; font-size: calc(11px * var(--text)); font-weight: 400; }
 .rp-share-pct { min-width: 36px; margin-inline-start: var(--s); font-size: calc(12px * var(--text)); font-weight: 700; color: var(--on-surface-variant); text-align: end; }

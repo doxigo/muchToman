@@ -1,9 +1,37 @@
 import { describe, expect, it } from 'vitest';
-import { adjustOutcomeFa, adjustedField, faChange, faCompact, faHeld, faScaledSigned, faNumber, faOrdinal, faShare, faSignedCompact, faSignedParts, faUsd, faWords, faWordsToman, fieldNumber, groupDigits, ltrFigure, moneyUnit, parseAmount, readFullAmountsFrom, readShowRialFrom, spokenFa, tomanOfShown } from '../src/format';
+import {
+  adjustOutcomeFa, adjustedField, amountExampleFa, faChange, faCompact, faHeld, faNumber, faOrdinal,
+  faRate, faScaledSigned, faShare, faSignedCompact, faSignedParts, faUsd, faWords, faWordsToman, fieldNumber,
+  groupDigits, ledgerAmountParts, ltrFigure, moneyUnit, parseAmount, readFullAmountsFrom, readShowRialFrom, spokenFa, tomanOfShown,
+} from '../src/format';
 import { rialToField, tomanFieldToRial } from '../src/installments';
 
 /** The phone's own FormatTest expectations, verbatim where they are literal. */
 describe('format', () => {
+  it('previews the ledger in either unit without changing the saved format', () => {
+    expect(amountExampleFa(false)).toBe('۱۴۵٫۸ هزار تومان');
+    expect(amountExampleFa(true)).toBe('۱۴۵٬۸۰۰ تومان');
+    expect(ledgerAmountParts(-1_458_009, false)).toEqual([ltrFigure('−۱۴۵٫۸'), 'هزار']);
+
+    readFullAmountsFrom(() => true);
+    try {
+      expect(ledgerAmountParts(-1_458_009, false)).toEqual([ltrFigure('−۱۴۵٬۸۰۰'), 'تومان']);
+      expect(faCompact(145_800.9, 2, true)).toBe('۱۴۵٬۸۰۰');
+      expect(faRate(180_000_000)).toBe('۱۸۰٬۰۰۰٬۰۰۰');
+
+      readShowRialFrom(() => true);
+      expect(amountExampleFa(false)).toBe('۱٫۴ میلیون ریال');
+      expect(amountExampleFa(true)).toBe('۱٬۴۵۸٬۰۰۰ ریال');
+      expect(ledgerAmountParts(1_458_009, true)).toEqual([ltrFigure('+۱٬۴۵۸٬۰۰۹'), 'ریال']);
+      expect(faUsd(1_458_000)).toBe(ltrFigure('$۱٬۴۵۸٬۰۰۰'));
+      readFullAmountsFrom(() => false);
+      expect(ledgerAmountParts(1_458_009, true)).toEqual([ltrFigure('+۱٫۴'), 'میلیون']);
+    } finally {
+      readShowRialFrom(() => false);
+      readFullAmountsFrom(() => false);
+    }
+  });
+
   it('shows all digits without changing the amount or rounding up', () => {
     readFullAmountsFrom(() => true);
     try {
