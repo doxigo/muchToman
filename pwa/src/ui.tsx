@@ -78,6 +78,19 @@ export function SignedFigure({ parts: [digits, word] }: { parts: [string, string
 export const amountMin = (compact: number): number =>
   pref('fullAmounts') ? Math.min(compact, 10 / (textSize() / 100)) : compact;
 
+/** Pixel rounding can leave the first estimate a few pixels too wide. Check the rendered line again. */
+export function fitSingleLine(el: HTMLElement, min: number, max: number, step = 1) {
+  let size = max;
+  el.style.fontSize = `calc(${size}px * var(--text))`;
+  const width = el.clientWidth;
+  if (!width) return;
+  while (size > min && el.scrollWidth > width) {
+    const estimate = Math.floor((size * width) / el.scrollWidth / step) * step;
+    size = Math.max(min, Math.min(size - step, estimate));
+    el.style.fontSize = `calc(${size}px * var(--text))`;
+  }
+}
+
 /** How loudly a pill speaks — Ui.kt's ButtonVoice. `armed` is only ever set by ArmedButton. */
 export type Voice = 'primary' | 'tonal' | 'hero' | 'danger' | 'armed';
 const VOICE_CLASS: Record<Voice, string> = { primary: ' primary', tonal: '', hero: ' hero-voice', danger: ' danger', armed: ' armed' };

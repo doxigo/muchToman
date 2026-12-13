@@ -35,7 +35,7 @@ import { PaidSection, usePaidDraft } from './paidUi';
 import { SettingCard } from './settings';
 import { RateTrend } from './rateTrend';
 import { pref, textSize, useData } from './state';
-import { AmountField, PillButton, Screen, SegmentedChoice, Sheet, SheetLabel, SheetTitle, TextField, amountMin, useChangedSinceOpen } from './ui';
+import { AmountField, PillButton, Screen, SegmentedChoice, Sheet, SheetLabel, SheetTitle, TextField, amountMin, fitSingleLine, useChangedSinceOpen } from './ui';
 import './home.css';
 
 // ---- shared row pieces ------------------------------------------------------------------------
@@ -54,11 +54,7 @@ export function useAutoSize<T extends HTMLElement>(max: number, min: number, tex
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const fit = () => {
-      el.style.fontSize = `calc(${max}px * var(--text))`;
-      const over = el.scrollWidth / Math.max(1, el.clientWidth);
-      el.style.fontSize = `calc(${over > 1.001 ? Math.max(min, Math.floor(max / over)) : max}px * var(--text))`;
-    };
+    const fit = () => fitSingleLine(el, min, max);
     fit();
     void document.fonts?.ready.then(fit);
     const watch = new ResizeObserver(fit);

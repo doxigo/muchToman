@@ -33,7 +33,7 @@ import type { CashFlowReport, CategoryWindow, Insight, MemberShare, PeriodReport
 import { CAT_UNCATEGORISED } from './rules';
 import { pref, rows, setPref, textSize } from './state';
 import { DayHeading, FilterCategoryChip, MemberFace, TimelineRow, openTxn, useTehranDay } from './timeline';
-import { ChipChoice, Panel, PillButton, PillToggle, Said, ScreenTitle, SegmentedChoice, Sheet, SheetLabel, SheetTitle, amountMin } from './ui';
+import { ChipChoice, Panel, PillButton, PillToggle, Said, ScreenTitle, SegmentedChoice, Sheet, SheetLabel, SheetTitle, amountMin, fitSingleLine } from './ui';
 
 // ─────────────────────────── small shared pieces ───────────────────────────
 
@@ -85,8 +85,7 @@ const spokenOf = (rial: number, rate: number | null): string =>
 /**
  * BasicText's autoSize: the largest size in [min, max] at which the text fits its box on
  * [lines] lines, measured — a figure that shrinks rather than wraps or ellipsises, which is the
- * rule every amount on this screen keeps. One line scales in one step (width is linear in the
- * size); two lines step down a pixel at a time.
+ * rule every amount on this screen keeps.
  */
 function Fit({ text, min, max, lines = 1, class: cls = '', color, spoken }: {
   /** What a screen reader says instead of [text] — "$" alone is read as punctuation or skipped. */
@@ -101,16 +100,22 @@ function Fit({ text, min, max, lines = 1, class: cls = '', color, spoken }: {
       // Hidden (another tab, the other report) measures nothing; it refits when shown.
       if (!el.clientWidth || el.clientWidth === width) return;
       width = el.clientWidth;
+      if (lines === 1) return fitSingleLine(el, min, max, 0.25);
       let size = max;
       el.style.fontSize = `calc(${size}px * var(--text))`;
-      if (lines === 1) {
-        if (el.scrollWidth > width) size = Math.max(min, Math.floor(((max * width) / el.scrollWidth) * 4) / 4);
-      } else {
-        while (size > min && (el.scrollWidth > width || el.scrollHeight > size * scale * 1.3 * lines + 1)) size--;
+      while (size > min && (el.scrollWidth > width || el.scrollHeight > size * scale * 1.3 * lines + 1)) {
+        size--;
+        el.style.fontSize = `calc(${size}px * var(--text))`;
       }
-      el.style.fontSize = `calc(${size}px * var(--text))`;
     };
     fit();
+    if (document.fonts?.status === 'loading') {
+      void document.fonts.ready.then(() => {
+        if (ref.current !== el) return;
+        width = -1;
+        fit();
+      });
+    }
     const watch = new ResizeObserver(fit);
     watch.observe(el);
     return () => watch.disconnect();
