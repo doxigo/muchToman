@@ -166,6 +166,8 @@ internal fun SettingsScreen(
     onBankChange: (String, Boolean) -> Unit,
     /** A bank she keeps by hand, and its balance in Toman — see [AppVm.addManualBank]. */
     onAddBank: (String, Double) -> Unit,
+    onAddNumber: (String, String) -> Unit,
+    loadSenders: suspend () -> List<SenderCandidate>?,
     onLockChange: (Boolean) -> Unit,
     onWidgetLockChange: (Boolean) -> Unit,
     /** The door to «دسته‌بندی‌ها», which is a room of its own rather than a strip here. */
@@ -258,6 +260,8 @@ internal fun SettingsScreen(
             onSmsChange = onSmsChange,
             onBankChange = onBankChange,
             onAddBank = onAddBank,
+            onAddNumber = onAddNumber,
+            loadSenders = loadSenders,
             onRescanInbox = onRescanInbox,
             onBack = { back() },
         )
@@ -1083,11 +1087,14 @@ private fun SmsPage(
     onSmsChange: (Boolean) -> Unit,
     onBankChange: (String, Boolean) -> Unit,
     onAddBank: (String, Double) -> Unit,
+    onAddNumber: (String, String) -> Unit,
+    loadSenders: suspend () -> List<SenderCandidate>?,
     onRescanInbox: () -> Unit,
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
     var addingBank by rememberSaveable { mutableStateOf(false) }
+    var pickingSender by remember { mutableStateOf(false) }
 
     // Whether this phone suspends the app hard enough to delay a bank message. Re-read when she
     // comes back rather than answered once: the button below leaves for Android's own settings,
@@ -1288,17 +1295,33 @@ private fun SmsPage(
             )
         }
 
-        if (smsEnabled && granted) {
+        if (reading) {
+            Spacer(Modifier.height(Space.xxl))
+            DoorRow(
+                title = ADD_BANK_SENDER,
+                subtitle = "اگه شماره‌ای رو نشناسیم، کافیه یه بار بانکش رو انتخاب کنی.",
+                glyph = CategoryGlyph.ENVELOPE,
+                shape = bandShape(0, 2),
+                divided = true,
+                enabled = true,
+                onClick = { pickingSender = true },
+            )
+            if (pickingSender) {
+                BankMessagesSheet(
+                    onAddNumber = onAddNumber,
+                    loadSenders = loadSenders,
+                    onDismiss = { pickingSender = false },
+                )
+            }
             // One tap, no confirm: it re-reads, it does not destroy — the subtitle says
             // exactly what it keeps, and the transient «در حال بازخوانی…» upstairs is the
             // receipt that the tap did something. See [AppVm.rescanInbox].
-            Spacer(Modifier.height(Space.xxl))
             DoorRow(
                 title = "بازخوانی همهٔ پیامک‌ها",
                 subtitle = "اگر پیامکی جا مونده یا از پشتیبان برگشتی، از اول می‌خونه؛ " +
                     "موجودی‌هایی که خودت نوشتی سر جاشون می‌مونن.",
                 glyph = CategoryGlyph.SWAP,
-                shape = bandShape(0, 1),
+                shape = bandShape(1, 2),
                 divided = false,
                 enabled = true,
                 onClick = onRescanInbox,

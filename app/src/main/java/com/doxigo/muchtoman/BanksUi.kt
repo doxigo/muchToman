@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
@@ -101,19 +102,48 @@ internal fun bankNote(state: UiState): String = bankCountNoteFa(
  * each, with the switch, the doubt and a foot of pills on every one, so a sheet she mostly opens to
  * read was four phones tall; the rows are a band, as the asset list they open from is.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun BankSheet(
     accounts: List<BankAccount>,
     discrepancies: Map<String, BalanceDiscrepancy>,
-    /** Whether anything reads her banks. Off, every account here is one she keeps by hand. */
-    reads: Boolean,
     disabled: Set<String>,
     onOpen: (String) -> Unit,
     onAddNumber: (String, String) -> Unit,
-    loadSenders: suspend () -> List<SenderCandidate>?,
-    onRescan: () -> Unit,
+    loadSenders: (suspend () -> List<SenderCandidate>?)?,
+    onRescan: (() -> Unit)?,
     onDismiss: () -> Unit,
+) {
+    BankMessagesSheet(
+        onAddNumber = onAddNumber,
+        loadSenders = loadSenders,
+        onDismiss = onDismiss,
+        onRescan = onRescan,
+    ) { now ->
+        itemsIndexed(accounts, key = { _, acc -> acc.key }) { i, acc ->
+            BankRow(
+                account = acc,
+                mismatch = acc.key in discrepancies,
+                off = acc.bank in disabled,
+                now = now,
+                shape = bandShape(i, accounts.size),
+                divided = i < accounts.size - 1,
+                onClick = { onOpen(acc.key) },
+            )
+        }
+    }
+}
+
+internal const val ADD_BANK_SENDER = "اضافه کردن شمارهٔ بانک از پیامک‌ها"
+
+/** Settings opens the picker directly, even before the first account exists. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun BankMessagesSheet(
+    onAddNumber: (String, String) -> Unit,
+    loadSenders: (suspend () -> List<SenderCandidate>?)?,
+    onDismiss: () -> Unit,
+    onRescan: (() -> Unit)? = null,
+    accountRows: (LazyListScope.(now: Long) -> Unit)? = null,
 ) {
     val guard = remember { SheetGuard() }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = guard::allows)
@@ -122,14 +152,15 @@ internal fun BankSheet(
     val now = rememberNow()
     // The picker reads the inbox only once she opens it; null afterwards means the app may not
     // read messages at all.
-    var picking by remember { mutableStateOf(false) }
-    var reading by remember { mutableStateOf(false) }
+    var pickerRequested by remember { mutableStateOf(accountRows == null) }
+    val picking = pickerRequested && loadSenders != null
+    var reading by remember { mutableStateOf(true) }
     var found by remember { mutableStateOf<List<SenderCandidate>?>(null) }
     // A bank named on a card but not yet added: the one thing here a stray close would lose.
     val named = remember { mutableStateMapOf<String, Bank>() }
     LaunchedEffect(picking) {
         if (!picking) return@LaunchedEffect
-        found = loadSenders()
+        found = loadSenders?.invoke()
         reading = false
     }
 
@@ -149,28 +180,13 @@ internal fun BankSheet(
                 .navigationBarsPadding()
                 .padding(horizontal = Space.xl),
         ) {
-            SheetTitle("حساب‌های بانکی")
+            SheetTitle(if (accountRows == null) "شماره‌های بانک" else "حساب‌های بانکی")
 
             LazyColumn(
                 contentPadding = PaddingValues(top = Space.l, bottom = Space.xxl),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                itemsIndexed(accounts, key = { _, acc -> acc.key }) { i, acc ->
-                    BankRow(
-                        account = acc,
-                        mismatch = acc.key in discrepancies,
-                        off = acc.bank in disabled,
-                        now = now,
-                        shape = bandShape(i, accounts.size),
-                        divided = i < accounts.size - 1,
-                        onClick = { onOpen(acc.key) },
-                    )
-                }
-
-                // Everything below works on her messages, and while nothing reads them every row
-                // above is a bank she keeps by hand: a number to add or an inbox to re-read would
-                // be tools for something she said no to.
-                if (!reads) return@LazyColumn
+                accountRows?.invoke(this, now)
 
                 // A bank that starts sending from a new number simply freezes, which looks like a
                 // reading bug. The picker lists every unknown sender whose messages would be read,
@@ -211,6 +227,7 @@ internal fun BankSheet(
                     }
                 }
 
+                if (onRescan == null) return@LazyColumn
                 // Two acts on the whole list, not on the row above them, so they are the act band
                 // a section's air under it (DESIGN.md § Actions): two grey slabs stacked there read
                 // as a commit and its way out, and this sheet has neither.
@@ -220,9 +237,8 @@ internal fun BankSheet(
                 item {
                     SheetActs(
                         listOfNotNull(
-                            Act("اضافه کردن شمارهٔ بانک از پیامک‌ها", ActGlyph.MAIL) {
-                                picking = true; reading = true
-                            }.takeIf { !picking },
+                            Act(ADD_BANK_SENDER, ActGlyph.MAIL) { pickerRequested = true }
+                                .takeIf { loadSenders != null && !picking },
                             Act(
                                 "دوباره خوندن همه پیامک‌ها",
                                 ActGlyph.REFRESH,

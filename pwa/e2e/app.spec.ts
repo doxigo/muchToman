@@ -622,6 +622,9 @@ test('two messages pasted as one are refused on the paste sheet', async ({ page 
 test("a shortcut's bundle is filed under each sender's bank without the sheet, once, and only with this browser's key", async ({ page }) => {
   const bundle = [
     `#muchtoman 6104\n${corpus('mellat.json', 'mellat-6104-withdrawal-with-balance')}`,
+    // Exercise Dima's sender lookup with known Mellat bodies.
+    `#muchtoman +9815560001\n${corpus('mellat.json', 'mellat-glued-labels-no-unit')}`,
+    `#muchtoman +98500092000\n${corpus('mellat.json', 'mellat-6104-interest-deposit')}`,
     `#muchtoman 98700719\n${corpus('saderat.json', 'saderat-paya-deposit-trailing-plus')}`,
     `#muchtoman 0999 992 0000\n${corpus('rejected.json', 'rejected-otp-from-a-real-bank-number')}`,
   ].join('\n');
@@ -634,7 +637,7 @@ test("a shortcut's bundle is filed under each sender's bank without the sheet, o
   const address = await shortcutAddress(page);
   // Every sender known: the Shortcut runs on its own, so nothing waits for a tap.
   await page.goto(`${address}${encodeURIComponent(bundle)}`);
-  await expect(page.getByRole('status')).toContainText('۲ پیامک ثبت شد');
+  await expect(page.getByRole('status')).toContainText('۴ پیامک ثبت شد');
   await expect(sheet).toHaveCount(0);
   await page.goto(`${address}${encodeURIComponent(bundle)}`);
   await expect(page.getByRole('status')).toContainText('پیامک تازه‌ای نبود');
@@ -656,6 +659,15 @@ test("a sender no table knows is asked once, then filed like the rest", async ({
   await page.goto(`${await shortcutAddress(page)}${encodeURIComponent(next)}`);
   await expect(page.getByRole('status')).toContainText('۱ پیامک ثبت شد');
   await expect(sheet).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'تنظیمات' }).click();
+  await page.getByRole('button', { name: 'پیامک‌های بانک' }).click();
+  await page.getByRole('button', { name: /^شماره‌های بانک در میان‌بر/ }).click();
+  const guide = page.getByRole('dialog', { name: 'پیامک‌ها خودکار' });
+  await expect(guide.locator('.detail-row').filter({ hasText: 'Bankino' })).toContainText('بانک ملت');
+  await guide.getByText('بستن', { exact: true }).click();
+  await expect(guide).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'پیامک‌های بانک' })).toBeVisible();
 });
 
 test('a budget counts this month against its cap', async ({ page }) => {

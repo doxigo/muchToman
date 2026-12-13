@@ -247,6 +247,15 @@ describe('the sender table', () => {
     expect(BANKS.map(({ name, fa, numbers }) => ({ name, fa, numbers: [...numbers] }))).toEqual(android);
   });
 
+  it('files the two reported Dima senders under Mellat', () => {
+    for (const sender of ['+9815560001', '+98500092000', '+۹۸ ۱۵۵۶ ۰۰۰۱', '98 5000 92000']) {
+      expect(bankOf(sender), sender).toBe('MELLAT');
+    }
+    for (const sender of ['+9815560002', '+98500092001', '15560001', '500092000']) {
+      expect(bankOf(sender), sender).toBeNull();
+    }
+  });
+
   it('names the bank of every corpus sender it lists, however the carrier writes it, and no stranger', () => {
     let named = 0;
     for (const c of cases()) {

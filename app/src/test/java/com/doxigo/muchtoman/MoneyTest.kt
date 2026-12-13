@@ -552,6 +552,16 @@ class MoneyTest {
     }
 
     @Test
+    fun `Dima uses two reported Mellat senders`() {
+        for (sender in listOf("+9815560001", "+98500092000", "+۹۸ ۱۵۵۶ ۰۰۰۱", "98 5000 92000")) {
+            assertEquals(sender, Bank.MELLAT, bankOf(sender))
+        }
+        for (sender in listOf("+9815560002", "+98500092001", "15560001", "500092000")) {
+            assertNull(sender, bankOf(sender))
+        }
+    }
+
+    @Test
     fun `ayandeh senders are not trusted as another bank`() {
         assertNull(bankOf("AyandehBank"))
         assertNull(bankOf("+98700745"))

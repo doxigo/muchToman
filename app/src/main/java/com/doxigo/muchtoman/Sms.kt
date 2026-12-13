@@ -54,7 +54,7 @@ enum class Bank(val fa: String, val numbers: List<String>) {
     PARSIAN("بانک پارسیان", listOf("PARSIANBANK", "+98300054", "+98300055", "+9850001099")),
     // Saman, Mellat and Melli each also send from the four digits their own cards start with —
     // 6219, 6104, 6037. Four digits is shorter than any mobile line, so each matches itself.
-    MELLAT("بانک ملت", listOf("Bank Mellat", "6104")),
+    MELLAT("بانک ملت", listOf("Bank Mellat", "6104", "+9815560001", "+98500092000")),
     // Melli's other line is a ten-digit number out of the same 98300094… block Saderat's is in,
     // one digit apart from it — so it is listed whole, and senderKey folds the +98…/98…/0…
     // forms of it onto one key without either bank reaching the other's.

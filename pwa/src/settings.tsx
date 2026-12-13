@@ -395,6 +395,8 @@ function SmsPage() {
       <Band>
         <DoorRow title="چسباندن پیامک بانک" subtitle="مرورگر پیامک‌ها رو نمی‌خونه؛ متن پیامک بانک رو کپی کن و اینجا بچسبون."
           glyph="ENVELOPE" onClick={() => openSheet('pasteSms')} />
+        <DoorRow title="شماره‌های بانک در میان‌بر" subtitle="اگه شماره‌ای رو نشناسیم، کافیه یه بار بانکش رو انتخاب کنی."
+          glyph="TRAY" onClick={() => openSheet('pasteShortcut', { fromSettings: true })} />
       </Band>
       <Note>{`پیامک‌های ${watched} فقط روی همین گوشی خونده می‌شن و جایی فرستاده نمی‌شن.`}</Note>
       <p class="set-note" style={{ paddingTop: 'var(--xl)' }}>

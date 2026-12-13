@@ -29,7 +29,7 @@ export const BANKS: readonly Bank[] = [
   { name: 'SADERAT', fa: 'بانک صادرات', numbers: ['+98 9870 0719', '98700719', '+98 983 000 9419', 'BankSaderat'] },
   { name: 'RESALAT', fa: 'بانک رسالت', numbers: ['ResalatBank'] },
   { name: 'PARSIAN', fa: 'بانک پارسیان', numbers: ['PARSIANBANK', '+98300054', '+98300055', '+9850001099'] },
-  { name: 'MELLAT', fa: 'بانک ملت', numbers: ['Bank Mellat', '6104'] },
+  { name: 'MELLAT', fa: 'بانک ملت', numbers: ['Bank Mellat', '6104', '+9815560001', '+98500092000'] },
   { name: 'MELLI', fa: 'بانک ملی ایران', numbers: ['6037', '09830009417', '+98700717'] },
   { name: 'DEY', fa: 'بانک دی', numbers: ['Day Bank', 'DayBank', '+982000266', '+982000766'] },
   { name: 'TEJARAT', fa: 'بانک تجارت', numbers: ['TejaratBank'] },

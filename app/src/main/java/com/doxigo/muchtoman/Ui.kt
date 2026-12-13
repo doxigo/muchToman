@@ -777,6 +777,8 @@ private fun AppScreens(
             onSmsChange = vm::setSmsEnabled,
             onBankChange = vm::setBankEnabled,
             onAddBank = vm::addManualBank,
+            onAddNumber = vm::addBankNumber,
+            loadSenders = vm::loadSenderCandidates,
             onLockChange = { on ->
                 // Confirm identity before arming it, so the lock is never switched on by
                 // someone who could not then get back in.
@@ -1639,12 +1641,11 @@ private fun AppScreens(
         BankSheet(
             accounts = countedBankAccounts(state.bankAccounts, state.smsEnabled, state.notified),
             discrepancies = state.ledger.discrepancies,
-            reads = state.readsBanks,
             disabled = state.disabledBanks,
             onOpen = { key -> banks = false; bankPage = key },
             onAddNumber = vm::addBankNumber,
-            loadSenders = vm::loadSenderCandidates,
-            onRescan = vm::rescanInbox,
+            loadSenders = if (state.smsEnabled && canReadSms(context)) vm::loadSenderCandidates else null,
+            onRescan = if (state.readsBanks) vm::rescanInbox else null,
             onDismiss = { banks = false },
         )
     }

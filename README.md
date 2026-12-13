@@ -159,7 +159,7 @@ or header, never words in the body.
 | Bank Saderat | `+98 9870 0719`, `98700719`, `+98 983 000 9419`, `BankSaderat` |
 | Resalat Bank | `ResalatBank` |
 | Parsian Bank | `PARSIANBANK`, `+98300054`, `+98300055`, `+9850001099` |
-| Bank Mellat | `Bank Mellat`, `6104` |
+| Bank Mellat | `Bank Mellat`, `6104`, `+9815560001` and `+98500092000` (Dima) |
 | Bank Melli Iran | `6037`, `09830009417`, `+98700717` |
 | Day Bank | `Day Bank`, `DayBank`, `+982000266`, `+982000766` |
 | Tejarat Bank | `TejaratBank` |
@@ -184,8 +184,11 @@ again. Other banks' app notifications are not read.
 
 <img src="docs/screenshots/banks.png" width="280">
 
-If a bank starts sending from a new shortcode, the bank accounts sheet lists every unknown sender
-whose messages carry an amount. You say which bank it is, and it's added on that phone only.
+On Android, enable bank SMS reading in Settings → پیامک‌های بانک. If a bank sends from a new
+number, tap «اضافه کردن شمارهٔ بانک از پیامک‌ها» there or under «حساب‌های بانکی». Choose the bank
+for an unknown sender whose recent messages contain a recognizable transaction or balance.
+The choice stays on this phone. To pick up older messages from newly supported numbers after
+an update, tap «بازخوانی همهٔ پیامک‌ها» in the same settings.
 
 ## Install
 

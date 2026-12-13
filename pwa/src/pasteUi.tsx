@@ -223,7 +223,7 @@ const En = ({ children }: { children: string }) => <bdi class="ios">{children}</
  * message lands. The labels are Shortcuts' English ones; what differs between iOS versions is said,
  * not promised.
  */
-function ShortcutSheet({ text = '' }: { text?: string }) {
+function ShortcutSheet({ text = '', fromSettings = false }: { text?: string; fromSettings?: boolean }) {
   // This browser's key, made the first time the guide shows the address that carries it. A page
   // opening `#paste=` cannot know it. Kept out of backups (backup.ts LOCAL_PREFS): restored in
   // another browser it is a key that browser's Shortcut never carries.
@@ -301,7 +301,9 @@ function ShortcutSheet({ text = '' }: { text?: string }) {
       )}
 
       <div class="sheet-actions">
-        <PillButton label="برگرد به چسباندن" voice="primary" block onClick={() => openSheet('pasteSms', { text })} />
+        {fromSettings
+          ? <PillButton label="بستن" voice="primary" block onClick={closeSheet} />
+          : <PillButton label="برگرد به چسباندن" voice="primary" block onClick={() => openSheet('pasteSms', { text })} />}
       </div>
     </Sheet>
   );
