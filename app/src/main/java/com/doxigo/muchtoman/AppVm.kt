@@ -752,10 +752,6 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         updateTotalWidget(getApplication())
     }
 
-    var refundLinks: String
-        get() = store.refundLinks
-        set(value) { store.refundLinks = value }
-
     fun setFullAmounts(on: Boolean) {
         store.fullAmounts = on
         updateTotalWidget(getApplication())

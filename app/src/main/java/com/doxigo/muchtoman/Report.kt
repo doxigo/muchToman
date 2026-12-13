@@ -180,7 +180,6 @@ fun ReportScreen(
     /** Whether every figure on both reports reads in dollars — [Store.reportUsd]. */
     inUsd: Boolean = false,
     onUsd: (Boolean) -> Unit = {},
-    analysisState: UiState? = null,
 ) {
     val modes = reportModes
     // The lite edition is handed CASH_FLOW by any caller that does not know which build it is
@@ -192,11 +191,6 @@ fun ReportScreen(
     // reader's place in a screen she never left.
     val cashScroll = rememberScrollState()
     val assetScroll = rememberScrollState()
-    var exploring by rememberSaveable { mutableStateOf(false) }
-    if (exploring && analysisState != null) {
-        AnalysisScreen(analysisState, shown, bottomInset, onOpenEntry) { exploring = false }
-        return
-    }
 
     Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
         Column(
@@ -251,13 +245,6 @@ fun ReportScreen(
             // to sit under, because then what is above is the 28sp heading, and a heading owns
             // more room beneath it than a control does.
             Spacer(Modifier.height(if (modes.size > 1) Space.m else Space.l))
-            if (analysisState != null) {
-                PillButton(
-                    if (shown == ReportMode.ASSETS) "تغییر دارایی و قدرت خرید" else "پیش‌بینی ۳۰ روزه و بررسی خرج‌ها",
-                    { exploring = true }, Modifier.fillMaxWidth(),
-                )
-                Spacer(Modifier.height(Space.m))
-            }
 
             when (shown) {
                 ReportMode.CASH_FLOW -> CashFlowReportContent(

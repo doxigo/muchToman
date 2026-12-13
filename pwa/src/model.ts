@@ -312,8 +312,6 @@ export interface Prefs {
   /** Figures shown and typed in Rial rather than Toman (format.ts showRial). Hers, so backed up. */
   showRial: boolean;
   fullAmounts: boolean;
-  analysisSettings: string;
-  refundLinks: string;
   /** Which lines this browser already said (quips.ts pickQuip) — a mark, kept out of backups. */
   quipsSeen: string[];
   /** The spend the quiet note last asked about (quips.ts quietDays) — a mark too. */
@@ -379,8 +377,6 @@ export const PREF_DEFAULTS: Prefs = {
   quipTone: 'WITTY',
   showRial: false,
   fullAmounts: false,
-  analysisSettings: '',
-  refundLinks: '',
   quipsSeen: [],
   quietMark: 0,
   lastBackupAt: 0,

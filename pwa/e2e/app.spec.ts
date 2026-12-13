@@ -88,6 +88,21 @@ test('first run asks once, then lands on خانه with the five tabs', async ({ 
   await expect(page.getByRole('heading', { name: 'قبل از شروع' })).toHaveCount(0);
 });
 
+test('گزارش switches directly between cash flow and asset history', async ({ page }) => {
+  await onboard(page);
+  await page.getByRole('tab', { name: 'گزارش' }).click();
+  const cash = page.getByRole('radio', { name: 'دخل و خرج', exact: true });
+  await expect(cash).toBeChecked();
+  await expect(page.getByRole('button', { name: 'ماه قبل', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: /پیش‌بینی ۳۰ روزه/ })).toHaveCount(0);
+  await page.getByRole('radio', { name: 'دارایی', exact: true }).click();
+  await expect(page.getByText('از امروز هر روز یک نقطه ثبت می‌شه و نمودار کم‌کم کامل می‌شه.')).toBeVisible();
+  await expect(page.getByRole('button', { name: /تغییر دارایی و قدرت خرید/ })).toHaveCount(0);
+  await cash.click();
+  await expect(cash).toBeChecked();
+  await expect(page.getByRole('button', { name: 'ماه قبل', exact: true })).toBeVisible();
+});
+
 test('دارایی opens on its own title line, and the pill beside it adds', async ({ page }) => {
   await onboard(page);
   await page.getByRole('tab', { name: 'دارایی' }).click();
@@ -156,6 +171,7 @@ test('a wanted thing is added from آینده and priced there, then bought into
   await sheet.getByRole('textbox', { name: /^چند .* می‌خوای؟$/ }).pressSequentially('500');
   // 500 dollars at the fixture's 60,000.
   await expect(sheet.getByText('یعنی ۳۰ میلیون تومان')).toBeVisible();
+  await expect(sheet.getByRole('button', { name: 'اگه امروز بخرمش چی؟' })).toHaveCount(0);
   await sheet.getByRole('textbox', { name: 'اسم دلخواه' }).fill('سفر');
   await sheet.getByRole('button', { name: 'ذخیره', exact: true }).click();
   await expect(sheet).toHaveCount(0);
@@ -386,6 +402,7 @@ test('a manual transaction is filed, opened, deleted and brought back', async ({
   await row.click();
   await expect(page.getByRole('heading', { level: 1, name: 'میوه‌فروشی' })).toBeVisible();
   await expect(page.getByText('دویست و پنجاه هزار تومان')).toBeVisible();
+  await expect(page.getByText('برگشت پول', { exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'حذف این تراکنش' }).click();
   await page.getByRole('button', { name: 'مطمئنی؟ برای حذف دوباره بزن' }).click();
   await expect(page.getByRole('status')).toContainText('تراکنش پاک شد');
@@ -1136,25 +1153,6 @@ test('ledger search narrows and restores rows with Persian letters and both digi
     await field.fill(q);
     await expect(row).toBeVisible();
   }
-});
-
-test('a refund reduces the linked purchase once and can be unlinked', async ({ page }) => {
-  await onboard(page);
-  await addManual(page, '250000', 'میوه‌فروشی', 'خواربار');
-  await page.getByRole('button', { name: 'تراکنش دستی' }).click();
-  const txn = page.getByRole('dialog', { name: 'تراکنش دستی' });
-  await txn.getByRole('radio', { name: 'دخل' }).click();
-  await txn.getByRole('textbox', { name: 'مبلغ به تومان' }).pressSequentially('60000');
-  await txn.getByRole('button', { name: 'حقوق', exact: true }).click();
-  await txn.getByRole('button', { name: 'ثبت تراکنش' }).click();
-  await expect(txn).toHaveCount(0);
-  await page.getByRole('tab', { name: 'دفتر' }).click();
-  await page.getByRole('button').filter({ hasText: 'میوه‌فروشی' }).click();
-  await page.getByRole('button', { name: 'انتخاب واریزی برگشتی' }).click();
-  await page.getByRole('button', { name: 'برای این خرید بود' }).click();
-  await expect(page.getByText('خرج خالص این خرید ۱۹۰٬۰۰۰ تومان')).toBeVisible();
-  await page.getByRole('button', { name: 'برداشتن ارتباط' }).click();
-  await expect(page.getByText(/خرج خالص این خرید/)).toHaveCount(0);
 });
 
 test('بازخورد keeps a failed draft, then replaces the form on success', async ({ context, page }) => {

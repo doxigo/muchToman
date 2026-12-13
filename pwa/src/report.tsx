@@ -8,7 +8,6 @@
  * anything else on it, and what she reads is what the tests assert.
  */
 import './report.css';
-import './analysisUi';
 import type { ComponentChildren } from 'preact';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { KIND_FA, compositionByKind } from './catalog';
@@ -224,10 +223,6 @@ function ReportScreen() {
           )}
         </div>
         <SegmentedChoice options={MODES} selected={at.mode} label={(m) => MODE_FA[m]} onSelect={onMode} />
-        <div class="rp-m analysis-door">
-          <PillButton label={at.mode === 'ASSETS' ? 'تغییر دارایی و قدرت خرید' : 'پیش‌بینی ۳۰ روزه و بررسی خرج‌ها'}
-            onClick={() => openPage('analysis', { assets: at.mode === 'ASSETS' })} />
-        </div>
       </div>
       <div class="rp-scroll" ref={scroller}>
         {at.mode === 'CASH_FLOW'

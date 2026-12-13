@@ -78,6 +78,16 @@ class ExportTest {
     }
 
     @Test
+    fun `a retired preference does not invalidate the rest of a backup`() {
+        val current = samplePayload()
+        val older = current.copy(prefs = current.prefs + ("retiredSetting" to BackupPref("s", "{}")))
+        val opened = openBackup(seal(older), "قند و نبات").payload
+        val staged = decodeBackupPrefs(encodeBackupPrefs(opened.prefs))
+        assertEquals(current.prefs, staged.filterKeys { it in EXPORTED_PREFS })
+        assertEquals(current.durableDbB64, opened.durableDbB64)
+    }
+
+    @Test
     fun `the shipped parameters work end to end`() {
         // The real 600k rounds, once: a backup made with defaults must open with defaults.
         val sealed = sealBackup(samplePayload(), "شش کاراکتر", 1L, 1)
@@ -297,7 +307,7 @@ class ExportTest {
                 // The voice she chose for her notes is hers; which lines this phone said is not.
                 "quipTone",
                 // Toman or Rial is how she reads every figure; left behind, a restored phone quietly reverts.
-                "showRial", "fullAmounts", "analysisSettings", "refundLinks",
+                "showRial", "fullAmounts",
                 // So is the size she reads it at.
                 "textSize",
                 // «می‌خوام بخرم»: her list, which nothing could fetch back.

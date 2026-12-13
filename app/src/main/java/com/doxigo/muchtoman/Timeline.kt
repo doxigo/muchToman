@@ -1475,9 +1475,6 @@ internal fun txnTitleFa(txn: Txn): String = txn.merchant.ifBlank {
 @Composable
 fun TransactionScreen(
     entry: LedgerEntry,
-    refundEntries: List<LedgerEntry> = emptyList(),
-    refundLinks: String = "",
-    onRefundLinks: ((String) -> Unit)? = null,
     categories: List<Category>,
     onCategorise: (LedgerEntry, String, Boolean) -> Unit,
     onLoadSource: suspend (LedgerEntry) -> String,
@@ -1680,16 +1677,6 @@ fun TransactionScreen(
                         SectionHeading("یادداشت")
                         Spacer(Modifier.height(Space.m))
                         NoteField(entry, onNote, notes, chosen)
-                    }
-                }
-            }
-
-            if (onRefundLinks != null && isPurchase(entry)) {
-                item(key = "refunds") {
-                    Column(gutter) {
-                        Spacer(Modifier.height(Space.xxl))
-                        SectionHeading("برگشت پول")
-                        RefundPanel(entry, refundEntries, refundLinks, onRefundLinks)
                     }
                 }
             }

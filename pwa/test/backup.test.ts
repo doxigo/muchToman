@@ -113,6 +113,16 @@ describe('the .mtbak envelope', () => {
     expect((await openBackup(file, 'secret-1')).payload).toEqual(payload);
   });
 
+  it('restores a 1.5.4 transfer without importing its retired preferences', async () => {
+    const prefs = { ...payload.prefs, fullAmounts: true, analysisSettings: 'old', refundLinks: 'old' };
+    const portable = { ...payload, prefs };
+    const file = await sealBackup({ durableDbB64: 'ZGI=', portable }, 'secret-1', 42, 1050400, ROUNDS);
+    const current = { prefs: { name: '', refundLinks: 'local' }, tables: {} };
+    const restored = restoredSnapshot((await openBackup(file, 'secret-1')).payload, current);
+    expect(restored.prefs).toEqual({ ...payload.prefs, fullAmounts: true, refundLinks: 'local' });
+    expect(restored.tables.sources).toEqual(payload.tables.sources);
+  });
+
   it('keeps forgotten Android accounts out of the total even when an old anchor remains', async () => {
     const portable = { pwa: 1, prefs: {}, accountKeys: [], tables: { anchors: [
       { id: 'old', accountId: 'SAMAN', at: 1, balanceRial: 987, deleted: false },

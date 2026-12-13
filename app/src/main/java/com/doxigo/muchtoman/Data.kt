@@ -1354,14 +1354,6 @@ class Store(context: Context) {
             com.doxigo.muchtoman.fullAmounts = value
         }
 
-    var analysisSettings: String
-        get() = prefs.getString("analysisSettings", "").orEmpty()
-        set(value) { prefs.edit { putString("analysisSettings", value) } }
-
-    var refundLinks: String
-        get() = prefs.getString("refundLinks", "").orEmpty()
-        set(value) { prefs.edit { putString("refundLinks", value) } }
-
     /** Figures in Rial rather than Toman — see the top-level [com.doxigo.muchtoman.showRial] it drives. Hers, so exported. */
     var showRial: Boolean
         get() = prefs.getBoolean("showRial", false)
@@ -1656,7 +1648,7 @@ val EXPORTED_PREFS: List<String> = listOf(
     "seenSms", "smsScannedTo", "smsSchema", "smsFoldNeedsRefresh", "extraBankNumbers",
     "name", "themeMode", "lockEnabled", "widgetLock", "onboarded", "smsEnabled",
     "dismissedUpdate", "reportExcluded", "ledgerStartsOn", "installmentReminder", "loans", "notifyScannedTo",
-    "quipTone", "showRial", "fullAmounts", "analysisSettings", "refundLinks", "textSize", "wanted", "dailySummary",
+    "quipTone", "showRial", "fullAmounts", "textSize", "wanted", "dailySummary",
 )
 
 /**

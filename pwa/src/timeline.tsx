@@ -8,7 +8,6 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import './timeline.css';
-import { isPurchase, RefundPanel } from './refunds';
 import { bankOfKey, useLedger, ledger } from './derived';
 import type { LedgerView } from './derived';
 import { categoriseAll, categorise, deleteTxn, learnSimilarNow, restoreTxn, setNote } from './ledger';
@@ -1035,10 +1034,6 @@ function TransactionBody({ entry, view }: { entry: LedgerEntry; view: LedgerView
       <SectionHeading>یادداشت</SectionHeading>
       <div style={{ marginTop: 'var(--m)' }}><NoteField entry={entry} notes={view.notes} categoryId={chosen} /></div>
 
-      {isPurchase(entry) && <>
-        <SectionHeading>برگشت پول</SectionHeading>
-        <RefundPanel purchase={entry} entries={view.entries} />
-      </>}
       <SectionHeading>جزئیات</SectionHeading>
       <div style={{ marginTop: 'var(--m)' }}><DetailsPanel details={transactionDetails(entry)} /></div>
 

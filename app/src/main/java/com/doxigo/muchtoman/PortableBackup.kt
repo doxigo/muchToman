@@ -38,8 +38,6 @@ internal fun browserCopy(db: SQLiteDatabase, store: Store, notified: Boolean): J
         put("textSize", store.textSize)
         put("showRial", store.showRial)
         put("fullAmounts", store.fullAmounts)
-        put("analysisSettings", store.analysisSettings)
-        put("refundLinks", store.refundLinks)
         put("quipTone", store.quipTone.name)
         put("ledgerStartsOn", store.ledgerStartsOn)
         put("installmentReminder", store.installmentReminder)

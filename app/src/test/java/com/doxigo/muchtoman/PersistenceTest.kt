@@ -320,6 +320,21 @@ class PersistenceTest {
     }
 
     @Test
+    fun `retired preferences in a 1_5_4 backup stay local while active settings restore`() {
+        val prefs = context.getSharedPreferences("muchtoman", 0)
+        prefs.edit().putString("refundLinks", "local").commit()
+        applyRestoredPrefs(context, mapOf(
+            "analysisSettings" to BackupPref("s", "old"),
+            "refundLinks" to BackupPref("s", "old"),
+            "fullAmounts" to BackupPref("b", "true"),
+        ))
+        assertTrue(prefs.getBoolean("fullAmounts", false))
+        assertFalse(prefs.contains("analysisSettings"))
+        assertEquals("local", prefs.getString("refundLinks", null))
+        assertFalse("refundLinks" in exportablePrefs(context))
+    }
+
+    @Test
     fun `per-asset rates are empty on an older phone and ride the backup`() {
         val prefs = context.getSharedPreferences("muchtoman", 0)
         prefs.edit().putString("rateHistory", """{"100":90000.0}""").commit()

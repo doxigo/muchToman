@@ -80,27 +80,6 @@ class ReviewRegressionTest {
         assertFalse(backupReminderDue(false, now, now, holdsCodes = true))
     }
 
-    private fun entry(id: String, rial: Long, day: Long = 2L) = LedgerEntry(
-        manualToRow(ManualTxn(id, day, day, rial, createdAt = 1, updatedAt = 1)),
-        "", "", 0, false, false, false,
-    )
-
-    @Test
-    fun partialRefundsCannotDoubleCountOrExceedThePurchase() {
-        val expense = entry("p", -100)
-        val rows = listOf(
-            entry("a", 30), entry("b", 70), entry("large", 71), entry("old", 2, day = 1),
-            entry("dup", 1).copy(duplicate = true), entry("move", 1).copy(transfer = true),
-            entry("theirs", 1).copy(ownerMemberId = "other"), entry("taken", 10),
-        )
-        val links = mapOf("m:a" to "m:p", "m:taken" to "m:other")
-        val partial = refundsFor(expense, rows, links)
-        assertEquals(70L, partial.netRial)
-        assertEquals(listOf("m:b"), partial.available.map { it.txn.ref })
-        assertEquals(0L, refundsFor(expense, rows, links + ("m:b" to "m:p")).netRial)
-        assertEquals(100L, refundsFor(expense, rows, emptyMap()).netRial)
-    }
-
     @Test
     fun fullAmountsTruncateInTheChosenUnit() {
         val original = fullAmounts

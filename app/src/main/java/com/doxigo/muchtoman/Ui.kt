@@ -804,9 +804,6 @@ private fun AppScreens(
             BackHandler { transactionRef = null }
             TransactionScreen(
                 entry = entry,
-                refundEntries = state.ledger.entries,
-                refundLinks = vm.refundLinks,
-                onRefundLinks = { vm.refundLinks = it },
                 categories = state.ledger.categories,
                 onCategorise = vm::categorise,
                 onLoadSource = vm::sourceOf,
@@ -1207,7 +1204,6 @@ private fun AppScreens(
         screens.SaveableStateProvider(Tab.REPORT) {
           WidthCap {
             ReportScreen(
-              analysisState = state,
               history = state.history,
               current = state.totals.toman,
               composition = composition,
@@ -1682,7 +1678,6 @@ private fun AppScreens(
         val type = resolveType(typeId, dynamicTypes)
         WantedSheet(
             id = id,
-            analysisState = state,
             type = type,
             item = item,
             rate = effective[typeId],
