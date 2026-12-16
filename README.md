@@ -6,9 +6,10 @@ An Android app that shows what all your money adds up to in Toman, and where it 
 filled from bank SMS, budgets, savings goals, installments and loans, for one person or, if you choose,
 the whole family.
 
-<a href="https://cafebazaar.ir/app/com.doxigo.muchtoman"><img src="docs/bazaar.svg" alt="Download from Cafe Bazaar" height="56"></a>
+<a href="https://cafebazaar.ir/app/com.doxigo.muchtoman"><img src="docs/bazaar.svg" alt="Download from Cafe Bazaar" height="56" align="middle"></a>
+<a href="https://myket.ir/app/com.doxigo.muchtoman"><img src="docs/myket-en.svg" alt="Get it on Myket" height="65" align="middle"></a>
 
-Get it from [Cafe Bazaar](https://cafebazaar.ir/app/com.doxigo.muchtoman) or as an APK from
+Get it from [Cafe Bazaar](https://cafebazaar.ir/app/com.doxigo.muchtoman) or [Myket](https://myket.ir/app/com.doxigo.muchtoman), or as an APK from
 [Releases](https://github.com/doxigo/muchToman/releases); on an iPhone, open <https://sync.muchtoman.com> and
 add it to the Home Screen. [Install](#install) has the details.
 
@@ -193,7 +194,8 @@ an update, tap «بازخوانی همهٔ پیامک‌ها» in the same setti
 
 ## Install
 
-The full app is on [Cafe Bazaar](https://cafebazaar.ir/app/com.doxigo.muchtoman), which keeps it up to date.
+The full app is on [Cafe Bazaar](https://cafebazaar.ir/app/com.doxigo.muchtoman) and
+[Myket](https://myket.ir/app/com.doxigo.muchtoman); either store keeps it up to date.
 The APKs are on [Releases](https://github.com/doxigo/muchToman/releases) too; each covers every device,
 Android 7.0 (API 24) and newer.
 

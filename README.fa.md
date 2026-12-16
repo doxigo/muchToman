@@ -6,9 +6,10 @@
 
 برنامه‌ای برای اندروید که نشان می‌دهد همهٔ پولتان روی هم چند تومان است و کجا خرج می‌شود: دفتری که از پیامک‌های بانک پر می‌شود، بودجه، هدف پس‌انداز، قسط و طلب و بدهی؛ برای یک نفر یا، اگر بخواهید، برای همهٔ خانواده.
 
-<a href="https://cafebazaar.ir/app/com.doxigo.muchtoman"><img src="docs/bazaar.svg" alt="دانلود از بازار" height="56"></a>
+<a href="https://cafebazaar.ir/app/com.doxigo.muchtoman"><img src="docs/bazaar.svg" alt="دانلود از بازار" height="56" align="middle"></a>
+<a href="https://myket.ir/app/com.doxigo.muchtoman"><img src="docs/myket-fa.svg" alt="دریافت از مایکت" height="65" align="middle"></a>
 
-از [کافه‌بازار](https://cafebazaar.ir/app/com.doxigo.muchtoman) نصبش کنید یا فایل APK را از [Releases](https://github.com/doxigo/muchToman/releases) بگیرید؛ روی آیفون، <https://sync.muchtoman.com> را باز کنید و به صفحهٔ اصلی اضافه‌اش کنید. جزئیات در بخش [نصب](#نصب) است.
+از [کافه‌بازار](https://cafebazaar.ir/app/com.doxigo.muchtoman) یا [مایکت](https://myket.ir/app/com.doxigo.muchtoman) نصبش کنید یا فایل APK را از [Releases](https://github.com/doxigo/muchToman/releases) بگیرید؛ روی آیفون، <https://sync.muchtoman.com> را باز کنید و به صفحهٔ اصلی اضافه‌اش کنید. جزئیات در بخش [نصب](#نصب) است.
 
 همه‌چیزش فارسی و راست‌به‌چپ است، با رقم‌های فارسی و قلم درشت. در تنظیمات، «نمایش مبلغ‌ها» را باز کنید و «خلاصه» (۱۴۵٫۸ هزار تومان) یا «عدد کامل» (۱۴۵٬۸۰۰ تومان) را انتخاب کنید. تومان یا ریال را جداگانه در «واحد پول» انتخاب می‌کنید.
 
@@ -159,7 +160,7 @@
 
 ## نصب
 
-نسخهٔ کامل در [کافه‌بازار](https://cafebazaar.ir/app/com.doxigo.muchtoman) هست و خودِ بازار به‌روزش نگه می‌دارد. فایل‌های APK هم در بخش [Releases](https://github.com/doxigo/muchToman/releases) هستند؛ هر فایل روی همهٔ دستگاه‌ها با اندروید ۷٫۰ (API 24) و بالاتر نصب می‌شود.
+نسخهٔ کامل در [کافه‌بازار](https://cafebazaar.ir/app/com.doxigo.muchtoman) و [مایکت](https://myket.ir/app/com.doxigo.muchtoman) هست و خودِ فروشگاه به‌روزش نگه می‌دارد. فایل‌های APK هم در بخش [Releases](https://github.com/doxigo/muchToman/releases) هستند؛ هر فایل روی همهٔ دستگاه‌ها با اندروید ۷٫۰ (API 24) و بالاتر نصب می‌شود.
 
 دو نسخه کنار هم منتشر می‌شود:
 
