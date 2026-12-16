@@ -34,9 +34,10 @@ jobs:
           EOF
 
       # No native code, so each APK covers every ABI. minSdk 24 = Android 7.0+.
-      # assembleRelease builds both editions. Both test variants run, and only those two: plain
-      # `test` would now run the same suite six times, while one variant alone could not check that
-      # the lite flavour is configured as anything other than a second copy of the full app.
+      # assembleRelease builds all three editions. Full and lite run the whole suite; plain `test`
+      # would run it for every variant. The store edition is full with another rates address, so it
+      # runs the tests that tell the editions apart: one variant cannot check that another is
+      # configured as anything other than a second copy of it.
       #
       # versionCode was github.run_number once. That counter resets to 1 if this file is ever
       # renamed or the repo migrated, and a code lower than the installed one makes every phone
@@ -47,8 +48,10 @@ jobs:
           v=${GITHUB_REF_NAME#v}
           IFS=. read -r maj min pat <<< "$v"
           for part in "$maj" "$min" "$pat"; do case "$part" in ''|*[!0-9]*) echo "::error::tag must be vMAJOR.MINOR.PATCH"; exit 1;; esac; done
-          # Compiling all four variants at once exhausts the Kotlin daemon's heap.
-          ./gradlew testFullDebugUnitTest testLiteDebugUnitTest lint assembleRelease --max-workers=2 \
+          # Compiling every variant at once exhausts the Kotlin daemon's heap.
+          ./gradlew testFullDebugUnitTest testLiteDebugUnitTest \
+            testStoreDebugUnitTest --tests '*EditionTest' --tests '*DiagnosticsTest' \
+            lint assembleRelease --max-workers=2 \
             -Pmuchtoman.versionName=$v \
             -Pmuchtoman.versionCode=$((maj*1000000 + min*10000 + pat*100))
 
@@ -119,6 +122,14 @@ jobs:
             sleep 20
             if adb logcat -d -b crash | grep -q "com.doxigo.muchtoman"; then echo "::error::the lite release APK crashed on launch"; adb logcat -d -b crash | tail -60; exit 1; fi
             adb shell dumpsys activity activities | grep -q "com.doxigo.muchtoman.lite/com.doxigo.muchtoman.MainActivity" || { echo "::error::the lite release APK never reached the foreground"; exit 1; }
+            # And the store edition, its own R8 run again. It is the full app's package, so it goes
+            # in over it, which is also what a phone moving between GitHub and Bazaar does.
+            adb install -r app/build/outputs/apk/store/release/app-store-release.apk
+            adb logcat -b all -c || true
+            adb shell am start -W -n com.doxigo.muchtoman/.MainActivity
+            sleep 20
+            if adb logcat -d -b crash | grep -q "com.doxigo.muchtoman"; then echo "::error::the store release APK crashed on launch"; adb logcat -d -b crash | tail -60; exit 1; fi
+            adb shell dumpsys activity activities | grep -q "com.doxigo.muchtoman/.MainActivity" || { echo "::error::the store release APK never reached the foreground"; exit 1; }
 
   build:
     needs: verify
@@ -215,6 +226,13 @@ jobs:
           cp app/build/outputs/mapping/liteRelease/mapping.txt \
              muchtoman-lite-${GITHUB_REF_NAME}-mapping.txt
 
+          # Bazaar and Myket's copy, uploaded there by hand. It stays off the GitHub release: it
+          # has the full app's package and version, and prices from other sources.
+          mv app/build/outputs/apk/store/release/app-store-release.apk \
+             muchtoman-store-${GITHUB_REF_NAME}.apk
+          cp app/build/outputs/mapping/storeRelease/mapping.txt \
+             muchtoman-store-${GITHUB_REF_NAME}-mapping.txt
+
           # Sideload users have no store checking hashes for them, and the APKs get mirrored
           # (Obtainium, Telegram forwards). One file of sums, written where the APKs were
           # built, lets anyone verify a copy came through intact.
@@ -238,6 +256,17 @@ jobs:
             notes.md
           if-no-files-found: error
           retention-days: 1
+
+      # Kept longer than the rest because nothing else holds it: the mapping reads this build's
+      # crash reports, so download both when uploading to the stores.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: store-apk
+          path: |
+            muchtoman-store-${{ github.ref_name }}.apk
+            muchtoman-store-${{ github.ref_name }}-mapping.txt
+          if-no-files-found: error
+          retention-days: 90
 
   release:
     needs: build

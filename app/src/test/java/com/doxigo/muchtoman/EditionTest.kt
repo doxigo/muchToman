@@ -39,11 +39,20 @@ class EditionTest {
             BuildConfig.FLAVOR == "lite",
             BuildConfig.LITE,
         )
+        assertEquals(BuildConfig.FLAVOR == "store", BuildConfig.STORE)
         if (BuildConfig.LITE) {
             assertEquals(listOf(Tab.ASSETS), tabs)
         } else {
             assertEquals(Tab.entries, tabs)
             assertEquals(Tab.HOME, tabs.first())
         }
+    }
+
+    @Test
+    fun `the store edition reads the official feed, and its page credits no market source`() {
+        // Bazaar turned v1.5.5 down over exactly this.
+        assertEquals(BuildConfig.STORE, BuildConfig.RATES_URL.endsWith("/rates/official"))
+        val urls = STORE_SOURCES.flatMap { it.sources }.joinToString { it.url }
+        assertTrue("eghtesadnews.com" in urls && "bonbast" !in urls && "tgju" !in urls)
     }
 }

@@ -1599,6 +1599,11 @@ private fun AppScreens(
                     }
                 }
             }
+
+            // Last on دارایی, in the store edition: Bazaar asks for its sources to be credited here.
+            if (BuildConfig.STORE && portfolio && state.listHoldings.isNotEmpty()) {
+                item(key = "sources") { SourcesDoor { openSettings(SettingsRoom.SOURCES) } }
+            }
         }
         }
         }

@@ -35,14 +35,16 @@ jobs:
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
           cache-encryption-key: ${{ secrets.GRADLE_CACHE_ENCRYPTION_KEY }}
-      # Both editions, but only their debug variants: plain `test` would now run the same suite six
+      # Full and lite, but only their debug variants: plain `test` would now run the same suite six
       # times over. Twice is not waste — EditionTest is the check that the lite flavour's
       # buildConfigField actually reached it, and it can only make that claim from inside the lite
-      # variant. assembleDebug builds both so a lite-only compile error cannot wait until tag day.
+      # variant. assembleDebug builds every edition so a compile error in one cannot wait until
+      # tag day. The store edition is full with another rates address, so it runs only the tests that
+      # tell editions apart.
       - name: Unit tests and lint
         env:
           MT_TRANSFER_TEST: '1'
-        run: ./gradlew testFullDebugUnitTest testLiteDebugUnitTest lint assembleDebug
+        run: ./gradlew testFullDebugUnitTest testLiteDebugUnitTest testStoreDebugUnitTest --tests '*EditionTest' --tests '*DiagnosticsTest' lint assembleDebug
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           package_json_file: pwa/package.json

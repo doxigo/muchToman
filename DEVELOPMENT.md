@@ -25,8 +25,8 @@ and pass a `muchtoman.versionCode` at least as high as the installed release.
 
 ### Editions
 
-Two flavours, `full` and `lite`, so every task name carries one: `installFullDev`,
-`assembleLiteRelease`, and so on. `assembleRelease` builds both.
+Three flavours, `full`, `lite` and `store`, so every task name carries one: `installFullDev`,
+`assembleLiteRelease`, and so on. `assembleRelease` builds all three.
 
 `lite` is دارایی and nothing else — the app as it shipped through v1.0.4, for someone who wants
 to know what their gold is worth and has no household to run. It installs as
@@ -43,6 +43,16 @@ release's resource shrinker drops them) and a link to the full APK. Shared behav
 without anyone remembering to do it twice, which is the entire reason this is a flavour and not a
 second repository. The cost is that the lite APK carries the ledger code it never shows, so it is
 fewer screens rather than a smaller download.
+
+`store` is `full` as Bazaar and Myket carry it, and exists because of their rules: in December 2026
+Bazaar turned v1.5.5 down for taking currency, gold and coin prices from bonbast and tgju, and for
+not crediting its sources inside the app. It differs from `full` in three things, all off
+`BuildConfig.STORE`: prices come from `/rates/official` (see Sources), «منابع نرخ‌ها» (`Sources.kt`,
+from تنظیمات and the foot of دارایی) credits those sources, says why they were chosen and links the
+GitHub build, and the GitHub update card never shows. Same package, key and version code as `full`,
+so either installs over the other. The GitHub APKs and the PWA keep the
+market feed. Figures differ slightly between the two, so a family with phones from both can see
+slightly different totals.
 
 Both builds talk to the deployed Worker, so a debug install behaves like the shipped app —
 same prices, same wallet lookups. Point it somewhere else with `-Pmuchtoman.ratesUrl`:
@@ -63,6 +73,7 @@ Tests are plain JVM, no device needed:
 
 ```bash
 ./gradlew testFullDebugUnitTest testLiteDebugUnitTest lint
+./gradlew testStoreDebugUnitTest --tests '*EditionTest' --tests '*DiagnosticsTest'
 ```
 
 Use `-Pmuchtoman.syncUrl` to point family sync at a local Worker. The emulator reaches a local
@@ -219,6 +230,20 @@ which link actually answered.
 
 - **Fiat, gold, coins:** `bonbast.com` → `tgju.org`. Bonbast quotes Toman directly; tgju
   quotes Rial and is divided by 10.
+- **The store edition's fiat, gold and coins** (`GET /rates/official`, same shape, its own cache
+  entry): `eghtesadnews.com` → `estjt.ir` for gold and coins. They are there because of the
+  marketplaces' rules, not because they are better. Eghtesad News (Donya-e-Eqtesad group) quotes
+  free-market Toman on two pages, `/markets/dollar` and `/markets/coin`, scraped a row at a time, so
+  one can fail without the other. The Tehran gold union (estjt.ir) has gold and coins only and takes
+  4–8 s, so it is asked only when the first has no gold. The krone is the euro over the European
+  Central Bank's daily rate. Nobody here quotes silver, which is missing from the answer, or سکه
+  پارسیان, which is valued at the gold in it: about 4% under the market for 1 gram, about 14% under
+  for 100 سوت. **Any of these may be unreachable at times**; a currency that is missing reads «نرخش
+  پیدا نشد» rather than a guess. As of 2026-12-16, `ice.ir` answers Cloudflare with a 403 and
+  `fxmarketrate.cbi.ir` times out; `cbi.ir` answers, with the transfer rate, some 30% under the
+  market, so it must never become a fallback. `tasnimnews.ir` has a fuller table and is on the US
+  sanctions list: left out on purpose. `sources.fiat_gold_coins` in the response says which one
+  answered. Everything below is shared by both feeds except tgju's silver and پارسیان pages.
 - **Silver and سکه پارسیان:** tgju's own pages, `/gold-chart` and `/قیمت-سکه-پارسیان`, scraped
   a table row at a time. These have no second source and do not ride the chain above, because
   that chain stops at the first source that answers and bonbast — which answers nearly always
@@ -345,6 +370,17 @@ construction**, which is why the smoke test tests the APK rather than the code.
 
 That is also the rule for anything added here later: a check that runs against `src/` cannot
 tell you the shipped build works.
+
+**The stores get their own APK.** Upload `muchtoman-store-vX.Y.Z.apk` to Bazaar and Myket, never the
+one on the GitHub release: theirs reads the official sources their rules ask for (see Editions). It
+is in the workflow run's `store-apk` artifact, with its `mapping.txt`, for 90 days:
+
+```bash
+gh run download <run-id> --name store-apk
+```
+
+The Worker has to be deployed with `/rates/official` before the first store release, or that copy
+has no prices at all.
 
 ### Signing setup (once)
 
@@ -789,7 +825,8 @@ one figure no rescan can rebuild.
 ### Tests
 
 ```bash
-./gradlew testFullDebugUnitTest testLiteDebugUnitTest   # every JVM test, both editions, no device
+./gradlew testFullDebugUnitTest testLiteDebugUnitTest   # every JVM test, full and lite, no device
+./gradlew testStoreDebugUnitTest --tests '*EditionTest' --tests '*DiagnosticsTest'   # what sets the store edition apart
 cd pwa  && pnpm run check         # incl. the shared-corpus agreement check; builds pwa/dist
 cd sync && pnpm run check         # real Durable Objects under workerd; serves ../pwa/dist, so after pwa
 ```

@@ -30,8 +30,9 @@ class DiagnosticsTest {
         }
         assertTrue(installedBy("com.farsitel.bazaar"))
         assertTrue(installedBy("ir.mservices.market"))
-        assertFalse(installedBy("com.google.android.packageinstaller"))
-        assertFalse(installedBy(null))
+        // The store edition is the store's whoever installed it: it reads other prices than GitHub's.
+        assertEquals(BuildConfig.STORE, installedBy("com.google.android.packageinstaller"))
+        assertEquals(BuildConfig.STORE, installedBy(null))
     }
 
     @Test

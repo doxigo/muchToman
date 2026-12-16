@@ -45,6 +45,8 @@ android {
         // stock runner; no custom runner exists and none is needed.
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("boolean", "LITE", "false")
+        // The edition Bazaar and Myket carry — see the `store` flavour below.
+        buildConfigField("boolean", "STORE", "false")
         // Whether a launch extra may invent a household's year of transactions (MainActivity's
         // readDemo). False everywhere but the `dev` build type below — including in `debug`, which
         // is the released app with a debugger on it and shares its data. A constant, so R8 drops
@@ -80,6 +82,15 @@ android {
             buildConfigField("boolean", "LITE", "true")
             // src/lite/res overrides the app name, for the same reason src/dev/res does: the two
             // can be installed side by side and have to be tellable apart on the launcher.
+        }
+        create("store") {
+            // `full` as Bazaar and Myket carry it, same package and key, so either updates the
+            // other in place. Bazaar's rules take currency, gold and coin prices from official
+            // sources only, so this one reads the Worker's /rates/official (androidComponents
+            // below), credits those sources in تنظیمات, and never offers the GitHub APK, which
+            // reads other prices. Nothing else may differ: no suffix, because the version name is
+            // what the store prints.
+            buildConfigField("boolean", "STORE", "true")
         }
     }
 
@@ -178,6 +189,13 @@ android {
         }
     }
 
+    // The launcher shortcuts are the full edition's, read from where that keeps them.
+    sourceSets.getByName("store") {
+        manifest.srcFile("src/full/AndroidManifest.xml")
+        res.directories.add("src/full/res")
+    }
+    sourceSets.maybeCreate("storeDev").res.directories.add("src/fullDev/res")
+
     sourceSets.getByName("test") {
         assets.srcDir("schemas")
         resources.srcDir("schemas")
@@ -193,6 +211,16 @@ if (providers.environmentVariable("MT_TRANSFER_TEST").orNull == "1") {
 }
 
 androidComponents {
+    // A build type's field outranks a flavour's, and RATES_URL is set per build type, so the store
+    // edition's path goes on per variant. Only prices have a second feed; the app builds every
+    // other address (wallets, cars, crash reports) from this one's origin.
+    onVariants(selector().withFlavor("edition" to "store")) { variant ->
+        val base = providers.gradleProperty("muchtoman.ratesUrl").getOrElse("https://rates.muchtoman.com/rates")
+        variant.buildConfigFields?.put(
+            "RATES_URL",
+            com.android.build.api.variant.BuildConfigField("String", "\"$base/official\"", null),
+        )
+    }
     onVariants(selector().withBuildType("dev")) { variant ->
         // The dev package never becomes a Play/release package. A stable high code lets every
         // local build update the existing dev install without tying it to release CI run numbers.

@@ -25,6 +25,7 @@ Run the block for every package you touched:
 
 ```bash
 ./gradlew testFullDebugUnitTest testLiteDebugUnitTest lint   # app/ (CI runs these + assembleDebug)
+./gradlew testStoreDebugUnitTest --tests '*EditionTest' --tests '*DiagnosticsTest'   # app/, the store edition
 cd worker && pnpm install && pnpm run check                  # worker/
 cd pwa && pnpm install && pnpm run check                     # pwa/ (browser tests: pnpm run test:browser)
 cd pwa && pnpm run build && cd ../sync && pnpm install && pnpm run check   # sync/ serves ../pwa/dist, build it first
@@ -59,6 +60,11 @@ change needs both the Gradle and the pwa blocks run.
   past it; the bump makes every updated client pull the household once from the start.
 - **Never point anything at `workers.dev`.** Iran DNS-sinkholes the whole domain; the custom
   domains (`rates.muchtoman.com`, `sync.muchtoman.com`) are the product's lifeline.
+- **The store edition never shows a price from bonbast or tgju.** Bazaar's rules take currency, gold
+  and coins from official sources only. It reads `/rates/official`, and a source added to or
+  dropped from that feed changes `Sources.kt` in the same change. «منابع نرخ‌ها», the page that
+  credits them, is in the store edition only, on purpose: not in the GitHub builds, not in the PWA.
+  (`DEVELOPMENT.md` § Editions, § Sources.)
 - **Persian copy is the interface**: casual register, Persian digits, words carry warnings and
   colour only confirms. New user-facing strings follow `DESIGN.md` and live beside the pure
   text functions they belong to.

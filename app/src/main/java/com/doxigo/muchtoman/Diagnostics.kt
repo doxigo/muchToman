@@ -77,9 +77,11 @@ private fun installerOf(context: Context): String = runCatching {
  * Not Play: there is no Play listing, yet phones report `com.android.vending` — Android names Play
  * the installer when a phone migration or an installer app reinstalls a sideloaded APK, and Play
  * will never update those. Add it back with the first Play release.
+ *
+ * The store edition says so itself, whatever the phone reports: the GitHub build reads other prices.
  */
 fun installedByStore(context: Context): Boolean =
-    installerOf(context) in setOf("com.farsitel.bazaar", "ir.mservices.market")
+    BuildConfig.STORE || installerOf(context) in setOf("com.farsitel.bazaar", "ir.mservices.market")
 
 // ───────────────────────── crash reports ─────────────────────────
 

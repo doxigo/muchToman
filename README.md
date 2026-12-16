@@ -242,6 +242,16 @@ paste what it copies.
 Free-market rates only — bonbast/tgju for fiat, gold and coins, and Iranian exchanges
 (bitpin, nobitex, tetherland) for crypto so the Tehran premium is real rather than a USD conversion.
 
+The copy on Cafe Bazaar and Myket is different. Their publishing rules accept only official sources
+for currency, gold and coins, so that build reads
+[Eghtesad News](https://www.eghtesadnews.com/markets/dollar), with the
+[Tehran gold union](https://www.estjt.ir/price/) as the backup for gold and coins and the European
+Central Bank's rate for the Norwegian krone. Parsian coins have no official price, so there they are
+valued by the gold in them, and silver has no price at all. Some of these sources may be unreachable
+at times; the app then keeps the last prices it got, or marks an asset as having no price and leaves
+it out of the total. Expect small differences from the GitHub build. That build lists
+its sources under Settings → منابع نرخ‌ها.
+
 ## Privacy
 
 No account, no login, no analytics SDK. Holdings, saved wallet links, and raw bank SMS live in the

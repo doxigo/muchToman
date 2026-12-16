@@ -132,7 +132,7 @@ import kotlinx.coroutines.launch
  * because a process death that threw her from پشتیبان‌گیری back to the index would read as the
  * app restarting itself — the same reason `settings` itself is saveable upstairs.
  */
-internal enum class SettingsRoom { INDEX, SMS, SECURITY, BACKUP, CACHE, HEALTH, UPGRADE, FEEDBACK }
+internal enum class SettingsRoom { INDEX, SMS, SECURITY, BACKUP, CACHE, HEALTH, UPGRADE, SOURCES, FEEDBACK }
 
 /** The site, which the «درباره» band opens and the full edition's download falls back to. */
 private const val SITE = "https://muchtoman.com/"
@@ -295,6 +295,8 @@ internal fun SettingsScreen(
             onBackup = { opener = SettingsRoom.UPGRADE; page = SettingsRoom.BACKUP },
             onBack = { back() },
         )
+
+        SettingsRoom.SOURCES -> SourcesPage { back() }
 
         SettingsRoom.FEEDBACK -> FeedbackPage { back() }
     }
@@ -501,16 +503,26 @@ private fun SettingsIndex(
             // The address on the row, not just «سایت»: it says where the tap is going before it
             // goes there, which is the only thing a door out of the app owes her.
             SectionLabel("درباره")
+            val about = if (BuildConfig.STORE) 3 else 2
             IndexRow(
                 title = "سایت",
                 value = "muchtoman.com",
-                shape = bandShape(0, 2),
+                shape = bandShape(0, about),
                 divided = true,
                 onClick = { openUrl(context, SITE) },
             ) { GlobeGlyph(MaterialTheme.colorScheme.onPrimaryContainer) }
+            // Only in the copy Bazaar and Myket carry: their rules ask for the credit — see Sources.kt.
+            if (BuildConfig.STORE) {
+                IndexRow(
+                    title = SOURCES_FA,
+                    shape = bandShape(1, about),
+                    divided = true,
+                    onClick = { onOpen(SettingsRoom.SOURCES) },
+                ) { GlyphIcon(CategoryGlyph.CHART, MaterialTheme.colorScheme.onPrimaryContainer, size = 22.dp) }
+            }
             IndexRow(
                 title = "بازخورد",
-                shape = bandShape(1, 2),
+                shape = bandShape(about - 1, about),
                 onClick = { onOpen(SettingsRoom.FEEDBACK) },
             ) { GlyphIcon(CategoryGlyph.NOTE, MaterialTheme.colorScheme.onPrimaryContainer, size = 22.dp) }
 

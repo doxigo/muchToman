@@ -528,6 +528,7 @@ const EXEMPT_FILES: Record<string, string> = {
   'Tse.kt': 'TSETMC prices: geo-blocked, no CORS',
   'Diagnostics.kt': 'the crash sheet: a browser error does not end the app, so there is nothing to report',
   'UpdateUi.kt': 'the APK update card; a PWA updates itself',
+  'Sources.kt': 'the price credits Bazaar and Myket ask for, shown only in their edition; no store carries the PWA',
   // filing.ts says it in so many words: «The notification half of Filing.kt has no browser twin».
   // Every Persian string in Filing.kt is that half — the filing notification's title and body.
   'Filing.kt': 'the filing notification, posted while the app is closed',
