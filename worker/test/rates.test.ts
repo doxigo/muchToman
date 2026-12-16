@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import worker, { BONBAST_MAP, TGJU_MAP } from '../src/index';
+import worker, { BONBAST_MAP, tablePrices, TGJU_MAP } from '../src/index';
 import { PARSIAN_SOOT } from '../src/checks';
 
 /**
@@ -101,6 +101,50 @@ const MOFID_FUNDS_PAGE = [
   mofidFund('tavan-leveraged', 'قابل معامله', 98_024),
   mofidFund('ayar', 'قابل معامله', 695_113),
 ];
+
+// Eghtesad News as it ships: Persian digits, «٬» between the thousands, Toman, one page a kind.
+const ENEWS_CURRENCY_URL = 'https://www.eghtesadnews.com/markets/dollar';
+const ENEWS_GOLD_URL = 'https://www.eghtesadnews.com/markets/coin';
+const ECB_URL = 'https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml';
+const faPrice = (toman: number) => withCommas(toman).replace(/,/g, '٬').replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[Number(d)]);
+const enewsPage = (rows: [string, string][]) =>
+  '<table><thead><tr><th class="table-header-name">عنوان</th></tr></thead><tbody>' +
+  rows.map(([name, price]) =>
+    `<tr>\n<td class="table-cell-name">${name}</td>\n<td class="table-cell-center">${price}</td>\n` +
+    '<td class="table-cell-center">۰٫۲۲%</td>\n<td class="table-cell-center"><div><svg></svg></div></td>\n' +
+    '<td class="table-cell-center">۱۴:۰۵</td></tr>').join('') + '</tbody></table>';
+const enewsCurrency = (usd = TOMAN.usd) => enewsPage([
+  ['دلار آمریکا', faPrice(usd)], ['یورو', faPrice(TOMAN.eur)], ['درهم امارات', faPrice(TOMAN.aed)],
+  ['پوند انگلستان', faPrice(TOMAN.gbp)], ['لیر ترکیه', faPrice(TOMAN.try)], ['دینار عراق', '۱۸۹٫۱'],
+  ['دلار کانادا', faPrice(TOMAN.cad)],
+]);
+const ENEWS_GOLD = enewsPage([
+  ['سکه امامی', faPrice(TOMAN.coin_emami)], ['ربع سکه', faPrice(TOMAN.coin_rob)], ['نیم سکه', faPrice(TOMAN.coin_nim)],
+  ['سکه گرمی', faPrice(TOMAN.coin_gerami)], ['سکه بهار آزادی', faPrice(TOMAN.coin_bahar)],
+  ['گرم طلای ۱۸ عیار', faPrice(TOMAN.gold18)], ['مثقال طلا ۱۸ عیار', faPrice(TOMAN.gold_mesghal)],
+]);
+const ECB_XML = "<Cube time='2026-12-15'><Cube currency='USD' rate='1.0830'/><Cube currency='NOK' rate='10.0000'/></Cube>";
+const ENEWS_ROUTES = {
+  [ENEWS_CURRENCY_URL]: () => new Response(enewsCurrency()),
+  [ENEWS_GOLD_URL]: () => new Response(ENEWS_GOLD),
+  [ECB_URL]: () => new Response(ECB_XML),
+};
+
+// The union's page as it ships: Persian digits, «٫» between the thousands, spans in later cells.
+const ESTJT_URL = 'https://www.estjt.ir/price/';
+const estjtRow = (name: string, price: string) =>
+  `<tr>\n<td>${name}</td>\n<td>${price}</td>\n<td>—</td>\n<td>—</td>\n<td>۱۷٫۰۰۰٫۰۰۰</td>\n` +
+  '<td dir="ltr">\n<span class="asc">۵۲۰٫۵۹۳ (۲٫۱۱) <i class="fa"></i></span></td></tr>';
+const ESTJT_PAGE = '<table><thead><tr><th>نوع طلا</th><th>نرخ فعلی</th></tr></thead><tbody>' +
+  estjtRow('انس طلا', '$ ۳۶۹۸٫۶۱') +
+  estjtRow('مظنه تهران', '۷۷٫۱۰۰٫۰۰۰') +
+  estjtRow('طلای ۱۸ عیار', '۱۷٫۸۰۰٫۵۰۰') +
+  estjtRow('طلای ۲۴ عیار', '۲۳٫۷۳۳٫۰۰۰') +
+  estjtRow('سکه طرح قدیم', '۲۰۵٫۰۰۰٫۰۰۰') +
+  estjtRow('سکه طرح جدید', '۲۱۰٫۰۰۰٫۰۰۰') +
+  estjtRow('نیم سکه', '۱۱۵٫۰۰۰٫۰۰۰') +
+  estjtRow('ربع سکه', '—') +
+  estjtRow('سکه یک گرمی', '۳۳٫۰۰۰٫۰۰۰') + '</tbody></table>';
 
 type Routes = Record<string, () => Response | Promise<Response>>;
 
@@ -210,10 +254,10 @@ function setup(overrides: Routes = {}) {
   const env = { ASSETS: {} as Fetcher };
   const ctx = { waitUntil: (promise: Promise<unknown>) => { pending.push(promise); } } as ExecutionContext;
 
-  const request = (headers: HeadersInit = {}) =>
-    worker.fetch(new Request('https://rates.muchtoman.com/rates', { headers }), env, ctx);
-  const rates = async () => {
-    const res = await request();
+  const request = (headers: HeadersInit = {}, path = '/rates') =>
+    worker.fetch(new Request(`https://rates.muchtoman.com${path}`, { headers }), env, ctx);
+  const rates = async (path?: string) => {
+    const res = await request({}, path);
     return { res, body: (await res.json()) as RatesBody };
   };
   return { cache, pending, request, rates };
@@ -522,5 +566,104 @@ describe('GET /rates', () => {
     expect((await answer).res.status).toBe(200);
     await Promise.all(pending.splice(0));
     expect(cache.size).toBe(1);
+  });
+});
+
+describe('GET /rates/official', () => {
+  // What the store's rules are about: an answer that so much as asked bonbast or tgju fails here.
+  const forbidden = () => { throw new Error('the official feed asked a market source'); };
+  const officialRoutes = (overrides: Routes = {}): Routes => ({
+    'https://bonbast.com/': forbidden,
+    'https://bonbast.com/json': forbidden,
+    'https://api.tgju.org/v1/widget/tmp': forbidden,
+    'https://www.tgju.org/gold-chart': forbidden,
+    [PARSIAN_URL]: forbidden,
+    ...ENEWS_ROUTES,
+    [ESTJT_URL]: () => new Response(ESTJT_PAGE),
+    ...overrides,
+  });
+
+  it('prices currency, gold and coins off Eghtesad News and everything else as /rates does', async () => {
+    const { res, body } = await setup(officialRoutes()).rates('/rates/official');
+
+    expect(res.status).toBe(200);
+    for (const [id, toman] of Object.entries(TOMAN)) if (id !== 'nok') expect(body.toman[id]).toBe(toman);
+    expect(body.toman.nok).toBeCloseTo(TOMAN.eur / 10, 6); // the euro over the ECB's 10 kroner to one
+    expect(body.toman.silver_999).toBeUndefined(); // nobody on this feed quotes it
+    expect(body.toman.btc).toBe(12_062_000_000);
+    expect(body.toman.eth).toBe(3_300 * 187_000);
+    expect(body.toman.fund_mofid_pishtaz).toBe(24_676);
+    expect(body.sources.fiat_gold_coins).toBe('ok, 14/14 rows via eghtesadnews');
+    expect(JSON.stringify(body.sources)).not.toMatch(/bonbast|tgju/);
+  });
+
+  it('values سکه پارسیان at the gold in it, every size', async () => {
+    const { body } = await setup(officialRoutes()).rates('/rates/official');
+    expect(body.toman.parsian).toBe(17_800);
+    expect(body.toman.parsian_100).toBe(1_780_000);
+    expect(body.toman.parsian_1500).toBe(26_700_000);
+  });
+
+  it('keeps gold and coins from the union when Eghtesad News is down, and leaves the dollar out', async () => {
+    const { res, body } = await setup(officialRoutes({
+      [ENEWS_CURRENCY_URL]: unavailable, [ENEWS_GOLD_URL]: unavailable,
+    })).rates('/rates/official');
+
+    expect(res.status).toBe(200);
+    expect(body.toman.gold18).toBe(17_800_500);
+    expect(body.toman.coin_emami).toBe(210_000_000);
+    expect(body.toman.coin_bahar).toBe(205_000_000);
+    expect(body.toman.usd).toBeUndefined();
+    expect(body.toman.nok).toBeUndefined(); // no euro to cross through
+    expect(body.toman.eth).toBeUndefined(); // no dollar to cross through
+    expect(body.toman.btc).toBe(12_062_000_000);
+    expect(body.sources.fiat_gold_coins).toMatch(/via estjt \(tried first: eghtesadnews/);
+  });
+
+  it('loses one page without the other, and the krone without the rest', async () => {
+    const { body } = await setup(officialRoutes({ [ENEWS_GOLD_URL]: unavailable, [ECB_URL]: unavailable }))
+      .rates('/rates/official');
+    expect(body.toman.usd).toBe(187_000);
+    expect(body.toman.gold18).toBe(17_800_500);
+    expect(body.toman.nok).toBeUndefined();
+    expect(body.sources.fiat_gold_coins).toMatch(/via eghtesadnews \+ estjt .*ecb: HTTP 503/);
+  });
+
+  it('refuses a dollar that cannot be one', async () => {
+    const { body } = await setup(officialRoutes({ [ENEWS_CURRENCY_URL]: () => new Response(enewsCurrency(4_200)) }))
+      .rates('/rates/official');
+    expect(body.toman.usd).toBeUndefined();
+    expect(body.toman.gold18).toBe(17_800_000);
+  });
+
+  it('still answers with crypto when no official source does', async () => {
+    const { res, body } = await setup(officialRoutes({
+      [ENEWS_CURRENCY_URL]: unavailable, [ENEWS_GOLD_URL]: unavailable, [ESTJT_URL]: unavailable,
+    })).rates('/rates/official');
+    expect(res.status).toBe(200);
+    expect(body.toman.gold18).toBeUndefined();
+    expect(body.toman.parsian).toBeUndefined();
+    expect(body.toman.btc).toBe(12_062_000_000);
+    expect(body.sources.fiat_gold_coins.startsWith('failed:')).toBe(true);
+  });
+
+  it('never shares a cache entry or a build with /rates', async () => {
+    const { cache, pending, rates } = setup({
+      ...ENEWS_ROUTES,
+      [ENEWS_CURRENCY_URL]: () => new Response(enewsCurrency(188_000)),
+    });
+    const [market, official] = await Promise.all([rates(), rates('/rates/official')]);
+    expect(market.body.toman.usd).toBe(187_000);
+    expect(official.body.toman.usd).toBe(188_000);
+    await Promise.all(pending.splice(0));
+    expect(cache.size).toBe(2);
+    expect((await rates('/rates/official')).body.toman.usd).toBe(188_000);
+    expect((await rates()).body.toman.usd).toBe(187_000);
+  });
+
+  it('reads both sites\' thousands, a decimal point, and skips a row with no price', () => {
+    const rows = { 'مظنه تهران': 'mesghal', 'طلای ۱۸ عیار': 'gold18', 'ربع سکه': 'rob', 'دینار عراق': 'iqd', 'دلار آمریکا': 'usd' };
+    expect(tablePrices(ESTJT_PAGE + enewsCurrency(), rows))
+      .toEqual({ mesghal: 77_100_000, gold18: 17_800_500, iqd: 189.1, usd: 187_000 });
   });
 });

@@ -12,6 +12,11 @@
  *                         (each fallback starts with the source ahead of it, not after)
  *   cars (GET /cars only) hamrah-mechanic.com (Toman), one page per level, on demand
  *
+ * GET /rates/official is the same answer for the edition Bazaar and Myket carry, whose rules take
+ * currency, gold and coin prices from official sources only: eghtesadnews.com, then estjt.ir for
+ * gold and coins, in place of the first chain, no silver, and everything after it the same (see
+ * fetchOfficialFiat).
+ *
  * Two independent chains, because they fail independently — and they referee each other
  * before anything is published: the dollar against the USDT-Toman market, gold against the
  * dollar, مثقال / silver / سکه / پارسیان against gold and against each other, and crypto's
@@ -513,6 +518,137 @@ async function fetchFiat() {
     if (filled > 0) chosen.value.stampMs = tgju?.stampMs ?? null; // bonbast stamps nothing
   }
   return { ...chosen, filled };
+}
+
+// ───────────────── the store edition: official sources only ─────────────────
+
+/**
+ * What Bazaar's review allows currency, gold and coins to come from is the Central Bank, its
+ * exchange centre and the country's licensed news outlets, so the copy on Bazaar and Myket reads
+ * these instead of bonbast and tgju. Measured on 2026-12-16:
+ *
+ *  - eghtesadnews.com, the news site of the Donya-e-Eqtesad group, has the free-market rate of
+ *    every currency here but the krone, and all the gold and coins, already Toman. The dollar was
+ *    within 1% of bonbast's.
+ *  - estjt.ir, the Tehran gold union, has gold and coins and no currency, and takes 4 to 8 s.
+ *  - The European Central Bank's daily reference rate turns the euro into the krone.
+ *  - ice.ir (the exchange centre) refuses Workers with a 403 and fxmarketrate.cbi.ir times out.
+ *    cbi.ir answers, with the transfer rate: 30% under what a dollar in hand is worth. It is not a
+ *    fallback for that reason; a missing dollar is named on the phone, a wrong one is believed.
+ *  - tasnimnews.ir has a fuller table and is on the US sanctions list, so it is left out on
+ *    purpose. Check that list before adding any source for the rows missing here.
+ *
+ * Nobody here quotes silver, so this feed has none.
+ */
+const EGHTESADNEWS_CURRENCY: Record<string, string> = {
+  'دلار آمریکا': 'usd',
+  'یورو': 'eur',
+  'پوند انگلستان': 'gbp',
+  'لیر ترکیه': 'try',
+  'درهم امارات': 'aed',
+  'دلار کانادا': 'cad',
+};
+
+const EGHTESADNEWS_GOLD: Record<string, string> = {
+  'گرم طلای ۱۸ عیار': 'gold18',
+  'مثقال طلا ۱۸ عیار': 'gold_mesghal',
+  'سکه امامی': 'coin_emami',
+  'سکه بهار آزادی': 'coin_bahar',
+  'نیم سکه': 'coin_nim',
+  'ربع سکه': 'coin_rob',
+  'سکه گرمی': 'coin_gerami',
+};
+
+const ESTJT_GOLD: Record<string, string> = {
+  'طلای ۱۸ عیار': 'gold18',
+  'مظنه تهران': 'gold_mesghal',
+  'سکه طرح جدید': 'coin_emami',
+  'سکه طرح قدیم': 'coin_bahar',
+  'نیم سکه': 'coin_nim',
+  'ربع سکه': 'coin_rob',
+  'سکه یک گرمی': 'coin_gerami',
+};
+
+/**
+ * A page of Toman prices whose rows open with a name cell and a price cell, read by [rows]' names.
+ * One site groups thousands with «٬» and the other with «٫», which is also the decimal point, so a
+ * mark before exactly three digits is a separator and any other «٫» is the point.
+ */
+export function tablePrices(html: string, rows: Record<string, string>): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const row of html.split('<tr').slice(1)) {
+    const [name, price] = [...row.matchAll(/<td[^>]*>([^<]*)<\/td>/g)].map((m) => m[1].trim());
+    const id = rows[name];
+    const toman = num((price ?? '')
+      .replace(/[۰-۹]/g, (d) => String(FA_DIGITS.indexOf(d)))
+      .replace(/[,٬٫](?=\d{3}(?!\d))/g, '')
+      .replace('٫', '.'));
+    if (id != null && toman != null) out[id] = toman;
+  }
+  return out;
+}
+
+async function fetchTable(url: string, rows: Record<string, string>, timeoutMs = UPSTREAM_TIMEOUT_MS) {
+  const res = await fetchWithTimeout(url, { headers: { 'user-agent': UA } }, timeoutMs);
+  if (!res.ok) {
+    await cancelBody(res.body);
+    throw new Error(`HTTP ${res.status}`);
+  }
+  return tablePrices(await readTextLimited(res.body, res.headers, MAX_HTML_BYTES), rows);
+}
+
+// The union's page is slow, not broken. The phone gives up at 10 s, but the build outlives it and
+// lands in the cache (coalescedRates), so the next request has the gold.
+const ESTJT_TIMEOUT_MS = 10_000;
+
+/** Kroner to the euro, from the European Central Bank's daily reference rates. */
+async function fetchNokPerEur(): Promise<number> {
+  const res = await fetchWithTimeout('https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml', {
+    headers: { 'user-agent': UA },
+  });
+  if (!res.ok) {
+    await cancelBody(res.body);
+    throw new Error(`HTTP ${res.status}`);
+  }
+  const xml = await readTextLimited(res.body, res.headers, MAX_HTML_BYTES);
+  const rate = num(xml.match(/currency=['"]NOK['"]\s+rate=['"]([\d.]+)['"]/)?.[1]);
+  if (rate == null) throw new Error('no NOK rate');
+  return rate;
+}
+
+async function fetchOfficialFiat() {
+  const [currency, gold, nokPerEur] = await Promise.allSettled([
+    firstOf(
+      [{ name: 'eghtesadnews', run: () => fetchTable('https://www.eghtesadnews.com/markets/dollar', EGHTESADNEWS_CURRENCY) }],
+      (prices) => usdBandVerdict(prices.usd),
+    ),
+    firstOf(
+      [
+        { name: 'eghtesadnews', run: () => fetchTable('https://www.eghtesadnews.com/markets/coin', EGHTESADNEWS_GOLD) },
+        { name: 'estjt', run: () => fetchTable('https://www.estjt.ir/price/', ESTJT_GOLD, ESTJT_TIMEOUT_MS) },
+      ],
+      (prices) => prices.gold18 != null,
+    ),
+    fetchNokPerEur(),
+  ]);
+  // Two pages, so either can fail without the other: gold stands without a dollar.
+  const prices: Record<string, number> = {};
+  const via = new Set<string>();
+  const failures: string[] = [];
+  for (const part of [currency, gold]) {
+    if (part.status === 'fulfilled') {
+      Object.assign(prices, part.value.value);
+      via.add(part.value.via);
+      failures.push(...part.value.failures);
+    } else {
+      failures.push(errorMessage(part.reason));
+    }
+  }
+  if (via.size === 0) throw new Error(failures.join('; '));
+  if (nokPerEur.status === 'rejected') failures.push(`ecb: ${errorMessage(nokPerEur.reason)}`);
+  else if (prices.eur != null) prices.nok = prices.eur / nokPerEur.value;
+  const value: FiatQuote = { prices, stampMs: null, stamps: {} };
+  return { value, via: [...via].join(' + '), failures, filled: 0 };
 }
 
 // ───────────────────────── crypto ─────────────────────────
@@ -1643,10 +1779,14 @@ function mutableDownload(response: Response, etag: string): Response {
   return new Response(response.body, { status: response.status, headers });
 }
 
-async function buildRates(): Promise<BuiltRates> {
+/** Which currency, gold and coin sources an answer is built from. Everything else is shared. */
+type Edition = 'market' | 'official';
+
+async function buildRates(edition: Edition): Promise<BuiltRates> {
+  const official = edition === 'official';
   const geckoRun = fetchCoinGecko();
   const [fiat, cryptoToman, gecko, release, silver, parsian, funds, usdFallback] = await Promise.allSettled([
-    fetchFiat(),
+    official ? fetchOfficialFiat() : fetchFiat(),
     firstOf(
       [
         { name: 'bitpin', run: fetchBitpin },
@@ -1657,8 +1797,8 @@ async function buildRates(): Promise<BuiltRates> {
     ),
     geckoRun,
     fetchLatestRelease(),
-    fetchSilver(),
-    fetchParsian(),
+    official ? {} : fetchSilver(),
+    official ? {} : fetchParsian(),
     fetchMofidFunds(),
     // The moment the catalogue fails, not once everything else has settled: waiting on the
     // slowest chain first put a whole third source on the build's critical path.
@@ -1721,9 +1861,11 @@ async function buildRates(): Promise<BuiltRates> {
       sources[key] = `failed: ${errorMessage(r.reason)}`;
     }
   };
-  alone('silver', silver, 2, 'grades');
-  // +1 for the derived per-سوت row the app's single سکه پارسیان multiplies by.
-  alone('parsian_coins', parsian, PARSIAN_SOOT.length + 1, 'rows');
+  if (!official) {
+    alone('silver', silver, 2, 'grades');
+    // +1 for the derived per-سوت row the app's single سکه پارسیان multiplies by.
+    alone('parsian_coins', parsian, PARSIAN_SOOT.length + 1, 'rows');
+  }
   alone('mofid_funds', funds, Object.keys(MOFID_FUNDS).length, 'funds', 'emofid');
 
   let tomanNative = cryptoToman.status === 'fulfilled' ? cryptoToman.value.value.prices : {};
@@ -1768,6 +1910,15 @@ async function buildRates(): Promise<BuiltRates> {
   }
 
   const sourceTimes = fiat.status === 'fulfilled' ? fiat.value.value.stamps : {};
+
+  // No official source quotes سکه پارسیان, so there it is worth the gold in it, off gold that has
+  // passed its checks. That leaves the اجرت out: about 4% under the 1 گرم coin on 2026-12-16, more
+  // on the small ones. The app's sources page says so.
+  if (official && toman.gold18 != null) {
+    toman.parsian = toman.gold18 / 1000;
+    for (const soot of PARSIAN_SOOT) toman[`parsian_${soot}`] = toman.parsian * soot;
+    sources.parsian_coins = 'ok, by gold weight; no official source quotes them';
+  }
   let tehranPriced = 0;
   let converted = 0;
 
@@ -1885,7 +2036,7 @@ const builtResponse = (built: BuiltRates) =>
   new Response(built.body, { status: built.status, headers: built.headers });
 
 /**
- * One in-flight build per isolate: N requests that miss the cache in the same instant become
+ * One in-flight build per isolate and edition: N requests that miss the cache in the same instant become
  * one upstream fan-out instead of N. This matters more here than the usual stampede does,
  * because bonbast fingerprint-blocks bursts — ten simultaneous token dances from one IP is
  * exactly the shape it punishes. Per-isolate, like every module-scoped thing on Workers, so
@@ -1899,21 +2050,25 @@ const builtResponse = (built: BuiltRates) =>
  * (the sync proxy aborts at 8 s) no longer cancels the fan-out half-way: it finishes, lands
  * in the cache, and the next request in this colo gets prices instead of starting over.
  */
-let ratesInFlight: Promise<BuiltRates> | null = null;
+const ratesInFlight = new Map<Edition, Promise<BuiltRates>>();
 
-async function coalescedRates(cache: Cache, key: Request, ctx: ExecutionContext): Promise<Response> {
-  if (ratesInFlight == null) {
-    const building = buildRates().finally(() => {
-      ratesInFlight = null;
-    });
-    ratesInFlight = building;
+async function coalescedRates(
+  edition: Edition,
+  cache: Cache,
+  key: Request,
+  ctx: ExecutionContext,
+): Promise<Response> {
+  let building = ratesInFlight.get(edition);
+  if (building == null) {
+    building = buildRates(edition).finally(() => ratesInFlight.delete(edition));
+    ratesInFlight.set(edition, building);
     ctx.waitUntil(building.then(async (built) => {
       if (built.status === 200) await cache.put(key, builtResponse(built));
     }).catch((error) => {
       console.error(JSON.stringify({ message: 'rates build or cache write failed', error: errorMessage(error) }));
     }));
   }
-  return builtResponse(await ratesInFlight);
+  return builtResponse(await building);
 }
 
 // ───────────────────────── usage ─────────────────────────
@@ -2391,13 +2546,15 @@ export default {
     // The landing page everywhere except the API hostnames — rates. and workers.dev keep
     // answering with the usage line so the rates origin never turns into a website, and
     // `wrangler dev` on localhost gets the page like the apex does.
-    if (url.pathname !== '/rates') {
+    const edition: Edition | null = url.pathname === '/rates' ? 'market'
+      : url.pathname === '/rates/official' ? 'official' : null;
+    if (edition == null) {
       if (url.hostname !== 'rates.muchtoman.com' && !url.hostname.endsWith('.workers.dev')) {
         if (url.pathname === '/usage') return await usagePage(request, env, ctx);
         return await landingPage(request, env);
       }
       return textResponse(
-        'muchtoman: GET /rates, GET /usd-history, GET /cars, GET /coin-icon, GET /download, POST /wallet-balance, POST /crash, or POST /feedback\n',
+        'muchtoman: GET /rates, GET /rates/official, GET /usd-history, GET /cars, GET /coin-icon, GET /download, POST /wallet-balance, POST /crash, or POST /feedback\n',
         404,
       );
     }
@@ -2409,7 +2566,7 @@ export default {
 
     const cache = caches.default;
     const key = new Request(
-      `${PUBLIC_ORIGIN}/__cache/rates/${encodeURIComponent(RATES_CACHE_VERSION)}`,
+      `${PUBLIC_ORIGIN}/__cache/rates/${edition}/${encodeURIComponent(RATES_CACHE_VERSION)}`,
       { method: 'GET' },
     );
 
@@ -2417,7 +2574,7 @@ export default {
     // location after deployment. There is deliberately no public cache-bypass query: it let an
     // unauthenticated caller force the full upstream fan-out on every request.
     const hit = await cache.match(key);
-    const res = hit ?? await coalescedRates(cache, key, ctx);
+    const res = hit ?? await coalescedRates(edition, cache, key, ctx);
 
     // Conditional requests: the body is mostly the coin catalogue, and mobile data there is
     // metered. A phone re-asking within the TTL with the etag it already has gets 304 and
