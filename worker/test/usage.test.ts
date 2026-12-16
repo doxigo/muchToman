@@ -191,6 +191,13 @@ describe('/usage', () => {
     expect(html.split('<summary>')[1].match(/<tr><td>/g)?.length).toBe(2);
   });
 
+  it('names Myket by the package the phone reports, not as a direct install', () => {
+    // Plural: myket.ir/app/ir.mservices.market. Diagnostics.kt holds the same id.
+    const html = renderUsage([{ day: '2026-09-25', version: '1.5.1', source: 'ir.mservices.market', devices: 3 }], NOW);
+    expect(html).toContain('<bdi>مایکت</bdi>');
+    expect(html).not.toContain('گیت‌هاب و نصب مستقیم');
+  });
+
   it('says nothing is counted until a whole day is', () => {
     expect(renderUsage([{ day: '2026-09-26', version: '1.2.5', source: 'pwa', devices: 5 }], NOW))
       .toContain('هنوز هیچ روزی شمرده نشده');

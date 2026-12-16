@@ -58,7 +58,7 @@ fun utcDay(now: Long = System.currentTimeMillis()): Long = now / 86_400_000L
  */
 fun dailyPing(context: Context): String = "${BuildConfig.VERSION_NAME} ${installerOf(context)}"
 
-/** `com.farsitel.bazaar`, `ir.mservice.market`, a package installer for a GitHub APK, or `none`. */
+/** `com.farsitel.bazaar`, `ir.mservices.market`, a package installer for a GitHub APK, or `none`. */
 private fun installerOf(context: Context): String = runCatching {
     val pm = context.packageManager
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -79,7 +79,7 @@ private fun installerOf(context: Context): String = runCatching {
  * will never update those. Add it back with the first Play release.
  */
 fun installedByStore(context: Context): Boolean =
-    installerOf(context) in setOf("com.farsitel.bazaar", "ir.mservice.market")
+    installerOf(context) in setOf("com.farsitel.bazaar", "ir.mservices.market")
 
 // ───────────────────────── crash reports ─────────────────────────
 

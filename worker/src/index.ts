@@ -2016,7 +2016,7 @@ const USAGE_SLOT = /<!--usage-->[\s\S]*?<!--\/usage-->/;
 /** Installer package → the name people know it by. Anything else is a downloaded APK. */
 const STORES: Record<string, string> = {
   'com.farsitel.bazaar': 'کافه‌بازار',
-  'ir.mservice.market': 'مایکت',
+  'ir.mservices.market': 'مایکت',
   'com.android.vending': 'گوگل‌پلی',
   pwa: 'نسخهٔ PWA',
 };

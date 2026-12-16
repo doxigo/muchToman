@@ -1,16 +1,38 @@
 package com.doxigo.muchtoman
 
+import android.app.Application
+import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /**
  * The crash report is the one thing the app sends that carries anything from the code path she was
  * on, so what is pinned here is what it must never carry: an exception's message. Run with:
  * ./gradlew testFullDebugUnitTest --tests '*DiagnosticsTest*'
  */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28])
 class DiagnosticsTest {
+
+    /** Myket's id is `mservices`, plural: myket.ir/app/ir.mservices.market. The Worker names it too. */
+    @Test
+    fun `a store's copy is known as the store's, and a downloaded one is not`() {
+        val app: Application = ApplicationProvider.getApplicationContext()
+        fun installedBy(installer: String?): Boolean {
+            app.packageManager.setInstallerPackageName(app.packageName, installer)
+            assertEquals("${BuildConfig.VERSION_NAME} ${installer ?: "none"}", dailyPing(app))
+            return installedByStore(app)
+        }
+        assertTrue(installedBy("com.farsitel.bazaar"))
+        assertTrue(installedBy("ir.mservices.market"))
+        assertFalse(installedBy("com.google.android.packageinstaller"))
+        assertFalse(installedBy(null))
+    }
 
     @Test
     fun `a feedback that did not go says whose side it failed on`() {
