@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import worker, { BONBAST_MAP, tablePrices, TGJU_MAP } from '../src/index';
+import config from '../cloudflare.config';
+import worker, { BONBAST_MAP, RATES_SCHEDULES, tablePrices, TGJU_MAP } from '../src/index';
 import { PARSIAN_SOOT } from '../src/checks';
 
 /**
@@ -251,7 +252,11 @@ function setup(overrides: Routes = {}) {
     },
   } });
 
-  const env = { ASSETS: {} as Fetcher };
+  const kv = new Map<string, string>();
+  const env = { ASSETS: {} as Fetcher, RATES: {
+    get: async (key: string) => (kv.has(key) ? JSON.parse(kv.get(key)!) : null),
+    put: async (key: string, value: string) => { kv.set(key, value); },
+  } as unknown as KVNamespace };
   const ctx = { waitUntil: (promise: Promise<unknown>) => { pending.push(promise); } } as ExecutionContext;
 
   const request = (headers: HeadersInit = {}, path = '/rates') =>
@@ -260,7 +265,8 @@ function setup(overrides: Routes = {}) {
     const res = await request({}, path);
     return { res, body: (await res.json()) as RatesBody };
   };
-  return { cache, pending, request, rates };
+  const run = (cron: string) => worker.scheduled({ cron } as ScheduledController, env);
+  return { cache, env, kv, pending, request, rates, run };
 }
 
 afterEach(() => {
@@ -665,5 +671,51 @@ describe('GET /rates/official', () => {
     const rows = { 'مظنه تهران': 'mesghal', 'طلای ۱۸ عیار': 'gold18', 'ربع سکه': 'rob', 'دینار عراق': 'iqd', 'دلار آمریکا': 'usd' };
     expect(tablePrices(ESTJT_PAGE + enewsCurrency(), rows))
       .toEqual({ mesghal: 77_100_000, gold18: 17_800_500, iqd: 189.1, usd: 187_000 });
+  });
+});
+
+describe('the scheduled build', () => {
+  const [market, official] = Object.keys(RATES_SCHEDULES);
+
+  it('answers a request without asking a single source, and still revalidates', async () => {
+    const { cache, pending, request, rates, run } = setup();
+    await run(market);
+    vi.stubGlobal('fetch', async (url: string) => { throw new Error('asked ' + url); });
+
+    const { res, body } = await rates();
+    expect(body.toman.usd).toBe(187_000);
+    expect((await request({ 'if-none-match': res.headers.get('etag')! })).status).toBe(304);
+    expect(pending.length + cache.size).toBe(0);
+  });
+
+  it('keeps nothing from a build with a source down, and leaves the last whole one standing', async () => {
+    const down = { 'https://bonbast.com/': () => new Response('', { status: 403 }) };
+    const alone = setup(down);
+    await alone.run(market);
+    expect(alone.kv.size).toBe(0);
+
+    const { kv, run } = setup();
+    await run(market);
+    const whole = [...kv.values()][0];
+    vi.stubGlobal('fetch', async () => { throw new Error('everything down'); });
+    await run(market);
+    expect([...kv.values()]).toEqual([whole]);
+  });
+
+  it('builds at the request when nothing is stored or KV is down', async () => {
+    const { env, kv, rates } = setup();
+    expect(kv.size).toBe(0);
+    env.RATES.get = (async () => { throw new Error('KV down'); }) as never;
+    expect((await rates()).body.toman.usd).toBe(187_000);
+  });
+
+  it('keeps the editions apart, on exactly the schedules the config sets', async () => {
+    const { kv, run } = setup();
+    await run('0 0 * * *');
+    expect(kv.size).toBe(0);
+    await run(market);
+    expect([...kv.keys()]).toEqual([expect.stringContaining('rates/market/')]);
+    expect(RATES_SCHEDULES[official]).toBe('official');
+    expect(JSON.stringify(config).match(/(?<="schedule":")[^"]+/g)).toEqual([market, official]);
   });
 });

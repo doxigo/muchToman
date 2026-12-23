@@ -1981,7 +1981,8 @@ async function buildRates(edition: Edition): Promise<BuiltRates> {
 
   // A degraded answer is gone from every cache within ten minutes; this line is what is left
   // to say which source was down when someone reports «نرخش پیدا نشد».
-  if (Object.values(sources).some((s) => /failed|tried first/.test(s))) {
+  const degraded = Object.values(sources).some((s) => /failed|tried first/.test(s));
+  if (degraded) {
     console.error(JSON.stringify({ message: 'rates build degraded', sources }));
   }
 
@@ -2019,6 +2020,7 @@ async function buildRates(edition: Edition): Promise<BuiltRates> {
   const body = JSON.stringify(payload);
   return {
     body,
+    degraded,
     status: ok ? 200 : 502,
     headers: [
       ['content-type', 'application/json; charset=utf-8'],
@@ -2030,7 +2032,7 @@ async function buildRates(edition: Edition): Promise<BuiltRates> {
 }
 
 /** A built /rates answer as plain data, which unlike a Response may cross request contexts. */
-type BuiltRates = { body: string; status: number; headers: [string, string][] };
+type BuiltRates = { body: string; degraded: boolean; status: number; headers: [string, string][] };
 
 const builtResponse = (built: BuiltRates) =>
   new Response(built.body, { status: built.status, headers: built.headers });
@@ -2069,6 +2071,45 @@ async function coalescedRates(
     }));
   }
   return builtResponse(await building);
+}
+
+// ───────────────────────── rates, built ahead ─────────────────────────
+
+/**
+ * Both editions rebuilt every ten minutes into KV, so a location whose cache is empty answers from
+ * there instead of making whoever asked first wait out the fan-out, about 2 s. One edition per
+ * schedule, each with an invocation's own limits, and five minutes apart because they share most of
+ * their sources. The strings are the crons in cloudflare.config.ts.
+ */
+export const RATES_SCHEDULES: Record<string, Edition> = {
+  '*/10 * * * *': 'market',
+  '5-55/10 * * * *': 'official',
+};
+// Room for a late run. A run that fails leaves requests building their own from here to the next one.
+const PREBUILT_TTL_SECONDS = 15 * 60;
+const prebuiltKey = (edition: Edition) => `rates/${edition}/${RATES_CACHE_VERSION}`;
+
+/**
+ * Only a whole build is kept. A source may refuse the schedule and still answer a request, and a
+ * stored answer without it would go to every phone; unstored, the last good one stands until it
+ * expires and then each location builds for itself, as it did before there was a schedule.
+ */
+async function prebuildRates(env: Env, edition: Edition): Promise<void> {
+  if (env.RATES == null) return;
+  const built = await buildRates(edition);
+  if (built.status !== 200 || built.degraded) return;
+  await env.RATES.put(prebuiltKey(edition), JSON.stringify(built), { expirationTtl: PREBUILT_TTL_SECONDS });
+}
+
+/** The schedule's last build, or null for the request to make its own. KV down is never prices down. */
+async function prebuiltRates(env: Env, edition: Edition): Promise<Response | null> {
+  try {
+    const built = await env.RATES?.get<BuiltRates>(prebuiltKey(edition), 'json');
+    return built == null ? null : builtResponse(built);
+  } catch (error) {
+    console.error(JSON.stringify({ message: 'prebuilt rates read failed', error: errorMessage(error) }));
+    return null;
+  }
 }
 
 // ───────────────────────── usage ─────────────────────────
@@ -2364,6 +2405,8 @@ async function usagePage(request: Request, env: Env, ctx: ExecutionContext): Pro
  */
 interface Env {
   ASSETS: Fetcher;
+  /** The rates the schedule built ahead. Absent in tests and local dev, where requests build their own. */
+  RATES?: KVNamespace;
   USAGE?: AnalyticsEngineDataset;
   CRASHES?: AnalyticsEngineDataset;
   /** Pinned to hey@muchtoman.com, from feedback@ (cloudflare.config.ts). Absent in tests and local dev. */
@@ -2374,6 +2417,11 @@ interface Env {
 }
 
 export default {
+  async scheduled(controller: ScheduledController, env: Env): Promise<void> {
+    const edition = RATES_SCHEDULES[controller.cron];
+    if (edition != null) await prebuildRates(env, edition);
+  },
+
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
 
@@ -2574,7 +2622,7 @@ export default {
     // location after deployment. There is deliberately no public cache-bypass query: it let an
     // unauthenticated caller force the full upstream fan-out on every request.
     const hit = await cache.match(key);
-    const res = hit ?? await coalescedRates(edition, cache, key, ctx);
+    const res = hit ?? await prebuiltRates(env, edition) ?? await coalescedRates(edition, cache, key, ctx);
 
     // Conditional requests: the body is mostly the coin catalogue, and mobile data there is
     // metered. A phone re-asking within the TTL with the etag it already has gets 304 and

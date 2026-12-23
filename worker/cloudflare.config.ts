@@ -27,6 +27,9 @@ export default defineConfig({
 				pattern: "www.muchtoman.com/*",
 				zone: "muchtoman.com",
 			}),
+			// Each edition of /rates built ahead: RATES_SCHEDULES in src/index.ts, word for word.
+			triggers.scheduled({ schedule: "*/10 * * * *" }),
+			triggers.scheduled({ schedule: "5-55/10 * * * *" }),
 		],
 		env: {
 			USAGE: bindings.analyticsEngineDataset({
@@ -42,6 +45,8 @@ export default defineConfig({
 				],
 			}),
 			ASSETS: bindings.assets(),
+			// No id: the first deploy creates the namespace.
+			RATES: bindings.kv(),
 		},
 	},
 });
