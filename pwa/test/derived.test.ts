@@ -312,6 +312,31 @@ describe('the accounts sheet', () => {
     ]);
   });
 
+  it("keeps a bank's fourth account off its third, whatever words label it or digits end it", () => {
+    const sepah = (at: number, no: string, mande: string): Txn =>
+      parseToRows(source('SEPAH', `برداشت: 1,000,000\n${no}\nمانده: ${mande}`, at), 1e12)[0];
+    for (const [fourth, key, label] of [
+      ['حساب قرض‌الحسنه 1023300184444', 'SEPAH:4444', 'حساب ۴۴۴۴'],
+      ['حساب:7770000003333', 'SEPAH:7770000003333', 'حساب ۷۷۷۰۰۰۰۰۰۳۳۳۳'],
+    ]) {
+      const rows = assignAccounts([
+        sepah(1, 'حساب:1023300181111', '10,000,000'), sepah(2, 'حساب:1023300182222', '20,000,000'),
+        sepah(3, 'حساب:1023300183333', '30,000,000'), sepah(4, fourth, '40,000,000'),
+        sepah(5, 'حساب:1023300183333', '35,000,000'), sepah(6, fourth, '45,000,000'),
+      ]);
+      expect(rows.map((r) => r.accountId)).toEqual(['SEPAH', 'SEPAH:2222', 'SEPAH:3333', key, 'SEPAH:3333', key]);
+      expect(new Map(bankAccountsOf(rows, [], []).map((a) => [accountLabel(a.number), a.balanceRial]))).toEqual(new Map([
+        ['حساب ۱۱۱۱', 10_000_000], ['حساب ۲۲۲۲', 20_000_000], ['حساب ۳۳۳۳', 35_000_000], [label, 45_000_000],
+      ]));
+    }
+    // Only the four they share goes to whichever spoke last; one number however it is printed is one account.
+    expect(assignAccounts([
+      sepah(1, 'حساب:1023300183333', '30,000,000'), sepah(2, 'حساب:7770000003333', '40,000,000'), sepah(3, 'حساب:***3333', '39,000,000'),
+    ]).map((r) => r.accountId)).toEqual(['SEPAH', 'SEPAH:3333', 'SEPAH:3333']);
+    expect(new Set(assignAccounts(['***2234', '1023300182234', '0001023300182234', '1023-300-182234', '2234']
+      .map((no, i) => sepah(i + 1, `حساب:${no}`, '30,000,000'))).map((r) => r.accountId))).toEqual(new Set(['SEPAH']));
+  });
+
   it('keeps a card a bank names with no «حساب» apart from the account it does name', () => {
     const saderat = (at: number, body: string): Txn => parseToRows(source('SADERAT', body, at), 1e12)[0];
     const rows = settleDirections(assignAccounts([

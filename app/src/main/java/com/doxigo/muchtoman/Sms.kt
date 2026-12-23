@@ -191,12 +191,18 @@ data class BankAccount(
      * any other once they stop.
      */
     val manual: Boolean = false,
-    /** The four digits its messages name it by ([accountNoIn]), blank while none has named it. */
+    /**
+     * The four digits its messages name it by ([accountNoIn]), blank while none has named it. Whole
+     * on an account whose four another at the bank already shows, or the two would read alike.
+     */
     val number: String = "",
+    /** The whole number behind [number], blank until a message prints it: what tells two accounts ending alike apart. */
+    val full: String = "",
     /**
      * Blank for the bank's first account, which keeps the bank's own name as its key — so every
      * figure she typed, every switch she set and every cheque she wrote against the bank before a
-     * second account was told apart is still this one's. `BANK:1234` for each account after it.
+     * second account was told apart is still this one's. `BANK:1234` for each account after it,
+     * and `BANK:` with the whole number for one whose last four digits another already took.
      */
     val id: String = "",
 ) {
@@ -240,6 +246,8 @@ data class BankSms(
      * [cardNoIn] reads, or blank for unnamed.
      */
     val accountNo: String = "",
+    /** The whole number [accountNo] is the end of, blank where the message starred it or printed no more. */
+    val accountFull: String = "",
 ) {
     /** Nothing to fold in — no amount and no balance means the message was not a transaction. */
     val empty: Boolean get() = delta == null && balance == null
@@ -744,40 +752,89 @@ private fun accountIn(text: String): String =
         // longer than any date, so length is what tells them apart.
         ?: DASHED.findAll(text).map { it.value }.firstOrNull { digitsIn(it) >= 10 }.orEmpty()
 
-/** A figure a bank labels «حساب»: the label, an optional colon, and digits on the same line. */
-private val ACCOUNT_NO = Regex("(?<!\\p{L})حساب[^\\S\\n]*:?[^\\S\\n]*([0-9۰-۹٠-٩*][0-9۰-۹٠-٩*.\\-]*)")
+/** What may stand between «حساب» and its number: «حساب شماره», «حساب قرض‌الحسنه», «حساب شما به شماره». */
+private const val ACCOUNT_KIND =
+    "(?:(?:به +)?شماره|شما|جاری|سپرده|پس ?انداز|قرض ?الحسنه|(?:کوتاه|بلند) ?مدت)"
 
 /**
- * The account a message names, as the last four digits of the figure it labels «حساب» — blank when
- * it names none, or two.
+ * A figure a bank labels «حساب», or «سپرده»: the label, the words of [ACCOUNT_KIND] that describe
+ * it, an optional colon, and digits on the same line.
+ */
+private val ACCOUNT_NO = Regex(
+    "(?<!\\p{L})((?:حساب|سپرده)(?:[^\\S\\n]*$ACCOUNT_KIND)*)[^\\S\\n]*:?[^\\S\\n]*" +
+        "([0-9۰-۹٠-٩*][0-9۰-۹٠-٩*./\\-]*)"
+)
+
+/** Which side of a transfer a labelled account is on: «از حساب», «به شماره حساب». */
+private val ACCOUNT_SIDE = Regex("(?<!\\p{L})(به|از)\\s*(?:شماره\\s*)?$")
+
+/**
+ * The account a message names, as the figure it labels «حساب» — whole where it is printed whole,
+ * its last four digits where it is starred, and blank when it names none, or two.
  *
  * What tells two accounts at one bank apart, and deliberately not [accountIn]: that takes a card
  * mask or a starred reference as readily as an account, and keying on it once forked one Saman
  * account into thirty-eight rows. A figure the bank itself labels «حساب» is the account. ملت glues
  * it on — «حساب7591126460» — and ملی and صادرات set it after a colon, «حساب:15102».
  *
- * Four digits, because some banks print no more than a tail, and a full number and its tail — or
- * its starred form — must land on one account rather than two.
+ * An account is known by the last four ([accountTail]), because some banks print no more than a
+ * tail, and a full number and its tail — or its starred form — must land on one account rather
+ * than two. The rest only ever rules an account out: see [couldBeOne].
  *
  * Not a «مانده حساب», which labels the balance and is followed by money; not «صورتحساب», a bill;
- * and not a figure written the way money is, grouped in threes or followed by its unit. A message
- * naming two accounts — a transfer from one to the other — names none, because which one is hers
- * would be a guess.
+ * not a figure written the way money is, grouped in threes or followed by its unit; and not a date,
+ * which is all a short run with slashes in it can be. A label longer than the bare «حساب» is held
+ * to more, because it also introduces money: «موجودی حساب سپرده», «سود سپرده», «مبلغ سپرده».
+ *
+ * A message naming two accounts is a transfer from one to the other. It is about the one the money
+ * left when it says money left ([moneyOut]), and the one it reached when it says money arrived;
+ * where it does not say, it names none, because which one is hers would be a guess. One set apart
+ * from the transfer — «حساب:…» at the head, «به حساب …» under it — is the account it is about, and
+ * a «سپرده» beside a «حساب» is not.
  */
-internal fun accountNoIn(text: String): String =
-    ACCOUNT_NO.findAll(text).mapNotNull { m ->
-        val run = m.groups[1]!!
-        val label = text.substring(maxOf(0, m.range.first - 8), m.range.first)
+internal fun accountNoIn(text: String, moneyOut: Boolean? = null): String {
+    val named = ACCOUNT_NO.findAll(text).mapNotNull { m ->
+        val run = m.groups[2]!!
+        val before = text.substring(maxOf(0, m.range.first - 200), m.range.first)
+        val near = before.takeLast(8)
         val digits = digitsOf(run.value)
         val tail = text.substring(run.range.last + 1).take(8).substringBefore('\n')
         when {
-            BALANCE_WORDS.any { it in label } -> null
+            BALANCE_WORDS.any { it in near } -> null
+            m.groupValues[1] != "حساب" && (BALANCE_WORDS.any { it in before.substringAfterLast('\n') } ||
+                "سود" in near || AMOUNT_WORDS.any { it in near }) -> null
             digits.length < 4 -> null
+            '/' in run.value && digits.length < 9 -> null
             tail.firstOrNull()?.let { it in ",،٬" } == true -> null
             UNIT_WORDS.any { it in tail } -> null
-            else -> digits.takeLast(4)
+            else -> Triple(
+                m.groupValues[1].startsWith("حساب"), ACCOUNT_SIDE.find(before)?.groupValues?.get(1),
+                if ('*' in run.value) digits.takeLast(4) else digits,
+            )
         }
-    }.toSet().singleOrNull().orEmpty()
+    }.toList().let { all -> all.filter { it.first }.ifEmpty { all } }
+    /** The one number in [numbers], the same one printed whole and by its tail counted once. */
+    fun one(numbers: List<String>) =
+        numbers.distinct().let { all -> all.filter { n -> all.none { it != n && it.endsWith(n) } } }.singleOrNull()
+    val side = moneyOut?.let { if (it) "از" else "به" }
+    return one(named.map { it.third })
+        ?: one(named.filter { it.second == null }.map { it.third })
+        ?: one(named.filter { it.second != null && it.second == side }.map { it.third })
+        ?: ""
+}
+
+/** The four digits an account goes by; a card ([CARD_PREFIX]) is already no more than that. */
+internal fun accountTail(no: String): String = if (no.startsWith(CARD_PREFIX)) no else no.takeLast(4)
+
+/** The whole number, where [no] is more than the tail an account goes by. */
+internal fun accountWhole(no: String): String = no.takeIf { it != accountTail(it) }.orEmpty()
+
+/**
+ * Whether two whole numbers ending alike can be one account: one is the other, or the end of it. A
+ * blank one — a message that printed only the tail — rules nothing out. Two accounts at one bank do
+ * end alike, and on four digits alone the second's money moved the first's balance.
+ */
+private fun couldBeOne(a: String, b: String): Boolean = a.endsWith(b) || b.endsWith(a)
 
 /** Marks an account a bank names only by its card, so card 5915 and an account ending 5915 stay two. */
 internal const val CARD_PREFIX = "card"
@@ -874,7 +931,11 @@ fun parseBankSms(
     if (delta == null && balance == null) return null
 
     val mask = accountIn(text)
-    val accountNo = accountNoIn(text).ifEmpty { cardNoIn(text) }
+    // Which way the money went, for a message naming both sides of a transfer. «انتقال» says it
+    // moved, not which way, so it settles nothing here.
+    val leaves = statesDirection(text, OUT_WORDS - "انتقال")
+    val moneyOut = signed?.let { !it.plus } ?: leaves.takeIf { it != deposit }
+    val accountNo = accountNoIn(text, moneyOut).ifEmpty { cardNoIn(text) }
     // An advert: whatever balance word it quoted, no money moved and no account was spoken of.
     if (amount == null && mask.isEmpty() && accountNo.isEmpty() && LINK.containsMatchIn(text)) return null
     val extras = enrich(text, body, fallback)
@@ -904,7 +965,8 @@ fun parseBankSms(
             10.0 -> PrintedUnit.RIAL
             else -> PrintedUnit.NONE
         },
-        accountNo = accountNo,
+        accountNo = accountTail(accountNo),
+        accountFull = accountWhole(accountNo),
     )
     return sms
 }
@@ -1174,7 +1236,9 @@ fun applyBankSms(accounts: List<BankAccount>, sms: BankSms): List<BankAccount> {
     val mask = sms.mask.ifBlank { existing?.mask.orEmpty() }
 
     // An account no message has named yet takes the first number one gives it.
-    val number = existing?.number?.ifEmpty { sms.accountNo } ?: sms.accountNo
+    val number = existing?.number?.ifEmpty { sms.accountNo }
+        ?: if (accounts.any { it.bank == sms.bank.name && it.number == sms.accountNo }) sms.accountFull else sms.accountNo
+    val full = maxOf(existing?.full.orEmpty(), sms.accountFull, compareBy { it.length })
     val id = existing?.id ?: newAccountId(accounts, sms)
 
     val next = when {
@@ -1189,6 +1253,7 @@ fun applyBankSms(accounts: List<BankAccount>, sms: BankSms): List<BankAccount> {
                 anchored = true,
                 sender = sms.sender,
                 number = number,
+                full = full,
                 id = id,
             )
         sms.delta != null -> BankAccount(
@@ -1202,6 +1267,7 @@ fun applyBankSms(accounts: List<BankAccount>, sms: BankSms): List<BankAccount> {
             anchored = existing?.anchored == true,
             sender = sms.sender.ifBlank { existing?.sender.orEmpty() },
             number = number,
+            full = full,
             id = id,
         )
         else -> return accounts
@@ -1226,24 +1292,32 @@ fun applyBankSms(accounts: List<BankAccount>, sms: BankSms): List<BankAccount> {
  * A message naming none goes to the account the bank spoke about last, which for a bank with one
  * account is that account. One naming a number no account holds yet goes to the bank's own row
  * if that has never been named — the account its earlier messages were about — and else is a
- * second account.
+ * second account. Two whole numbers that end in the same four digits are two accounts
+ * ([couldBeOne]); a message printing only those four goes to whichever of them spoke last.
  */
 internal fun accountFor(accounts: List<BankAccount>, sms: BankSms): BankAccount? {
     val mine = accounts.filter { it.bank == sms.bank.name }
-    if (sms.accountNo.isEmpty()) return mine.maxByOrNull { it.updatedAt }
-    return mine.firstOrNull { it.number == sms.accountNo }
+    // The last of a tie: the list is kept in the order the accounts were spoken about.
+    if (sms.accountNo.isEmpty()) return mine.asReversed().maxByOrNull { it.updatedAt }
+    return mine.asReversed().filter { names(sms, it) }.maxByOrNull { it.updatedAt }
         ?: mine.firstOrNull { it.id.isEmpty() && it.number.isEmpty() }
 }
+
+/** Whether the number [sms] names is [account]'s. */
+private fun names(sms: BankSms, account: BankAccount): Boolean =
+    account.bank == sms.bank.name && sms.accountNo.isNotEmpty() &&
+        accountTail(account.number) == sms.accountNo && couldBeOne(account.full, sms.accountFull)
 
 /** The key the account [sms] lands on: [accountFor]'s, or the one a new account takes. */
 internal fun accountKeyFor(accounts: List<BankAccount>, sms: BankSms): String =
     accountFor(accounts, sms)?.key ?: newAccountId(accounts, sms).ifEmpty { sms.bank.name }
 
-/** The bank's first account is the bank's own name; a second named one is `BANK:1234`. */
-private fun newAccountId(accounts: List<BankAccount>, sms: BankSms): String =
-    if (sms.accountNo.isNotEmpty() && accounts.any { it.bank == sms.bank.name && it.id.isEmpty() }) {
-        "${sms.bank.name}:${sms.accountNo}"
-    } else ""
+/** The bank's first account is the bank's own name; a second named one is `BANK:1234` — see [BankAccount.id]. */
+private fun newAccountId(accounts: List<BankAccount>, sms: BankSms): String {
+    if (sms.accountNo.isEmpty() || accounts.none { it.bank == sms.bank.name && it.id.isEmpty() }) return ""
+    val short = "${sms.bank.name}:${sms.accountNo}"
+    return if (accounts.none { it.key == short }) short else "${sms.bank.name}:${sms.accountFull}"
+}
 
 /** Legacy anchors have no manual/bank provenance, so only equally recent bank evidence replaces them. */
 fun rebuildBankAccounts(previous: List<BankAccount>, messages: List<BankSms>): List<BankAccount> {
@@ -1282,6 +1356,9 @@ fun rebuildBankAccounts(previous: List<BankAccount>, messages: List<BankSms>): L
  * until a bank states a balance or she types one.
  *
  * Twice is once: a repaired account carries an accepted message's stamp, or comes out the same.
+ *
+ * An account last set by a message the parser now reads as a sibling's is put right with it — see
+ * [returnMisplaced], which goes first.
  */
 fun repairDeclinedBalances(
     accounts: List<BankAccount>,
@@ -1289,8 +1366,8 @@ fun repairDeclinedBalances(
     typed: Map<String, BalanceAnchor>,
     extra: Map<String, Bank> = emptyMap(),
 ): List<BankAccount> {
-    var out = accounts
-    for (account in accounts) {
+    var out = returnMisplaced(accounts, stored, typed, extra)
+    for (account in out) {
         if (account.manual) continue
         val bank = runCatching { Bank.valueOf(account.bank) }.getOrNull() ?: continue
         val ofBank = stored.filter { bankOf(it.from, extra) == bank }
@@ -1310,6 +1387,57 @@ fun repairDeclinedBalances(
             ?.takeIf { it.anchored && rebuilt.filter { r -> r.key != account.key }.toSet() == others.toSet() }
             ?: account.copy(anchored = false, pending = null)
         out = out.map { if (it.key == account.key) next else it }
+    }
+    return out
+}
+
+/**
+ * The saved accounts whose figure came from a sibling's message, each given back its own.
+ *
+ * A bank's fourth account was folded into its third for as long as the parser could not tell them
+ * apart, by a label it did not know or by four last digits the two share. Reading them apart from
+ * now on leaves the third holding the fourth's balance, and the fourth missing, until each is next
+ * spoken about. Only an account whose last word is a message naming another is touched, and only
+ * the two of them: one she forgot is not brought back because old messages still name it.
+ *
+ * First each account is told its number, by the oldest stored message that names it — for one no
+ * message had named, the oldest that names any — because that is the one [assignAccounts] gives the
+ * key to, and the balance and the rows must be one account's.
+ */
+private fun returnMisplaced(
+    accounts: List<BankAccount>,
+    stored: List<RawSms>,
+    typed: Map<String, BalanceAnchor>,
+    extra: Map<String, Bank>,
+): List<BankAccount> {
+    val read = stored.mapNotNull { parseBankSms(it.from, it.body, it.at, extra) }
+        .filter { it.accountNo.isNotEmpty() }.sortedBy { it.at }.groupBy { it.bank.name }
+    var out = accounts.map { a ->
+        val first = read[a.bank].orEmpty().takeUnless { a.manual || a.full.isNotEmpty() }
+            ?.firstOrNull { a.number.isEmpty() || it.accountNo == a.number && it.accountFull.isNotEmpty() }
+        if (first == null) a else a.copy(number = first.accountNo, full = first.accountFull)
+    }
+    for (account in out) {
+        val ofBank = read[account.bank].orEmpty()
+        val setBy = ofBank.filter { it.at == account.updatedAt }
+        if (account.manual || account.number.isEmpty() || setBy.isEmpty() || setBy.any { names(it, account) }) continue
+        val hers = typed[account.key]
+        if (hers != null && hers.at >= account.updatedAt) continue
+        val sibling = setBy.last()
+        val emptied = account.copy(
+            balance = hers?.let { it.balanceRial / 10.0 } ?: 0.0, updatedAt = hers?.at ?: 0L,
+            inferred = false, anchored = hers != null, pending = null, refs = emptyMap(),
+        )
+        var next = out.map { if (it.key == account.key) emptied else it }
+        for (sms in ofBank) {
+            if (!names(sms, account) && !(sms.accountNo == sibling.accountNo && couldBeOne(sms.accountFull, sibling.accountFull))) continue
+            // Already in the balance it stamped; only a stated one can be laid on twice.
+            if (sms.balance == null && accountFor(next, sms)?.updatedAt == sms.at) continue
+            next = foldBankSms(next, sms)
+        }
+        // Nothing of its own ever stated a balance: the figure stays, out of the total, as below.
+        out = if (next.single { it.key == account.key }.anchored) next
+        else next.map { if (it.key == account.key) account.copy(anchored = false, pending = null) else it }
     }
     return out
 }

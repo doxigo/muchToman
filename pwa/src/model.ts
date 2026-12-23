@@ -424,6 +424,8 @@ export interface Txn {
   inferred: boolean;
   /** The four digits a message labels «حساب» (paste.ts `accountNoIn`), else its card (`cardNoIn`); absent or blank for none. */
   accountNo?: string;
+  /** The whole number `accountNo` is the end of (paste.ts `accountWhole`); absent or blank where the message printed no more. */
+  accountFull?: string;
   familyRef: string;
   ownerMemberId: string;
   sourceKind: 'sms' | 'manual';

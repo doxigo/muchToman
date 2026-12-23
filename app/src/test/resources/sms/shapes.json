@@ -448,6 +448,160 @@
         "inferred": false,
         "account": "4508"
       }
+    },
+    {
+      "id": "shape-account-label-says-its-kind",
+      "sender": "0999 992 0000",
+      "at": 1,
+      "body": [
+        "برداشت: 5,000,000 ریال",
+        "حساب قرض‌الحسنه 1023300182234",
+        "مانده: 20,000,000 ریال"
+      ],
+      "why": "The kind of account between «حساب» and its number. Read as naming none, the message lands on whichever account the bank spoke about last, and moves that one's balance.",
+      "expect": {
+        "direction": "out",
+        "amountRial": 5000000,
+        "balanceRial": 20000000,
+        "account": "2234"
+      }
+    },
+    {
+      "id": "shape-account-label-says-number",
+      "sender": "0999 992 0000",
+      "at": 1,
+      "body": [
+        "واریز به حساب شما به شماره 1023300182234",
+        "مبلغ: 5,000,000 ریال",
+        "مانده: 20,000,000 ریال"
+      ],
+      "why": "«شما» and «به شماره» between «حساب» and its number, the same way.",
+      "expect": {
+        "direction": "in",
+        "amountRial": 5000000,
+        "balanceRial": 20000000,
+        "account": "2234"
+      }
+    },
+    {
+      "id": "shape-account-labelled-deposit",
+      "sender": "0999 992 0000",
+      "at": 1,
+      "body": [
+        "سپرده: 1023300182234",
+        "برداشت: 5,000,000 ریال",
+        "مانده: 20,000,000 ریال"
+      ],
+      "why": "«سپرده» is a label for an account as «حساب» is.",
+      "expect": {
+        "direction": "out",
+        "amountRial": 5000000,
+        "balanceRial": 20000000,
+        "account": "2234"
+      }
+    },
+    {
+      "id": "shape-account-number-with-slashes",
+      "sender": "0999 992 0000",
+      "at": 1,
+      "body": [
+        "برداشت: 5,000,000 ریال",
+        "حساب: 1023/300/182234",
+        "مانده: 20,000,000 ریال"
+      ],
+      "why": "The number is the whole run. Stopping at the first slash kept the branch, which every account opened there shares.",
+      "expect": {
+        "direction": "out",
+        "amountRial": 5000000,
+        "balanceRial": 20000000,
+        "account": "2234"
+      }
+    },
+    {
+      "id": "shape-money-and-dates-after-an-account-word",
+      "sender": "0999 992 0000",
+      "at": 1,
+      "body": [
+        "واریز سود سپرده 5000000",
+        "موجودی قابل برداشت حساب سپرده 20000000",
+        "تمدید سپرده 1405/07/27"
+      ],
+      "why": "Interest, a balance and a date, each behind a word that also labels an account, and none with a separator or a unit to say what it is. None of them is an account, and reading one as such forks the bank's account on every message.",
+      "expect": {
+        "direction": "in",
+        "amountRial": 5000000,
+        "account": ""
+      }
+    },
+    {
+      "id": "shape-withdrawal-naming-both-sides",
+      "sender": "0999 992 0000",
+      "at": 1,
+      "body": [
+        "برداشت انتقال از حساب 1023300182234 به حساب 1023300185678",
+        "مبلغ: 5,000,000 ریال",
+        "مانده: 20,000,000 ریال"
+      ],
+      "why": "Both sides of a transfer, in a message that says money left: it is about the account it left.",
+      "expect": {
+        "direction": "out",
+        "amountRial": 5000000,
+        "balanceRial": 20000000,
+        "account": "2234"
+      }
+    },
+    {
+      "id": "shape-deposit-naming-both-sides",
+      "sender": "0999 992 0000",
+      "at": 1,
+      "body": [
+        "واریز از حساب 1023300182234 به حساب 1023300185678",
+        "مبلغ: 5,000,000 ریال",
+        "مانده: 20,000,000 ریال"
+      ],
+      "why": "The same transfer from the other side: money arrived, so it is about the account it reached.",
+      "expect": {
+        "direction": "in",
+        "amountRial": 5000000,
+        "balanceRial": 20000000,
+        "account": "5678"
+      }
+    },
+    {
+      "id": "shape-account-at-the-head-of-a-transfer",
+      "sender": "0999 992 0000",
+      "at": 1,
+      "body": [
+        "حساب: 1023300182234",
+        "انتقال به حساب شماره 1023300185678",
+        "مبلغ: 5,000,000 ریال",
+        "مانده: 20,000,000 ریال"
+      ],
+      "why": "The account the message is about, set apart at its head, and the other side of the transfer under it. The second is someone else's, and is no reason to name neither.",
+      "expect": {
+        "direction": "out",
+        "amountRial": 5000000,
+        "balanceRial": 20000000,
+        "account": "2234"
+      }
+    },
+    {
+      "id": "shape-account-beside-a-deposit",
+      "sender": "0999 992 0000",
+      "at": 1,
+      "body": [
+        "حساب: 1023300182234",
+        "واریز بابت سپرده 1023300185678",
+        "مبلغ: 5,000,000 ریال",
+        "مانده: 20,000,000 ریال"
+      ],
+      "why": "A deposit named as where the money came from. The «حساب» is the account.",
+      "expect": {
+        "direction": "in",
+        "amountRial": 5000000,
+        "balanceRial": 20000000,
+        "account": "2234"
+      }
     }
   ]
 }

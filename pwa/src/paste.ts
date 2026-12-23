@@ -42,11 +42,13 @@ export interface Pasted {
   inferred: boolean;
   /** Which of the bank's accounts — {@link accountNoIn}'s four digits, else {@link cardNoIn}'s card, or blank for unnamed. */
   accountNo: string;
+  /** The whole number `accountNo` is the end of, blank where the message starred it or printed no more. */
+  accountFull: string;
 }
 
 const NOTHING: Pasted = {
   amountRial: null, direction: null, balanceRial: null, printedAt: '', feeRial: null, mask: '',
-  instrument: 'unknown', merchant: '', refNo: '', channel: 'unknown', unitPrinted: 'none', inferred: false, accountNo: '',
+  instrument: 'unknown', merchant: '', refNo: '', channel: 'unknown', unitPrinted: 'none', inferred: false, accountNo: '', accountFull: '',
 };
 
 /** Persian and Arabic-Indic digits fold to ASCII; every separator is dropped, the dot included. */
@@ -547,30 +549,60 @@ function accountIn(text: string): string {
   return '';
 }
 
-/** A figure a bank labels «حساب»: the label, an optional colon, and digits on the same line. */
-const ACCOUNT_NO = /حساب[^\S\n]*:?[^\S\n]*([0-9۰-۹٠-٩*][0-9۰-۹٠-٩*.\-]*)/gu;
+/** What may stand between «حساب» and its number — Sms.kt `ACCOUNT_KIND`. */
+const ACCOUNT_KIND = '(?:(?:به +)?شماره|شما|جاری|سپرده|پس ?انداز|قرض ?الحسنه|(?:کوتاه|بلند) ?مدت)';
 
 /**
- * The account a message names, as the last four digits of the figure it labels «حساب» — blank when
- * it names none, or two (Sms.kt `accountNoIn`). Not accountIn, which takes a card mask or a starred
- * reference as readily: only a figure the bank labels «حساب», never a «مانده حساب» or «صورتحساب»,
- * and never one written as money is, grouped in threes or followed by its unit.
+ * A figure a bank labels «حساب», or «سپرده»: the label, the words of ACCOUNT_KIND that describe it,
+ * an optional colon, and digits on the same line.
  */
-export function accountNoIn(text: string): string {
-  const found = new Set<string>();
+const ACCOUNT_NO = new RegExp(
+  `((?:حساب|سپرده)(?:[^\\S\\n]*${ACCOUNT_KIND})*)[^\\S\\n]*:?[^\\S\\n]*([0-9۰-۹٠-٩*][0-9۰-۹٠-٩*./\\-]*)`, 'gu');
+
+/** Which side of a transfer a labelled account is on: «از حساب», «به شماره حساب». */
+const ACCOUNT_SIDE = /(?:^|\P{L})(به|از)\s*(?:شماره\s*)?$/u;
+
+/** The one number in `numbers`, the same one printed whole and by its tail counted once. */
+function oneOf(numbers: string[]): string {
+  const all = [...new Set(numbers)];
+  const whole = all.filter((n) => !all.some((o) => o !== n && o.endsWith(n)));
+  return whole.length === 1 ? whole[0] : '';
+}
+
+/**
+ * The account a message names, as the figure it labels «حساب» — whole where it is printed whole, its
+ * last four digits where it is starred, blank when it names none, or two (Sms.kt `accountNoIn`).
+ * Not accountIn, which takes a card mask or a starred reference as readily: never a «مانده حساب» or
+ * «صورتحساب», never one written as money is, grouped in threes or followed by its unit, and never a
+ * date. A label longer than the bare «حساب» is held to more, because it also introduces money.
+ *
+ * A message naming two accounts is about the one the money left when it says money left
+ * (`moneyOut`), and the one it reached when it says money arrived; else it names none. One set apart
+ * from the transfer — «حساب:…» at the head, «به حساب …» under it — is the account it is about, and a
+ * «سپرده» beside a «حساب» is not.
+ */
+export function accountNoIn(text: string, moneyOut: boolean | null = null): string {
+  const all: { account: boolean; side: string; no: string }[] = [];
   for (const m of text.matchAll(ACCOUNT_NO)) {
     // A letter in front makes the label part of another word: «صورتحساب» is not a «حساب».
     if (LETTER_LAST.test(before(text, m.index!))) continue;
-    const run = m[1];
+    const run = m[2];
     const end = m.index! + m[0].length;
-    const label = text.slice(Math.max(0, m.index! - 8), m.index!);
+    const ahead = text.slice(Math.max(0, m.index! - 200), m.index!);
+    const near = ahead.slice(-8);
+    const line = ahead.slice(ahead.lastIndexOf('\n') + 1);
     const digits = digitsOf(run);
     const tail = text.slice(end, end + 8).split('\n')[0];
-    if (BALANCE_WORDS.some((w) => label.includes(w)) || digits.length < 4) continue;
+    if (BALANCE_WORDS.some((w) => near.includes(w)) || digits.length < 4) continue;
+    if (m[1] !== 'حساب' && (BALANCE_WORDS.some((w) => line.includes(w)) ||
+      near.includes('سود') || AMOUNT_WORDS.some((w) => near.includes(w)))) continue;
+    if (run.includes('/') && digits.length < 9) continue;
     if (',،٬'.includes(tail[0] ?? '_') || UNIT_WORDS.some((w) => tail.includes(w))) continue;
-    found.add(digits.slice(-4));
+    all.push({ account: m[1].startsWith('حساب'), side: ACCOUNT_SIDE.exec(ahead)?.[1] ?? '', no: run.includes('*') ? digits.slice(-4) : digits });
   }
-  return found.size === 1 ? [...found][0] : '';
+  const named = all.some((n) => n.account) ? all.filter((n) => n.account) : all;
+  const on = (side: string): string => oneOf(named.filter((n) => n.side === side).map((n) => n.no));
+  return oneOf(named.map((n) => n.no)) || on('') || (moneyOut == null ? '' : on(moneyOut ? 'از' : 'به'));
 }
 
 /** Marks an account a bank names only by its card — Sms.kt `CARD_PREFIX`. */
@@ -600,6 +632,12 @@ export function cardNoIn(text: string): string {
   }
   return found.size === 1 ? [...found][0] : '';
 }
+
+/** The four digits an account goes by; a card is already no more than that — Sms.kt `accountTail`. */
+export const accountTail = (no: string): string => (no.startsWith(CARD_PREFIX) ? no : no.slice(-4));
+
+/** The whole number, where `no` is more than the tail an account goes by — Sms.kt `accountWhole`. */
+export const accountWhole = (no: string): string => (no === accountTail(no) ? '' : no);
 
 /** How an account's number reads under its bank's name: «حساب ۴۰۰۷», or «کارت ۵۹۱۵». Sms.kt `accountLabel`. */
 export const accountLabel = (number: string): string =>
@@ -705,7 +743,11 @@ export function parsePasted(body: string): Pasted {
     : null;
 
   const mask = accountIn(text);
-  const accountNo = accountNoIn(text) || cardNoIn(text);
+  // Which way the money went, for a message naming both sides of a transfer. «انتقال» says it moved,
+  // not which way, so it settles nothing here.
+  const leaves = statesDirection(text, OUT_WORDS.filter((w) => w !== 'انتقال'));
+  const moneyOut = signed ? !signed.plus : leaves !== deposit ? leaves : null;
+  const accountNo = accountNoIn(text, moneyOut) || cardNoIn(text);
   // An advert: whatever balance word it quoted, no money moved and no account was spoken of.
   if (amount == null && !mask && !accountNo && LINK.test(text)) return NOTHING;
   return {
@@ -721,6 +763,7 @@ export function parsePasted(body: string): Pasted {
     channel: channelOf(text),
     unitPrinted: amount?.divisor === 1 ? 'toman' : amount?.divisor === 10 ? 'rial' : 'none',
     inferred: direction == null && balance != null && amount != null,
-    accountNo,
+    accountNo: accountTail(accountNo),
+    accountFull: accountWhole(accountNo),
   };
 }

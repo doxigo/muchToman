@@ -89,4 +89,56 @@ class BalanceRepairTest {
             assertEquals(once, repairDeclinedBalances(once, stored, emptyMap()))
         }
     }
+
+    // ── a figure set by a sibling's message ──
+
+    private fun sepah(no: String, mande: String, at: Long) = RawSms("SEPAH BANK", "برداشت: 1,000,000\n$no\nمانده: $mande", at)
+    private fun saved(id: String, number: String, toman: Double, at: Long) =
+        BankAccount("SEPAH", balance = toman, updatedAt = at, anchored = true, sender = "SEPAH BANK", number = number, id = id)
+
+    @Test fun `an account holding its sibling's figure gets its own back, and the sibling its row`() {
+        for (fourth in listOf("حساب شماره 1023300184444" to "SEPAH:4444", "حساب:7770000003333" to "SEPAH:7770000003333")) {
+            val stored = listOf(
+                sepah("حساب:1023300181111", "10,000,000", 1L), sepah("حساب:1023300183333", "30,000,000", 2L),
+                sepah(fourth.first, "50,000,000", 3L), sepah(fourth.first, "49,000,000", 4L),
+            )
+            // What the build before left: both of them as the third account, at the fourth's مانده.
+            val left = listOf(saman, saved("", "1111", 1_000_000.0, 1L), saved("SEPAH:3333", "3333", 4_900_000.0, 4L))
+            val repaired = repairDeclinedBalances(left, stored, emptyMap())
+            assertEquals(
+                mapOf("SAMAN" to 9_000_000.0, "SEPAH" to 1_000_000.0, "SEPAH:3333" to 3_000_000.0, fourth.second to 4_900_000.0),
+                repaired.associate { it.key to it.balance },
+            )
+            assertTrue(repaired.all { it.anchored })
+            assertEquals(repaired, repairDeclinedBalances(repaired, stored, emptyMap()))
+            // The rows of the ledger are on the same keys.
+            val rows = assignAccounts(stored.flatMap {
+                parseToRows(SmsSource(srcHash(it.from, it.body, it.at), it.from, srcAddrKeyV1(it.from), it.body, it.at, 0L), emptyMap())
+            })
+            assertEquals(listOf("SEPAH", "SEPAH:3333", fourth.second, fourth.second), rows.map { it.accountId })
+        }
+    }
+
+    @Test fun `accounts never told apart at all are told apart`() {
+        // Every message of the bank labelled its account in words the parser did not know: one row, no number.
+        val stored = listOf(sepah("حساب شماره 1023300181111", "10,000,000", 1L), sepah("حساب شماره 1023300182222", "20,000,000", 2L))
+        val repaired = repairDeclinedBalances(listOf(saved("", "", 2_000_000.0, 2L)), stored, emptyMap())
+        assertEquals(mapOf("SEPAH" to 1_000_000.0, "SEPAH:2222" to 2_000_000.0), repaired.associate { it.key to it.balance })
+    }
+
+    @Test fun `an account last set by its own message, or by her, is left where it is`() {
+        val stored = listOf(sepah("حساب:1023300182222", "20,000,000", 1L), sepah("حساب شماره 1023300184444", "50,000,000", 2L), sepah("حساب:1023300183333", "30,000,000", 3L))
+        // Two and four are not on the sheet — forgotten, or not spoken about since — and are not brought back.
+        val own = listOf(saved("", "3333", 3_000_000.0, 3L))
+        assertEquals(own.map { it.copy(full = "1023300183333") }, repairDeclinedBalances(own, stored, emptyMap()))
+        val hers = listOf(saved("", "3333", 7_000_000.0, 2L))
+        assertEquals(7_000_000.0, repairDeclinedBalances(hers, stored.take(2), typed("SEPAH", 2L, 7_000_000.0)).single().balance, 1e-6)
+    }
+
+    @Test fun `a figure of its own never stated is left out of the total, not invented`() {
+        val stored = listOf(sepah("حساب شماره 1023300184444", "50,000,000", 2L))
+        val repaired = repairDeclinedBalances(listOf(saved("", "3333", 5_000_000.0, 2L)), stored, emptyMap())
+        assertFalse(repaired.single { it.key == "SEPAH" }.anchored)
+        assertEquals(5_000_000.0, bankTotal(repaired, emptySet()), 1e-6)
+    }
 }

@@ -971,6 +971,37 @@ class MoneyTest {
         assertEquals(listOf("حساب ۴۰۰۷", "کارت ۵۹۱۵"), listOf(accountLabel("4007"), accountLabel("card5915")))
     }
 
+    private fun sepah(no: String, mande: String, at: Long) =
+        parseBankSms("SEPAH BANK", "برداشت: 1,000,000\n$no\nمانده: $mande", at)!!
+
+    @Test
+    fun `a bank's fourth account is not its third, whatever words label it or digits end it`() {
+        val three = listOf("حساب:1023300181111", "حساب:1023300182222", "حساب:1023300183333")
+        for (fourth in listOf("حساب قرض‌الحسنه 1023300184444", "حساب:7770000003333")) {
+            var accounts = emptyList<BankAccount>()
+            for ((i, no) in (three + fourth).withIndex()) accounts = foldBankSms(accounts, sepah(no, "${i + 1}0,000,000", i + 1L), 100L)
+            assertEquals(listOf(1_000_000.0, 2_000_000.0, 3_000_000.0, 4_000_000.0), accounts.map { it.balance })
+            assertEquals(4, accounts.map { it.key }.distinct().size)
+            // Told apart on the sheet as well as in the total.
+            assertEquals(4, accounts.map { accountLabel(it.number) }.distinct().size)
+
+            // Each goes on being itself, and the store keeps all four.
+            accounts = foldBankSms(accounts, sepah(three[2], "35,000,000", 5L), 100L)
+            accounts = foldBankSms(accounts, sepah(fourth, "45,000,000", 6L), 100L)
+            assertEquals(listOf(1_000_000.0, 2_000_000.0, 3_500_000.0, 4_500_000.0), accounts.map { it.balance }.sorted())
+            assertEquals(accounts, collapseAccounts(accounts))
+        }
+    }
+
+    @Test
+    fun `one number printed whole, with zeros in front and by its tail is one account`() {
+        var accounts = emptyList<BankAccount>()
+        val forms = listOf("حساب:***2234", "حساب:1023300182234", "حساب:0001023300182234", "حساب:1023-300-182234", "حساب:2234")
+        for ((i, no) in forms.withIndex()) accounts = foldBankSms(accounts, sepah(no, "${i + 1}0,000,000", i + 1L), 100L)
+        assertEquals(listOf("SEPAH" to 5_000_000.0), accounts.map { it.key to it.balance })
+        assertEquals("حساب ۲۲۳۴", accountLabel(accounts.single().number))
+    }
+
     // ─────────────────── reading the body ───────────────────
     // Shaped like the real messages but shortened. The senders are real, because nothing is
     // read without one.

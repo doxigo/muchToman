@@ -8,7 +8,7 @@
  * that is the phone's: the same reading (paste.ts, held to the same golden corpus), the same
  * `s:<hash>:<seq>` ref, the same Tehran day, the same refusal of an implausible figure.
  */
-import { RUN_TOGETHER, digitsOf, parsePasted } from './paste';
+import { RUN_TOGETHER, accountTail, accountWhole, digitsOf, parsePasted } from './paste';
 import { jalaliDay, jalaliMonthLength, jalaliOf, tehranDay, tehranDayStart } from './jalali';
 import type { Source, Txn } from './model';
 
@@ -191,7 +191,7 @@ export function parseToRows(source: Source, now = Date.now()): Txn[] {
     day: tehranDay(at),
     bank,
     // The account it names, if any; assignAccounts settles which of the bank's that is.
-    accountId: read.accountNo ? `${bank}:${read.accountNo}` : bank,
+    accountId: read.accountNo ? `${bank}:${read.accountFull || read.accountNo}` : bank,
     direction: read.direction,
     amountRial: read.amountRial,
     signedRial: read.amountRial != null && read.direction != null
@@ -208,34 +208,44 @@ export function parseToRows(source: Source, now = Date.now()): Txn[] {
     unitPrinted: read.unitPrinted,
     inferred: read.inferred,
     accountNo: read.accountNo,
+    accountFull: read.accountFull,
     familyRef: '',
     ownerMemberId: '',
     sourceKind: 'sms',
   }];
 }
 
+/** An account as {@link assignAccounts} has met it: the four digits it goes by, and the whole number once printed. */
+interface Met { key: string; tail: string; full: string }
+
 /**
  * Each message row on the account it belongs to — Derived.kt `assignAccounts`, walked oldest first:
  * a row naming a number keeps that number's account, the first number a bank names takes the bank's
- * own name, and a row naming none lands on the account the bank last spoke about.
+ * own name, and a row naming none lands on the account the bank last spoke about. Two whole numbers
+ * ending in the same four digits are two accounts unless one is the end of the other (Sms.kt
+ * `couldBeOne`); a row printing only those four goes to whichever of them was spoken about last.
  */
 export function assignAccounts(rows: Txn[]): Txn[] {
-  const accountOf = new Map<string, string>();
-  const named = new Set<string>();
-  const latest = new Map<string, string>();
+  // bank → its accounts so far, the one spoken about last at the end.
+  const met = new Map<string, Met[]>();
   const moved = new Map<string, string>();
   const byTime = [...rows].sort((a, b) => a.at - b.at || (a.ref < b.ref ? -1 : a.ref > b.ref ? 1 : 0));
   for (const row of byTime) {
     if (!row.ref.startsWith('s:')) continue;
     const bank = row.bank;
-    let key: string;
-    if (row.accountId === bank) key = latest.get(bank) ?? bank;
-    else {
-      key = accountOf.get(row.accountId) ?? (named.has(bank) ? row.accountId : bank);
-      named.add(bank);
-      accountOf.set(row.accountId, key);
-    }
-    latest.set(bank, key);
+    const no = row.accountId.slice(bank.length + 1);
+    const tail = accountTail(no);
+    const full = accountWhole(no);
+    const mine = met.get(bank) ?? [];
+    const short = `${bank}:${tail}`;
+    const account = (no === '' ? mine.at(-1)
+      : mine.filter((a) => a.tail === tail && (a.full.endsWith(full) || full.endsWith(a.full))).at(-1)
+        ?? mine.find((a) => a.key === bank && a.tail === ''))
+      ?? { key: !mine.length ? bank : mine.some((a) => a.key === short) ? `${bank}:${full}` : short, tail: '', full: '' };
+    if (no !== '') account.tail = tail;
+    if (full.length > account.full.length) account.full = full;
+    met.set(bank, [...mine.filter((a) => a !== account), account]);
+    const { key } = account;
     if (key !== row.accountId) moved.set(row.ref, key);
   }
   if (!moved.size) return rows;

@@ -296,6 +296,29 @@ class DeriveTest {
     }
 
     @Test
+    fun `two accounts ending in the same four digits are two accounts, keyed as the balances are`() {
+        fun body(no: String, mande: String) = "برداشت: 1,000,000\n$no\nمانده: $mande"
+        val bodies = listOf(
+            body("حساب:1023300181111", "10,000,000"),
+            body("حساب:1023300183333", "20,000,000"),
+            body("حساب:7770000003333", "30,000,000"),
+            body("حساب:1023300183333", "19,000,000"),
+            // Only the four they share: whichever spoke last.
+            body("حساب:***3333", "18,000,000"),
+            body("حساب:7770000003333", "29,000,000"),
+        )
+        val rows = assignAccounts(bodies.mapIndexed { i, b ->
+            parseToRows(SmsSource(srcHash("SEPAH BANK", b, i + 1L), "SEPAH BANK", srcAddrKeyV1("SEPAH BANK"), b, i + 1L, 0L), emptyMap()).single()
+        }.shuffled(kotlin.random.Random(5))).sortedBy { it.at }
+        assertEquals(
+            listOf("SEPAH", "SEPAH:3333", "SEPAH:7770000003333", "SEPAH:3333", "SEPAH:3333", "SEPAH:7770000003333"),
+            rows.map { it.accountId },
+        )
+        val balances = bodies.foldIndexed(emptyList<BankAccount>()) { i, held, b -> foldBankSms(held, parseBankSms("SEPAH BANK", b, i + 1L)!!, 100L) }
+        assertEquals(mapOf("SEPAH" to 1_000_000.0, "SEPAH:3333" to 1_800_000.0, "SEPAH:7770000003333" to 2_900_000.0), balances.associate { it.key to it.balance })
+    }
+
+    @Test
     fun `every corpus message that parses becomes exactly one transaction`() {
         val sources = CorpusFixtures.sources()
         val rows = sources.flatMap { parseToRows(it, emptyMap()) }

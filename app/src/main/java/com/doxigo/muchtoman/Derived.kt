@@ -112,7 +112,12 @@ import kotlinx.coroutines.sync.withLock
 // «موجودی»; and a message with a link that names no amount, no account and no card is refused,
 // whatever balance it quotes. Blu's «روی موجودیت ۲ بار حساب کن» campaign had been read as a stated
 // balance of two Rial and sits in the ledger as a Blu row until this rebuild.
-const val PARSER_VERSION = 26
+// 27: a bank's accounts are told apart where four digits did not do it. «حساب شماره …», «حساب
+// قرض‌الحسنه …», «سپرده: …», a number with slashes in it and a transfer naming both its sides had
+// named no account, so the row went to whichever the bank spoke about last; and two accounts ending
+// in the same four digits had been one ([couldBeOne]). The rows move; [returnMisplaced] moves the
+// balances they had been folded into.
+const val PARSER_VERSION = 27
 
 private const val META_PARSER_VER = "parser_ver"
 private const val META_DERIVED_AT = "derived_at"
@@ -354,7 +359,8 @@ fun parseToRows(source: SmsSource, extra: Map<String, Bank>, now: Long = System.
             day = tehranDay(at),
             bank = read.bank.name,
             // The account it names, if any; [assignAccounts] settles which of the bank's that is.
-            accountId = if (read.accountNo.isEmpty()) read.bank.name else "${read.bank.name}:${read.accountNo}",
+            accountId = if (read.accountNo.isEmpty()) read.bank.name
+            else "${read.bank.name}:${read.accountFull.ifEmpty { read.accountNo }}",
             direction = direction,
             amountRial = read.amountRial,
             signedRial = read.amountRial?.let { a -> direction?.let { if (it == "in") a else -a } },
@@ -375,7 +381,7 @@ fun parseToRows(source: SmsSource, extra: Map<String, Bank>, now: Long = System.
 }
 
 /**
- * Each message row on the account it belongs to, by [accountFor]'s rule walked oldest first: a
+ * Each message row on the account it belongs to, by [accountFor]'s own rule walked oldest first: a
  * row naming a number keeps that number's account, the first number a bank names takes the bank's
  * own name, and a row naming none lands on the account the bank last spoke about.
  *
@@ -384,16 +390,18 @@ fun parseToRows(source: SmsSource, extra: Map<String, Bank>, now: Long = System.
  * after she typed one in, and only in which row it is linked against.
  */
 fun assignAccounts(rows: List<Txn>): List<Txn> {
-    val accountOf = HashMap<String, String>()   // `BANK:1234` as read → the key it is kept under
-    val named = HashSet<String>()               // banks whose own name a number already holds
-    val latest = HashMap<String, String>()      // bank → the key it last spoke about
+    val held = HashMap<String, List<BankAccount>>()   // bank → its accounts so far; no balance is kept here
     val moved = HashMap<String, String>()
     for (row in rows.sortedWith(compareBy({ it.at }, { it.ref }))) {
         if (!row.ref.startsWith("s:")) continue
-        val bank = row.bank
-        val key = if (row.accountId == bank) latest[bank] ?: bank
-        else accountOf.getOrPut(row.accountId) { if (named.add(bank)) bank else row.accountId }
-        latest[bank] = key
+        val no = row.accountId.substringAfter(':', "")
+        val named = BankSms(
+            Bank.valueOf(row.bank), sender = "", mask = "", delta = null, balance = 0.0, at = row.at,
+            inferred = false, accountNo = accountTail(no), accountFull = accountWhole(no),
+        )
+        val accounts = held[row.bank].orEmpty()
+        val key = accountKeyFor(accounts, named)
+        held[row.bank] = applyBankSms(accounts, named)
         if (key != row.accountId) moved[row.ref] = key
     }
     if (moved.isEmpty()) return rows

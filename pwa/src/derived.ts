@@ -170,7 +170,10 @@ export interface BankAccountView {
    */
   key: string;
   bank: string;
-  /** The four digits its messages label «حساب», blank while none has named it. */
+  /**
+   * The four digits its messages label «حساب», blank while none has named it. Whole on an account
+   * whose four another at the bank already shows, or the two would read alike.
+   */
   number: string;
   bankFa: string;
   /** Whichever message named the account most recently — a label only, never a key. */
@@ -204,9 +207,11 @@ type Account = Omit<BankAccountView, 'bankFa' | 'trusted' | 'disabled'> & { pend
  * likelier a misread figure than a windfall. A real windfall keeps stating itself, so the refused
  * figure is held and the next stated balance that agrees with it lands; refused for good, a loan
  * into a small account left it stuck at the old figure.
+ *
+ * `alike`: another of the bank's accounts already shows this one's four digits, so it shows its whole number.
  */
-function foldBankSms(existing: Account | undefined, t: Txn): Account | undefined {
-  const named = { key: t.accountId, number: t.accountNo || existing?.number || '' };
+function foldBankSms(existing: Account | undefined, t: Txn, alike = false): Account | undefined {
+  const named = { key: t.accountId, number: existing?.number || (alike ? t.accountFull : '') || t.accountNo || '' };
   const delta = t.signedRial;
   if (t.balanceRial != null && Math.abs(t.balanceRial) > MAX_PLAUSIBLE_RIAL) return existing;
   if (delta != null && Math.abs(delta) > MAX_PLAUSIBLE_RIAL) return existing;
@@ -353,7 +358,8 @@ export function bankAccountsOf(
     // Her figure makes an account even where no message has yet: the ledger's allBalances reads it so.
     const next = e.anchor
       ? { key: e.key, bank: e.bank, number: existing?.number ?? '', mask: existing?.mask ?? '', balanceRial: e.anchor.balanceRial, updatedAt: e.anchor.at, inferred: false, anchored: true, manual: existing?.manual ?? true }
-      : e.txn!.ref.startsWith('m:') ? typedOnto(existing, e.txn!) : foldBankSms(existing, e.txn!);
+      : e.txn!.ref.startsWith('m:') ? typedOnto(existing, e.txn!)
+      : foldBankSms(existing, e.txn!, [...accounts.values()].some((a) => a.key !== e.key && a.bank === e.bank && a.number === e.txn!.accountNo));
     if (next) accounts.set(e.key, next);
   }
   const disabled = new Set(disabledBanks);
