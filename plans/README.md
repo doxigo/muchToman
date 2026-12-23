@@ -38,7 +38,7 @@ precondition.
 | 023 | Pin the mirrors that rest on discipline (tests only) | P2 | S | 020 (same worktree) | DONE — reviewed 2026-11-20; `review-fixes` (5121897); also pins `BACKUP_MIN_DIGIT_PASSPHRASE` from 020 |
 | 024 | Savings goals and the ledger's retention horizon | P2 | M | none | TODO — waits on a decision |
 | 025 | Assert the release signing certificate | P2 | S | none | TODO — waits on the fingerprint |
-| 026 | Measure, then trim Android cold start and foreground work | P3 | M | none | TODO — measure first |
+| 026 | Measure, then trim Android cold start and foreground work | P3 | M | none | DONE — 2026-12-23; two small fixes: the settings file is opened in `App.onCreate`, and the launch no longer runs the ledger pipeline twice; the publish after an empty family sync was not measured |
 | 027 | Window the PWA ledger list | P3 | M | 018 | TODO — needs an iPhone check |
 | 028 | Let a hand-added bank sender be removed | P2 | M | none | TODO — design and copy to approve |
 | 029 | Test Android's ledger actions | P2 | M | none | TODO — may need a production seam |

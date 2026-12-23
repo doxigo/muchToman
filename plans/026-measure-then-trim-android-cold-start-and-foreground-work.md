@@ -234,4 +234,36 @@ Remove every `muchtoman-perf` line.
 
 ## Measurements
 
-(Empty until Step 1.)
+2026-12-23. The operator's answers: (a) a temporary Android 36 emulator, because the Android 37
+image `mt37clean` boots from is no longer installed; (b) the demo ledger, 442 rows, plus 2,000
+invented نماد; (c) 50 ms at the median on Main, 30 ms for a redundant publish.
+
+Timed on a release-shaped build (R8, resource shrinking) as well as on `dev`, because `dev` starts
+about three times slower and ranks the costs differently. The Mac was under heavy load from other
+work throughout, so variants alternated start by start and only differences within a run mean
+anything. The absolute figures are not what a phone shows.
+
+| Site | release-shaped, median ms | `dev`, median ms |
+|---|---|---|
+| Cold start, `TotalTime` | 528–540 | 1,960 |
+| **A** `AppVm` constructor, all of it | 53–58 | 275 |
+| — first read of the settings file | 13–16 | 144 |
+| — rates blob | 17–20 | 49 |
+| — stocks blob | 6–9 | 31 |
+| — history, rate history, holdings, bank accounts, pending restore | about 1 each | 2–4 each |
+| **B** one publish / a repeated one | 31–48 / 24–34 | 106 / 66 |
+| **C** `buildStory`, all calls in one start (3–5) | 5–12 | 49 |
+
+The first ledger publish lands before the first frame is drawn.
+
+- **A: fix**, barely over. Not by deferring the decode as Step 4 has it, which risks the zero
+  total: most of what could be saved was Main waiting for the settings file. `App.onCreate` now
+  opens it, and Android reads it on its own thread. The constructor went from 52.7 to 36.7 ms in a
+  prototype that also decoded early; the wait alone, with the one line that shipped, from 63.0 to
+  1.9 ms in a later run under heavier load. No difference in `TotalTime` could be told from the noise.
+- **B: fix the one it found, leave the sync.** The repeat on an unpaired phone was not the sync. The
+  lifecycle observer replays ON_START at launch, so `refreshIfStale` ran the whole pipeline a second
+  time whenever init's had already finished: 4 starts in 14 before, 0 in 14 after. Every return to
+  the app still refreshes once. The publish that ends a sync with nothing in it was **not measured**
+  (no family on the emulator) and stands as it was.
+- **C: leave.** Far under.
