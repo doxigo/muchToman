@@ -121,6 +121,30 @@ private const val META_APPLIED_FAMILY_REVISION = "applied_family_revision"
 private const val META_APPLIED_LOCAL_REVISION = "applied_local_revision"
 private val derivationGate = Mutex()
 
+/** One message as last read, and everything the reading came from but the bank numbers and this build's parser. */
+private class ReadMessage(val source: SmsSource, val at: Long, val rows: List<Txn>)
+private var readMessages: Map<String, ReadMessage> = emptyMap()
+private var readWith: Map<String, Bank> = emptyMap()
+private val readGate = Any()
+
+/**
+ * [parseToRows] over every stored message, skipping the ones already read as they stand: reading is
+ * most of a rebuild, and one edit used to read them all again. In memory only, so a new process
+ * reads them all once and a new [PARSER_VERSION] always does. Matched on the whole message, not its
+ * hash, because [sweepSources] rewrites a body under the hash it had.
+ */
+internal fun readSources(sources: List<SmsSource>, extra: Map<String, Bank>, now: Long): List<Txn> = synchronized(readGate) {
+    val before = if (extra == readWith) readMessages else emptyMap()
+    val read = sources.map { source ->
+        val at = clampAt(source.at, now)
+        before[source.srcHash]?.takeIf { it.at == at && it.source == source }
+            ?: ReadMessage(source, at, parseToRows(source, extra, now))
+    }
+    readMessages = read.associateBy { it.source.srcHash }
+    readWith = extra
+    read.flatMap { it.rows }
+}
+
 /**
  * `derived.db` — everything a parser computed, and nothing else.
  *
@@ -524,7 +548,8 @@ fun transferLegs(links: List<LinkCandidate>, family: List<FamilyTxn>): Set<Strin
  * The applied revisions commit with the rows. A local write that lands during this rebuild
  * remains pending, as does a write followed by process death before the rebuild completes.
  *
- * ponytail: full rebuild every time. Add an incremental path when sms_source passes ~50k rows
+ * ponytail: full rebuild every time, though a message already read in this process is not read
+ * again ([readSources]). Add an incremental path when sms_source passes ~50k rows
  * or measured rebuild time passes ~2s — [META_DERIVE_MS] records the real trigger.
  */
 suspend fun derive(
@@ -554,7 +579,7 @@ suspend fun derive(
     // Finish durable reads before locking derived.db. A filing can read links while it
     // holds a durable transaction, so acquiring these locks in reverse order can deadlock.
     val hers = settleDirections(
-        assignAccounts(sources.flatMap { parseToRows(it, extra, now) }) + durable.manual().all().map(::manualToRow),
+        assignAccounts(readSources(sources, extra, now)) + durable.manual().all().map(::manualToRow),
         durable.decisions().ofKind(DecisionKind.DIRECTION).associate { it.ref to it.value },
     )
     val familyRecords = durable.familyTxns().all()

@@ -2,6 +2,7 @@ package com.doxigo.muchtoman
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -204,6 +205,37 @@ class DeriveTest {
         val shuffled = sources.shuffled(kotlin.random.Random(7))
             .flatMap { parseToRows(it, emptyMap()) }
         assertEquals(once.sortedBy { it.ref }, shuffled.sortedBy { it.ref })
+    }
+
+    @Test
+    fun `a message read before is read again only when something it was read from changed`() {
+        val now = 1_700_000_000_000L
+        val sources = CorpusFixtures.sources()
+        fun fresh(sources: List<SmsSource>, extra: Map<String, Bank> = emptyMap(), at: Long = now) =
+            sources.flatMap { parseToRows(it, extra, at) }
+        val first = readSources(sources, emptyMap(), now)
+        assertEquals(fresh(sources), first)
+        // The same rows, not equal ones: nothing was read twice.
+        readSources(sources, emptyMap(), now).zip(first).forEach { (again, row) -> assertSame(row, again) }
+
+        // A body rewritten under the hash it had, as [sweepSources] does.
+        val refah = SmsSource("h", "100031", "100031", "بانک رفاه واریز مبلغ 900,000 ریال مانده 1,000,000 ریال", now, 0L)
+        assertEquals(900_000L, readSources(sources + refah, emptyMap(), now).last().amountRial)
+        val rewritten = refah.copy(body = "بانک رفاه واریز مبلغ 700,000 ریال مانده 1,000,000 ریال")
+        assertEquals(700_000L, readSources(sources + rewritten, emptyMap(), now).last().amountRial)
+
+        // A sender she has since named, then taken back.
+        val unknown = refah.copy(srcHash = "u", sender = "555123", addrKey = "555123")
+        val named = mapOf(unknown.addrKey to Bank.REFAH)
+        assertEquals(emptyList<Txn>(), readSources(listOf(unknown), emptyMap(), now))
+        assertEquals(fresh(listOf(unknown), named), readSources(listOf(unknown), named, now))
+        assertEquals(1, readSources(listOf(unknown), named, now).size)
+        assertEquals(emptyList<Txn>(), readSources(listOf(unknown), emptyMap(), now))
+
+        // A stamp ahead of the clock moves with it, and a message gone from the table is gone.
+        val ahead = refah.copy(srcHash = "a", at = now + 30 * DAY_MS)
+        readSources(listOf(refah, ahead), emptyMap(), now)
+        assertEquals(fresh(listOf(ahead), at = now + DAY_MS), readSources(listOf(ahead), emptyMap(), now + DAY_MS))
     }
 
     @Test
