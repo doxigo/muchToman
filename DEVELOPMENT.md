@@ -382,12 +382,10 @@ That is also the rule for anything added here later: a check that runs against `
 tell you the shipped build works.
 
 **The stores get their own APK.** Upload `muchtoman-store-vX.Y.Z.apk` to Bazaar and Myket, never the
-one on the GitHub release: theirs reads the official sources their rules ask for (see Editions). It
-is in the workflow run's `store-apk` artifact, with its `mapping.txt`, for 90 days:
-
-```bash
-gh run download <run-id> --name store-apk
-```
+full one: theirs reads the official sources their rules ask for (see Editions). It is on the GitHub
+release in `muchtoman-store-vX.Y.Z.zip`, with its `mapping.txt`. Keep it zipped there. Obtainium
+remembers which of a release's APKs a person chose by its place in the list, so a store `.apk` beside
+the others would move full installs onto the store edition at their next update.
 
 The Worker has to be deployed with `/rates/official` before the first store release, or that copy
 has no prices at all.

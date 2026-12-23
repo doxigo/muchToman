@@ -206,12 +206,13 @@ The full app is on [Cafe Bazaar](https://cafebazaar.ir/app/com.doxigo.muchtoman)
 The APKs are on [Releases](https://github.com/doxigo/muchToman/releases) too; each covers every device,
 Android 7.0 (API 24) and newer.
 
-Two of them are published side by side:
+Two of them are for installing:
 
 | File | What it is |
 | --- | --- |
 | `muchtoman-vX.Y.Z.apk` | everything below — the household ledger, goals, the companion phone |
 | `muchtoman-lite-vX.Y.Z.apk` | Assets only: what you own and what it is worth today |
+| `muchtoman-store-vX.Y.Z.zip` | the copy sent to Cafe Bazaar and Myket, without the open-market exchange rates; not one to install from here |
 
 Take the lite one if you want a portfolio and not a budget. It installs beside the full app
 under its own name and package, so you can have both on one phone and try the full

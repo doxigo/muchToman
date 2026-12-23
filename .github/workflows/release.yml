@@ -226,12 +226,17 @@ jobs:
           cp app/build/outputs/mapping/liteRelease/mapping.txt \
              muchtoman-lite-${GITHUB_REF_NAME}-mapping.txt
 
-          # Bazaar and Myket's copy, uploaded there by hand. It stays off the GitHub release: it
-          # has the full app's package and version, and prices from other sources.
+          # Bazaar and Myket's copy, uploaded there by hand. On the GitHub release it goes in a zip,
+          # never as an .apk: it has the full app's package and key, and Obtainium remembers which
+          # APK a person chose by its place in the list. One more name before muchtoman-v would move
+          # every full install there onto this edition, and off the market's prices.
           mv app/build/outputs/apk/store/release/app-store-release.apk \
              muchtoman-store-${GITHUB_REF_NAME}.apk
           cp app/build/outputs/mapping/storeRelease/mapping.txt \
              muchtoman-store-${GITHUB_REF_NAME}-mapping.txt
+          zip muchtoman-store-${GITHUB_REF_NAME}.zip \
+            muchtoman-store-${GITHUB_REF_NAME}.apk \
+            muchtoman-store-${GITHUB_REF_NAME}-mapping.txt
 
           # Sideload users have no store checking hashes for them, and the APKs get mirrored
           # (Obtainium, Telegram forwards). One file of sums, written where the APKs were
@@ -241,6 +246,7 @@ jobs:
             muchtoman-lite-${GITHUB_REF_NAME}.apk \
             muchtoman-${GITHUB_REF_NAME}-mapping.txt \
             muchtoman-lite-${GITHUB_REF_NAME}-mapping.txt \
+            muchtoman-store-${GITHUB_REF_NAME}.zip \
             > muchtoman-${GITHUB_REF_NAME}-sha256sums.txt
           cat muchtoman-${GITHUB_REF_NAME}-sha256sums.txt
 
@@ -252,13 +258,13 @@ jobs:
             muchtoman-${{ github.ref_name }}-mapping.txt
             muchtoman-lite-${{ github.ref_name }}.apk
             muchtoman-lite-${{ github.ref_name }}-mapping.txt
+            muchtoman-store-${{ github.ref_name }}.zip
             muchtoman-${{ github.ref_name }}-sha256sums.txt
             notes.md
           if-no-files-found: error
           retention-days: 1
 
-      # Kept longer than the rest because nothing else holds it: the mapping reads this build's
-      # crash reports, so download both when uploading to the stores.
+      # The same two files as the release's store zip, for whoever is already on the run's page.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: store-apk
@@ -287,6 +293,7 @@ jobs:
           subject-path: |
             muchtoman-${{ github.ref_name }}.apk
             muchtoman-lite-${{ github.ref_name }}.apk
+            muchtoman-store-${{ github.ref_name }}.zip
       - run: |
           # A second copy of each APK under a name that never changes, so
           # releases/latest/download/muchtoman-latest.apk is a link that can be printed
@@ -301,6 +308,7 @@ jobs:
             "muchtoman-${GITHUB_REF_NAME}-mapping.txt" \
             "muchtoman-lite-${GITHUB_REF_NAME}.apk" \
             "muchtoman-lite-${GITHUB_REF_NAME}-mapping.txt" \
+            "muchtoman-store-${GITHUB_REF_NAME}.zip" \
             "muchtoman-${GITHUB_REF_NAME}-sha256sums.txt" \
             muchtoman-latest.apk \
             muchtoman-lite-latest.apk \
