@@ -22,7 +22,8 @@ cryptocurrencies**, 18k gold by the gram or the mesghal, silver by the gram at 9
 Iranian coins (Emami, Bahar Azadi, Nim, Rob, Gerami), Parsian coins by the sut, and shares, ETFs,
 gold funds and bonds on the Tehran bourse and Farabourse, plus Mofid's issue-and-redeem funds
 (Atieh, Pishtaz, Pishro, Momtaz, Tavan, Tazmin, Omid) at their redemption price. Everything is valued at **free-market**
-rates — the official ~42,000 IRR peg is not used anywhere.
+rates — the official ~42,000 IRR peg is not used anywhere. The Cafe Bazaar and Myket copy is the exception: its
+currency, gold and coin prices [do not come from the open-market sources](#where-the-prices-come-from).
 
 Cars, houses and villas, and land are held too, and are the only rows with no price behind them:
 nobody quotes *your* car, so you type what it is worth in Toman and that figure is the value.
@@ -196,6 +197,12 @@ an update, tap «بازخوانی همهٔ پیامک‌ها» in the same setti
 
 The full app is on [Cafe Bazaar](https://cafebazaar.ir/app/com.doxigo.muchtoman) and
 [Myket](https://myket.ir/app/com.doxigo.muchtoman); either store keeps it up to date.
+
+> **The store copy does not have the open-market exchange rates.** The stores' rules do not allow the
+> open-market sources, so its currency, gold and coin prices can differ from what the market is
+> really paying. For those rates, install the APK from Releases, or use the PWA.
+> [Where the prices come from](#where-the-prices-come-from) has the details.
+
 The APKs are on [Releases](https://github.com/doxigo/muchToman/releases) too; each covers every device,
 Android 7.0 (API 24) and newer.
 
@@ -242,7 +249,7 @@ paste what it copies.
 Free-market rates only — bonbast/tgju for fiat, gold and coins, and Iranian exchanges
 (bitpin, nobitex, tetherland) for crypto so the Tehran premium is real rather than a USD conversion.
 
-The copy on Cafe Bazaar and Myket is different. Their publishing rules accept only official sources
+The copy on Cafe Bazaar and Myket does not read bonbast or tgju. Their publishing rules accept only official sources
 for currency, gold and coins, so that build reads
 [Eghtesad News](https://www.eghtesadnews.com/markets/dollar), with the
 [Tehran gold union](https://www.estjt.ir/price/) as the backup for gold and coins and the European
