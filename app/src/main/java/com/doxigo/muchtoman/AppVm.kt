@@ -2,6 +2,7 @@ package com.doxigo.muchtoman
 
 import android.app.Application
 import android.net.Uri
+import android.os.SystemClock
 import android.provider.DocumentsContract
 import android.widget.Toast
 import androidx.room.withTransaction
@@ -265,12 +266,23 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** When init started everything [refreshIfStale] does. Null once the launch's own ON_START has passed. */
+    private var launchedAt: Long? = SystemClock.elapsedRealtime()
+
     /**
      * Called every time the app comes back to the foreground. The Worker's edge cache is
      * 10 minutes, so anything younger than that cannot change; anything older gets refetched
      * without her having to find the button.
+     *
+     * The launch counts as one: the observer replays ON_START as it is added, and on a start where
+     * init's ledger pass had already finished, that was a second whole pass and a second family
+     * sync over the same rows. Only a replay close behind init is let go, so an observer that is
+     * added late still refreshes.
      */
     fun refreshIfStale() {
+        val launched = launchedAt
+        launchedAt = null
+        if (launched != null && SystemClock.elapsedRealtime() - launched < 5_000L) return
         if (System.currentTimeMillis() - _state.value.rates.updatedAt > 10 * 60_000L) refresh()
         refreshStocksIfHeld()
         refreshWallets()

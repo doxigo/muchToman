@@ -97,6 +97,9 @@ fun installedByStore(context: Context): Boolean =
 class App : Application() {
     override fun onCreate() {
         super.onCreate()
+        // [Store]'s file. Android reads it on a thread of its own from the moment it is opened, so
+        // opened here it is in memory by the time [AppVm] would otherwise wait for it on Main.
+        getSharedPreferences("muchtoman", MODE_PRIVATE)
         val platform = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, e ->
             runCatching {
