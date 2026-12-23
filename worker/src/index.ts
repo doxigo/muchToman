@@ -1985,7 +1985,7 @@ async function buildRates(edition: Edition, lastCoins: Coin[] = []): Promise<Bui
       ? `ok, ${release.value.name}`
       : `failed, no update note this fetch: ${errorMessage(release.reason)}`;
 
-  // A degraded answer is gone from every cache within ten minutes; this line is what is left
+  // A degraded answer is gone from every cache within minutes; this line is what is left
   // to say which source was down when someone reports «نرخش پیدا نشد».
   const lacking = Object.keys(sources).filter((key) => /failed|tried first/.test(sources[key]));
   if (lacking.length > 0) {
@@ -2086,16 +2086,16 @@ async function coalescedRates(
 // ───────────────────────── rates, built ahead ─────────────────────────
 
 /**
- * Both editions rebuilt every ten minutes into KV, so a location whose cache is empty answers from
+ * Both editions rebuilt every five minutes into KV, so a location whose cache is empty answers from
  * there instead of making whoever asked first wait out the fan-out, about 2 s. One edition per
- * schedule, each with an invocation's own limits, and five minutes apart because they share most of
+ * schedule, each with an invocation's own limits, and two minutes apart because they share most of
  * their sources. The strings are the crons in cloudflare.config.ts.
  */
 export const RATES_SCHEDULES: Record<string, Edition> = {
-  '*/10 * * * *': 'market',
-  '5-55/10 * * * *': 'official',
+  '*/5 * * * *': 'market',
+  '2-57/5 * * * *': 'official',
 };
-// Room for a late run. A run that fails leaves requests building their own from here to the next one.
+// Three runs, because a run that finds a source down stores nothing, as 2 of the first 5 did.
 const PREBUILT_TTL_SECONDS = 15 * 60;
 const prebuiltKey = (edition: Edition) => `rates/${edition}/${RATES_CACHE_VERSION}`;
 const CATALOGUE_KEY = `catalogue/${RATES_CACHE_VERSION}`;
@@ -2111,9 +2111,14 @@ const CATALOGUE_KEY = `catalogue/${RATES_CACHE_VERSION}`;
  */
 async function prebuildRates(env: Env, edition: Edition): Promise<void> {
   if (env.RATES == null) return;
-  const built = await buildRates(edition, await env.RATES.get<Coin[]>(CATALOGUE_KEY, 'json') ?? []);
+  const last = await env.RATES.get<Coin[]>(CATALOGUE_KEY, 'json') ?? [];
+  const built = await buildRates(edition, last);
+  // From one edition, and only when it changed: KV's free plan takes 1,000 writes a day, and the
+  // two feeds are up to 576 of them.
   const { coins } = JSON.parse(built.body) as { coins: Coin[] };
-  if (hasContracts(coins)) await env.RATES.put(CATALOGUE_KEY, JSON.stringify(coins));
+  if (edition === 'market' && hasContracts(coins) && JSON.stringify(coins) !== JSON.stringify(last)) {
+    await env.RATES.put(CATALOGUE_KEY, JSON.stringify(coins));
+  }
   if (built.status !== 200 || !built.whole) return;
   await env.RATES.put(prebuiltKey(edition), JSON.stringify(built), { expirationTtl: PREBUILT_TTL_SECONDS });
 }

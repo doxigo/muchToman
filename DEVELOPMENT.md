@@ -229,14 +229,14 @@ Two independent chains, because they fail independently. `sources` in every resp
 which link actually answered.
 
 **Both feeds are built ahead.** A build takes about 2 s, and with few phones per Cloudflare location
-somebody was nearly always the one waiting for it. So a schedule builds each edition every ten
+somebody was nearly always the one waiting for it. So a schedule builds each edition every five
 minutes (`RATES_SCHEDULES` in `src/index.ts`, the same crons in `cloudflare.config.ts`) into the
 `RATES` KV namespace, and a request reads the location's cache, then KV, and builds only when both
 are empty. A scheduled build that lacks a price, or took one from a second choice, is not stored:
-the last whole one stands for 15 minutes, then requests build their own as they did before the
-schedule. So a source that refuses the schedule costs speed, never a price. CoinGecko is the
-exception, because it refuses often: KuCoin or OKX price its side, and its last whole catalogue of
-names and logos, kept in the same namespace, stands in for it.
+the last whole one stands for 15 minutes, three runs, then requests build their own as they did
+before the schedule. So a source that refuses the schedule costs speed, never a price. CoinGecko is
+the exception, because it refuses often: KuCoin or OKX price its side, and its last whole catalogue
+of names and logos, kept in the same namespace, stands in for it.
 
 - **Fiat, gold, coins:** `bonbast.com` → `tgju.org`. Bonbast quotes Toman directly; tgju
   quotes Rial and is divided by 10.
@@ -677,7 +677,7 @@ deploy of the rates Worker, not an app release**:
 cd worker && pnpm run check && pnpm run deploy
 ```
 
-Phones pick them up on their next rates fetch (the schedule rebuilds `/rates` every ten minutes) and
+Phones pick them up on their next rates fetch (the schedule rebuilds `/rates` every five minutes) and
 keep the last set they heard. Each line is `{ "tone": "witty" | "roast", "text": "…" }` under one
 of `budget_near`, `budget_over`, `installment` or `quiet`, with an optional `"category": "cat_…"`
 to keep it to one category's budget. Placeholders are `{name}` everywhere, `{cat}` on budgets,

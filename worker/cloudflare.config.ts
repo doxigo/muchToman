@@ -28,8 +28,8 @@ export default defineConfig({
 				zone: "muchtoman.com",
 			}),
 			// Each edition of /rates built ahead: RATES_SCHEDULES in src/index.ts, word for word.
-			triggers.scheduled({ schedule: "*/10 * * * *" }),
-			triggers.scheduled({ schedule: "5-55/10 * * * *" }),
+			triggers.scheduled({ schedule: "*/5 * * * *" }),
+			triggers.scheduled({ schedule: "2-57/5 * * * *" }),
 		],
 		env: {
 			USAGE: bindings.analyticsEngineDataset({

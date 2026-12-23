@@ -735,6 +735,21 @@ describe('the scheduled build', () => {
     expect(body.sources.crypto_pricing).toContain('via kucoin');
   });
 
+  it('writes the catalogue again only when it changed', async () => {
+    const { env, kv, run } = scheduled();
+    const written: string[] = [];
+    const put = env.RATES.put.bind(env.RATES) as (key: string, value: string) => Promise<void>;
+    env.RATES.put = (async (key: string, value: string) => { written.push(key.split('/')[0]); await put(key, value); }) as never;
+    await run(market);
+    await run(market);
+    expect(written).toEqual(['catalogue', 'rates', 'rates']);
+
+    const key = [...kv.keys()].find((k) => k.startsWith('catalogue/'))!;
+    kv.set(key, '[]');
+    await run(market);
+    expect(written.slice(3)).toEqual(['catalogue', 'rates']);
+  });
+
   it('keeps nothing when no source has USD prices, or no whole catalogue was ever seen', async () => {
     const gecko = { [`${LISTS}/list`]: refused, [`${LISTS}/markets`]: refused };
     const first = scheduled(gecko);
