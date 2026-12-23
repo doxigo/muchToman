@@ -660,6 +660,8 @@ async function fetchOfficialFiat() {
  */
 type WalletOption = { network: string; networkFa: string; contract?: string };
 type Coin = { id: string; name: string; en: string; icon: string; wallets: WalletOption[] };
+/** False for the catalogue [fetchCoinGecko] returns when only its second list was refused. */
+const hasContracts = (coins: Coin[]) => coins.some((coin) => coin.wallets.some((wallet) => wallet.contract));
 
 const WALLET_PLATFORMS: Record<string, Omit<WalletOption, 'contract'>> = {
   ethereum: { network: 'ethereum', networkFa: 'اتریوم' },
@@ -1782,7 +1784,8 @@ function mutableDownload(response: Response, etag: string): Response {
 /** Which currency, gold and coin sources an answer is built from. Everything else is shared. */
 type Edition = 'market' | 'official';
 
-async function buildRates(edition: Edition): Promise<BuiltRates> {
+/** [lastCoins] is the catalogue to send when CoinGecko has no whole one; none leaves the phone its own. */
+async function buildRates(edition: Edition, lastCoins: Coin[] = []): Promise<BuiltRates> {
   const official = edition === 'official';
   const geckoRun = fetchCoinGecko();
   const [fiat, cryptoToman, gecko, release, silver, parsian, funds, usdFallback] = await Promise.allSettled([
@@ -1870,7 +1873,8 @@ async function buildRates(edition: Edition): Promise<BuiltRates> {
 
   let tomanNative = cryptoToman.status === 'fulfilled' ? cryptoToman.value.value.prices : {};
   const namesFa = cryptoToman.status === 'fulfilled' ? cryptoToman.value.value.namesFa : {};
-  const coins = gecko.status === 'fulfilled' ? gecko.value.coins : [];
+  const freshCoins = gecko.status === 'fulfilled' ? gecko.value.coins : [];
+  const coins = lastCoins.length > 0 && !hasContracts(freshCoins) ? lastCoins : freshCoins;
   let usdPrices: Record<string, number> = gecko.status === 'fulfilled' ? gecko.value.usd : {};
 
   // The relational invariants, now that both chains are in hand: the dollar against the
@@ -1889,7 +1893,8 @@ async function buildRates(edition: Edition): Promise<BuiltRates> {
   // bitpin's hundreds of perfectly good Toman prices as nothing at all. KuCoin stands in for
   // the catalogue's USD side, covering the large caps bitpin has no IRT market for. `coins`
   // stays empty rather than going out degraded — the phone keeps the names and logos it
-  // already has, which, unlike a price, have not gone stale.
+  // already has, which, unlike a price, have not gone stale. For the same reason a scheduled
+  // build sends the last whole catalogue instead ([lastCoins]).
   let usdVia = 'coingecko';
   if (gecko.status !== 'fulfilled') {
     const fallback = usdFallback.status === 'fulfilled' ? usdFallback.value : null;
@@ -1967,7 +1972,8 @@ async function buildRates(edition: Edition): Promise<BuiltRates> {
   sources.coin_catalog =
     gecko.status === 'fulfilled'
       ? `ok, ${coins.length} coins`
-      : `failed, sending none so the phone keeps its own: ${errorMessage(gecko.reason)}`;
+      : `failed, sending ${coins.length > 0 ? `the last ${coins.length} stored` : 'none so the phone keeps its own'}: ` +
+        errorMessage(gecko.reason);
   sources.crypto_pricing =
     `${tehranPriced} at Tehran price, ${converted} cross-rated from USD via ${usdVia}`;
   // Every asset the invariants dropped, named — the counterpart of the phone showing
@@ -1981,10 +1987,14 @@ async function buildRates(edition: Edition): Promise<BuiltRates> {
 
   // A degraded answer is gone from every cache within ten minutes; this line is what is left
   // to say which source was down when someone reports «نرخش پیدا نشد».
-  const degraded = Object.values(sources).some((s) => /failed|tried first/.test(s));
-  if (degraded) {
+  const lacking = Object.keys(sources).filter((key) => /failed|tried first/.test(sources[key]));
+  if (lacking.length > 0) {
     console.error(JSON.stringify({ message: 'rates build degraded', sources }));
   }
+  // Fit for every phone at once ([prebuildRates]): a whole catalogue, a USD side from whichever of
+  // its three sources answered, and everything else from its first choice.
+  const whole = hasContracts(coins) && usdVia !== 'nothing' &&
+    lacking.every((key) => key === 'coin_catalog' || key === 'crypto_pricing');
 
   const ok = Object.keys(toman).length > 0;
   const updatedAt = Date.now();
@@ -2020,7 +2030,7 @@ async function buildRates(edition: Edition): Promise<BuiltRates> {
   const body = JSON.stringify(payload);
   return {
     body,
-    degraded,
+    whole,
     status: ok ? 200 : 502,
     headers: [
       ['content-type', 'application/json; charset=utf-8'],
@@ -2032,7 +2042,7 @@ async function buildRates(edition: Edition): Promise<BuiltRates> {
 }
 
 /** A built /rates answer as plain data, which unlike a Response may cross request contexts. */
-type BuiltRates = { body: string; degraded: boolean; status: number; headers: [string, string][] };
+type BuiltRates = { body: string; whole: boolean; status: number; headers: [string, string][] };
 
 const builtResponse = (built: BuiltRates) =>
   new Response(built.body, { status: built.status, headers: built.headers });
@@ -2088,16 +2098,23 @@ export const RATES_SCHEDULES: Record<string, Edition> = {
 // Room for a late run. A run that fails leaves requests building their own from here to the next one.
 const PREBUILT_TTL_SECONDS = 15 * 60;
 const prebuiltKey = (edition: Edition) => `rates/${edition}/${RATES_CACHE_VERSION}`;
+const CATALOGUE_KEY = `catalogue/${RATES_CACHE_VERSION}`;
 
 /**
  * Only a whole build is kept. A source may refuse the schedule and still answer a request, and a
  * stored answer without it would go to every phone; unstored, the last good one stands until it
  * expires and then each location builds for itself, as it did before there was a schedule.
+ *
+ * CoinGecko refuses about 270 builds a day with a 429 (three days to 2026-12-23), so its last whole
+ * catalogue is kept with no expiry and stands in for it. Whole means with token contracts: without
+ * them every phone would lose the wallets it can track.
  */
 async function prebuildRates(env: Env, edition: Edition): Promise<void> {
   if (env.RATES == null) return;
-  const built = await buildRates(edition);
-  if (built.status !== 200 || built.degraded) return;
+  const built = await buildRates(edition, await env.RATES.get<Coin[]>(CATALOGUE_KEY, 'json') ?? []);
+  const { coins } = JSON.parse(built.body) as { coins: Coin[] };
+  if (hasContracts(coins)) await env.RATES.put(CATALOGUE_KEY, JSON.stringify(coins));
+  if (built.status !== 200 || !built.whole) return;
   await env.RATES.put(prebuiltKey(edition), JSON.stringify(built), { expirationTtl: PREBUILT_TTL_SECONDS });
 }
 

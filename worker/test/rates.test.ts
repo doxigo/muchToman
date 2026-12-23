@@ -676,9 +676,22 @@ describe('GET /rates/official', () => {
 
 describe('the scheduled build', () => {
   const [market, official] = Object.keys(RATES_SCHEDULES);
+  const LISTS = 'https://api.coingecko.com/api/v3/coins';
+  const refused = () => new Response('{}', { status: 429 });
+  // Token contracts, which the shared fixture has none of and a stored catalogue must have.
+  const contracts = { [`${LISTS}/list`]: () => Response.json([
+    { id: 'ethereum', platforms: { 'arbitrum-one': '0x82af49447d8a07e3bd95bd0d56f35241523fbab1' } },
+  ]) };
+  const feeds = (kv: Map<string, string>) => [...kv.keys()].filter((key) => key.startsWith('rates/'));
+  /** [remembered] is an earlier run's KV, of which only the catalogue outlives its expiry. */
+  const scheduled = (overrides: Routes = {}, remembered = new Map<string, string>()) => {
+    const it = setup({ ...contracts, ...overrides });
+    for (const [key, value] of remembered) if (key.startsWith('catalogue/')) it.kv.set(key, value);
+    return it;
+  };
 
   it('answers a request without asking a single source, and still revalidates', async () => {
-    const { cache, pending, request, rates, run } = setup();
+    const { cache, pending, request, rates, run } = scheduled();
     await run(market);
     vi.stubGlobal('fetch', async (url: string) => { throw new Error('asked ' + url); });
 
@@ -690,31 +703,72 @@ describe('the scheduled build', () => {
 
   it('keeps nothing from a build with a source down, and leaves the last whole one standing', async () => {
     const down = { 'https://bonbast.com/': () => new Response('', { status: 403 }) };
-    const alone = setup(down);
+    const alone = scheduled(down);
     await alone.run(market);
-    expect(alone.kv.size).toBe(0);
+    expect(feeds(alone.kv)).toEqual([]);
 
-    const { kv, run } = setup();
+    const { kv, run } = scheduled();
     await run(market);
-    const whole = [...kv.values()][0];
+    const whole = [...kv.values()];
     vi.stubGlobal('fetch', async () => { throw new Error('everything down'); });
     await run(market);
-    expect([...kv.values()]).toEqual([whole]);
+    expect([...kv.values()]).toEqual(whole);
+  });
+
+  it('sends the last whole catalogue while CoinGecko refuses, with prices of now', async () => {
+    const { kv, rates, run } = scheduled();
+    await run(market);
+    const { coins } = (await rates()).body;
+    expect(coins.length).toBe(2);
+
+    // Only the second list refused: the coins are there and their contracts are not.
+    const partly = scheduled({ [`${LISTS}/list`]: refused }, kv);
+    await partly.run(market);
+    expect((await partly.rates()).body.coins).toEqual(coins);
+
+    // Both refused: KuCoin stands in for the prices, the last catalogue for the names.
+    const down = scheduled({ [`${LISTS}/list`]: refused, [`${LISTS}/markets`]: refused }, kv);
+    await down.run(market);
+    const { body } = await down.rates();
+    expect(body.coins).toEqual(coins);
+    expect(body.sources.coin_catalog).toContain('sending the last 2 stored: HTTP 429');
+    expect(body.sources.crypto_pricing).toContain('via kucoin');
+  });
+
+  it('keeps nothing when no source has USD prices, or no whole catalogue was ever seen', async () => {
+    const gecko = { [`${LISTS}/list`]: refused, [`${LISTS}/markets`]: refused };
+    const first = scheduled(gecko);
+    await first.run(market);
+    expect(first.kv.size).toBe(0);
+
+    const bare = scheduled({ [`${LISTS}/list`]: refused });
+    await bare.run(market);
+    expect(bare.kv.size).toBe(0);
+
+    const { kv, run } = scheduled();
+    await run(market);
+    const unpriced = scheduled({
+      ...gecko,
+      'https://api.kucoin.com/api/v1/market/allTickers': refused,
+      'https://www.okx.com/api/v5/market/tickers': refused,
+    }, kv);
+    await unpriced.run(market);
+    expect(feeds(unpriced.kv)).toEqual([]);
   });
 
   it('builds at the request when nothing is stored or KV is down', async () => {
-    const { env, kv, rates } = setup();
+    const { env, kv, rates } = scheduled();
     expect(kv.size).toBe(0);
     env.RATES.get = (async () => { throw new Error('KV down'); }) as never;
     expect((await rates()).body.toman.usd).toBe(187_000);
   });
 
   it('keeps the editions apart, on exactly the schedules the config sets', async () => {
-    const { kv, run } = setup();
+    const { kv, run } = scheduled();
     await run('0 0 * * *');
     expect(kv.size).toBe(0);
     await run(market);
-    expect([...kv.keys()]).toEqual([expect.stringContaining('rates/market/')]);
+    expect([...kv.keys()].sort()).toEqual([expect.stringContaining('catalogue/'), expect.stringContaining('rates/market/')]);
     expect(RATES_SCHEDULES[official]).toBe('official');
     expect(JSON.stringify(config).match(/(?<="schedule":")[^"]+/g)).toEqual([market, official]);
   });

@@ -232,10 +232,11 @@ which link actually answered.
 somebody was nearly always the one waiting for it. So a schedule builds each edition every ten
 minutes (`RATES_SCHEDULES` in `src/index.ts`, the same crons in `cloudflare.config.ts`) into the
 `RATES` KV namespace, and a request reads the location's cache, then KV, and builds only when both
-are empty. A scheduled build with any source missing is not stored: the last whole one stands for
-15 minutes, then requests build their own as they did before the schedule. So a source that refuses
-the schedule costs speed, never a price. `rates build degraded` in Workers Logs every ten minutes
-is the sign of one.
+are empty. A scheduled build that lacks a price, or took one from a second choice, is not stored:
+the last whole one stands for 15 minutes, then requests build their own as they did before the
+schedule. So a source that refuses the schedule costs speed, never a price. CoinGecko is the
+exception, because it refuses often: KuCoin or OKX price its side, and its last whole catalogue of
+names and logos, kept in the same namespace, stands in for it.
 
 - **Fiat, gold, coins:** `bonbast.com` → `tgju.org`. Bonbast quotes Toman directly; tgju
   quotes Rial and is divided by 10.
