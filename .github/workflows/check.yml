@@ -41,10 +41,11 @@ jobs:
       # variant. assembleDebug builds every edition so a compile error in one cannot wait until
       # tag day. The store edition is full with another rates address, so it runs only the tests that
       # tell editions apart.
+      # Two workers, as in release.yml: with three editions, packaging one failed on a full runner.
       - name: Unit tests and lint
         env:
           MT_TRANSFER_TEST: '1'
-        run: ./gradlew testFullDebugUnitTest testLiteDebugUnitTest testStoreDebugUnitTest --tests '*EditionTest' --tests '*DiagnosticsTest' lint assembleDebug
+        run: ./gradlew testFullDebugUnitTest testLiteDebugUnitTest testStoreDebugUnitTest --tests '*EditionTest' --tests '*DiagnosticsTest' lint assembleDebug --max-workers=2
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           package_json_file: pwa/package.json
