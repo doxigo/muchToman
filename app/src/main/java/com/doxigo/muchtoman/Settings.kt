@@ -2137,7 +2137,7 @@ private fun FeedbackPage(onBack: () -> Unit) {
             readOnly = sending,
             onValueChange = { contact = it.take(100) },
             singleLine = true,
-            label = { Text("اگه جواب می‌خوای: ایمیل یا آیدی تلگرام") },
+            label = { Text("ایمیلت، اگه جواب می‌خوای") },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Done),
             shape = RoundedCornerShape(Radius.field),
             modifier = Modifier.fillMaxWidth(),

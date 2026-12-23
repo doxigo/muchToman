@@ -2117,7 +2117,7 @@ const MAX_CONTACT_CHARS = 100;
 // browser's own address (sync/src/index.ts), so each iPhone gets its own ten an hour too.
 const feedbackLimiter = new TokenBucket(10, 10 / (60 * 60 * 1000));
 const PLAIN_EMAIL = /^[^\s@<>()",;:]+@[^\s@<>()",;:]+\.[^\s@<>()",;:]+$/;
-// The form asks for an email or a Telegram ID; a Telegram username is 5–32 of these, a letter first.
+// Builds up to 1.5.6 also asked for a Telegram ID; a Telegram username is 5–32 of these, a letter first.
 const TELEGRAM_ID = /^@?([A-Za-z][A-Za-z0-9_]{4,31})$/;
 
 /**

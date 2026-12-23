@@ -900,7 +900,7 @@ function FeedbackPage() {
             <TextField multiline label="" ariaLabel="پیامت" placeholder="پیامت" value={message} maxLength={MAX_FEEDBACK_CHARS}
               autoFocus={writingAgain.current} error={missingMessage && !message.trim() ? 'پیامت رو بنویس.' : null}
               onInput={(v) => { setMessage(v); setSending('IDLE'); }} />
-            <TextField label="اگه جواب می‌خوای: ایمیل یا آیدی تلگرام" value={contact} maxLength={100} inputMode="email" onInput={setContact} />
+            <TextField label="ایمیلت، اگه جواب می‌خوای" value={contact} maxLength={100} inputMode="email" onInput={setContact} />
           </fieldset>
           <Note>فقط همین‌ها، شمارهٔ نسخهٔ برنامه، مدل گوشی و نسخهٔ سیستم‌عاملت به <bdi>hey@muchtoman.com</bdi> فرستاده می‌شه.</Note>
           <div style={{ height: 'var(--xl)' }} />

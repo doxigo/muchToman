@@ -1283,7 +1283,7 @@ test('بازخورد keeps a failed draft, then replaces the form on success', a
   await page.getByRole('button', { name: 'تنظیمات' }).click();
   await page.getByRole('button', { name: 'بازخورد' }).click();
   const message = page.getByRole('textbox', { name: 'پیامت' });
-  const contact = page.getByRole('textbox', { name: /ایمیل یا آیدی تلگرام/ });
+  const contact = page.getByRole('textbox', { name: /ایمیلت/ });
   const send = page.getByRole('button', { name: 'فرستادن', exact: true });
   await message.fill('پیامک بانکم خونده نمی‌شه.');
   await contact.fill('test@example.com');
