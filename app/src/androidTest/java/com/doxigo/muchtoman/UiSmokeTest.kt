@@ -230,16 +230,22 @@ class UiSmokeTest {
         addHolding("مثقال طلا", "۳")
         scrollPageTo(hasText("مثقال طلا"))
         rule.onNodeWithText("مثقال طلا").performClick()
-        waitForText("حذف این دارایی")
+        // The delete is the bin beside the save: no words on it, so it is found by the name
+        // TalkBack reads, which the first tap turns into the question.
+        val bin = rule.onNodeWithContentDescription("حذف این دارایی")
+        rule.waitUntil(10_000) {
+            rule.onAllNodesWithContentDescription("حذف این دارایی").fetchSemanticsNodes().isNotEmpty()
+        }
 
-        rule.onNodeWithText("حذف این دارایی").performScrollTo().performClick()
+        bin.performScrollTo().performClick()
         // One tap armed it and deleted nothing: the confirm affordance is up, the “deleted”
         // notice is not.
-        rule.onNodeWithText("مطمئنی؟ برای حذف دوباره بزن").assertIsDisplayed()
+        val armed = rule.onNodeWithContentDescription("مطمئنی؟ برای حذف دوباره بزن")
+        armed.assertIsDisplayed()
         rule.onNodeWithText("دارایی پاک شد").assertDoesNotExist()
 
         // The second tap is the delete.
-        rule.onNodeWithText("مطمئنی؟ برای حذف دوباره بزن").performClick()
+        armed.performClick()
         waitForText("دارایی پاک شد")
         waitForTextGone("مثقال طلا")
     }
