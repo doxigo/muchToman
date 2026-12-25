@@ -64,6 +64,9 @@ object GoalKind {
     const val CAP = "cap"
     const val INSTALLMENT = "installment"
     const val CHEQUE = "cheque"
+
+    /** A cheque she was given. Its own kind, so nothing that sums what she owes can pick it up. */
+    const val CHEQUE_IN = "cheque_in"
 }
 
 /**
@@ -79,6 +82,9 @@ object GoalPeriod {
 
     /** A فصل — three Jalali months, which in Iran is exactly a season. */
     const val QUARTER = "jquarter"
+
+    /** A bill due once a Jalali year — see [BillCycle]. No budget runs this long. */
+    const val YEAR = "jyear"
 
     /** A savings goal, which has no period at all: it runs from its start to its deadline. */
     const val ONCE = "once"

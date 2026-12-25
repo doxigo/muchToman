@@ -26,7 +26,10 @@ import type { BudgetProgress } from './budget';
 import { carNoteFa } from './cars';
 import { catalog, resolveType } from './catalog';
 import type { AssetType } from './catalog';
-import { chequeDateDigits, chequeTitleFa, chequeWarningFa, chequeWhenFa, parseChequeDate, typedDeadline } from './cheques';
+import {
+  CHEQUE_RECEIVED_NOTE_FA, chequeBankFa, chequeDateDigits, chequeTitleFa, chequeWarningFa, chequeWhenFa, isReceived,
+  parseChequeDate, typedDeadline,
+} from './cheques';
 import { currentEffective } from './data';
 import { CategoryGrid } from './categoryGrid';
 import { CategoryIcon, customGlyphs, glyphOf, hueCss } from './categoryIcon';
@@ -42,20 +45,20 @@ import {
 } from './goals';
 import type { GoalProgress } from './goals';
 import {
-  INSTALLMENT_FIRST_LOCKED_FA, INSTALLMENT_NO_CANDIDATES_FA, INSTALLMENT_OWED_NOTE, INSTALLMENT_PAY_BY_HAND_FA, MAX_INSTALLMENTS, NO_END,
-  billNameSuggestions, billsLeftFa, billsLeftThisMonth,
+  BILL_CYCLES, INSTALLMENT_NO_CANDIDATES_FA, INSTALLMENT_OWED_NOTE, INSTALLMENT_PAY_BY_HAND_FA, MAX_INSTALLMENTS, NO_END,
+  billDatesFa, billNameSuggestions, billsLeftFa, billsLeftThisMonth, cycleOf,
   editedFirstDue, editedInstallment, firstInstallmentDue, inUnit, installmentBelowLinkedFa, installmentCount, installmentDueOn,
   installmentEditFa, installmentProgress, installmentImpliedFa, installmentInterestFa, installmentLeftFa,
-  installmentLineFa, installmentMonthlyFa, installmentNoteFa, installmentOwedFa, installmentPaidBy, installmentPaidOfFa, installmentPayPrefill,
+  installmentLineFa, installmentLockedFa, installmentMonthlyFa, installmentNoteFa, installmentOwedFa, installmentPaidBy, installmentPaidOfFa, installmentPayPrefill,
   installmentSplitFa, installmentSummary,
   installmentUnitChips, installmentUnitSearch, installmentUnitTodayFa, installmentUnitWordFa, installmentUnits,
   installmentUpcomingIndex, installmentsUnpriced, installmentsUnpricedFa, isBill, rateBpOf, rialAt, rialToField, tomanFieldToRial,
 } from './installments';
-import type { InstallmentProgress, InstallmentSummary } from './installments';
+import type { BillCycle, InstallmentProgress, InstallmentSummary } from './installments';
 import { jalaliMonthsAfter, jalaliOf, tehranDay } from './jalali';
 import { installmentWindow } from './duesCalendar';
 import type { WindowPayment } from './duesCalendar';
-import { DayPicker, DuesDoor, soonDays, toneOf } from './duesCalendarUi';
+import { DayPicker, DueMark, DuesDoor, soonDays, toneOf } from './duesCalendarUi';
 import {
   FUTURE_ADD_FA, FUTURE_ADD_LABEL_FA, FUTURE_ADD_WORD_FA, FUTURE_BUDGETS_FA, FUTURE_CHOICES, FUTURE_DUES_FA, FUTURE_EMPTY_FA,
   FUTURE_EMPTY_TITLE_FA, FUTURE_GOALS_FA, budgetsByUrgency, futureDues, goalsByUrgency,
@@ -86,7 +89,7 @@ import { bankFa } from './sms';
 import { dataVersion, pref } from './state';
 import { CategoryDisc, ledgerMarkFa } from './timeline';
 import {
-  AmountField, ArmedButton, ListAdd, Panel, PillButton, Screen, SegmentedChoice, Sheet, SheetLabel, SheetTitle, SuggestionStrip,
+  AmountField, ArmedButton, ChipChoice, ListAdd, Panel, PillButton, Screen, SegmentedChoice, Sheet, SheetLabel, SheetTitle, SuggestionStrip,
   SignedFigure, TextField, TitleAddButton, useChangedSinceOpen } from './ui';
 import { WISHLIST_FA, wantedMissingFa, wantedName, wantedTotals } from './wishlist';
 import './wishlistUi';
@@ -201,7 +204,8 @@ export function openFuture(at: 'future-dues' | 'future-budgets'): void {
 function BudgetScreen() {
   const { view, plans } = usePlans();
   const canNote = useCanNotify();
-  const { budgets, goals, installments, cheques } = plans;
+  const { budgets, goals, installments } = plans;
+  const cheques = [...plans.cheques, ...plans.receivedCheques];
   const custom = customGlyphs(view.managedCategories);
   const days = pref('installmentReminder');
   const today = tehranToday();
@@ -607,7 +611,8 @@ function WindowMark({ p }: { p: WindowPayment }) {
 /**
  * One cheque (ChequeCard, BudgetUi.kt): who for, from which account, on which day and how far off,
  * and — inside the reminder's window — whether the account holds it, in words. It leads with the
- * bank's logo where a budget leads with its disc. The warning is the sentence in ink; the colour that
+ * bank's logo where a budget leads with its disc; one she was given with the account it goes into, or a
+ * cheque's own mark when she did not say. The warning is the sentence in ink; the colour that
  * confirms it is on the countdown after the date — amber, bold in error once the date has gone by.
  * «پاس شد», an in-place act, is a 44px pill ending the figure's line, and a stray tap is taken back
  * from the notice it leaves.
@@ -617,6 +622,7 @@ function ChequeCard({ cheque, warning, today, radius, onOpen }: {
 }) {
   const late = cheque.startsOn < today;
   const tone = late ? 'var(--error)' : 'var(--secondary)';
+  const bank = chequeBankFa(cheque.categoryId, isReceived(cheque));
   const pass = () => {
     setChequePassed(cheque.id, true);
     showNotice('چک پاس شد', { label: 'برگردون', run: () => setChequePassed(cheque.id, false) });
@@ -626,12 +632,12 @@ function ChequeCard({ cheque, warning, today, radius, onOpen }: {
   return (
     <div class="plan-row divided cheque-row" style={{ borderRadius: radius, '--tone': tone }}>
       <span class="plan-head">
-        <BankLogo bank={cheque.categoryId ?? ''} size={36} />
+        <DueMark bank={cheque.categoryId ?? ''} />
         <span class="grow">
           <button type="button" class="plan-name stretch" onClick={onOpen}>{chequeTitleFa(cheque)}</button>
           {/* The countdown follows its date, as a dues-calendar row says its state; toned while warned. */}
           <span class="plan-sub">
-            از {bankFa(cheque.categoryId ?? '')} • {faDate(cheque.startsOn)}،{' '}
+            {bank && `${bank} • `}{faDate(cheque.startsOn)}،{' '}
             <span class={`cheque-when${warning ? ' warned' : ''}`}>{chequeWhenFa(cheque.startsOn, today)}</span>
           </span>
         </span>
@@ -954,7 +960,8 @@ function GoalSheet({ id }: { id?: string }) {
 
 /**
  * 'cheque' {id?} (ChequeSheet, BudgetUi.kt): how much, the date on it, the account it draws on, and —
- * if she likes — who or what it is for. The date is typed as printed and written out under the field
+ * if she likes — who or what it is for; over them, whether she wrote it or was given it. One she was
+ * given is asked who it is from, and its account only if she knows it. The date is typed as printed and written out under the field
  * before she saves; the accounts are the bank accounts sheet's, whose balance the warning reads.
  * Editing is the same sheet filled in, with delete under it.
  */
@@ -962,15 +969,16 @@ function ChequeSheet({ id }: { id?: string }) {
   const { view, plans } = usePlans();
   const close = useClose();
   // Passed ones too: the dues calendar opens a cheque that has gone through.
-  const editing = id != null ? [...plans.cheques, ...plans.passedCheques].find((c) => c.id === id) ?? null : null;
+  const editing = id != null ? [...plans.cheques, ...plans.receivedCheques, ...plans.passedCheques].find((c) => c.id === id) ?? null : null;
   useGone(id != null && editing == null, close);
   const accounts = view.bankAccounts;
   const [amount, setAmount] = useState(editing ? rialToField(editing.targetRial) : '');
   const [dateDigits, setDateDigits] = useState(editing ? chequeDateDigits(editing.startsOn) : '');
   // The only account there is, when there is only one.
-  const [bank, setBank] = useState(editing?.categoryId ?? (accounts.length === 1 ? accounts[0].bank : ''));
+  const [bank, setBank] = useState(editing ? editing.categoryId ?? '' : accounts.length === 1 ? accounts[0].bank : '');
   const [name, setName] = useState(editing?.nameFa ?? '');
-  const dirty = useChangedSinceOpen(amount, dateDigits, bank, name);
+  const [received, setReceived] = useState(editing != null && isReceived(editing));
+  const dirty = useChangedSinceOpen(amount, dateDigits, bank, name, received);
   // Raised by a save tap that could not save, as in BudgetSheet.
   const [tried, setTried] = useState(false);
   if (id != null && editing == null) return null;
@@ -984,14 +992,20 @@ function ChequeSheet({ id }: { id?: string }) {
     // Never dimmed: a tap that cannot save says why, as BudgetSheet's does.
     (document.activeElement as HTMLElement | null)?.blur();
     setTried(true);
-    if (amountRial == null || due == null || bank === '') return;
-    close(() => saveCheque(editing?.id ?? null, name.trim(), amountRial, due, bank));
+    if (amountRial == null || due == null || (bank === '' && !received)) return;
+    close(() => saveCheque(editing?.id ?? null, name.trim(), amountRial, due, bank, received));
   };
+  const which = (
+    <SegmentedChoice options={[false, true]} selected={received} label={(r) => (r ? 'چکی که گرفتم' : 'چکی که دادم')} onSelect={setReceived} />
+  );
+  const bankAsk = received ? 'اگه می‌دونی، می‌ره به کدوم حساب؟' : 'از کدوم حساب؟';
 
   // A cheque is drawn on an account, so with none yet there is nothing to fill in: only the way to one.
-  if (!editing && banks.length === 0) return (
+  // One she was given needs none.
+  if (!editing && !received && banks.length === 0) return (
     <Sheet dirty={dirty} onClose={() => close()} label={title}>
       <SheetTitle>{title}</SheetTitle>
+      {which}
       <p class="sheet-body">چک از یه حساب بانکی کشیده می‌شه و هنوز حسابی اینجا نیست. با اولین پیامک بانک خودش میاد، یا همین حالا دستی اضافه‌اش کن.</p>
       <div class="sheet-actions">
         <PillButton voice="primary" block label="اضافه کردن بانک" onClick={() => openSheet('addBank')} />
@@ -1002,6 +1016,7 @@ function ChequeSheet({ id }: { id?: string }) {
   return (
     <Sheet dirty={dirty} onClose={() => close()} label={title}>
       <SheetTitle>{title}</SheetTitle>
+      {which}
       <SheetLabel>چقدر، به {moneyUnit()}</SheetLabel>
       <AmountField label="مبلغ چک" ariaLabel={`مبلغ چک به ${moneyUnit()}`} raw={amount} onRaw={setAmount} decimals={1}
         error={amount.trim() === '' ? (tried ? 'مبلغش رو بنویس.' : null) : amountRial == null ? UNREADABLE : null} />
@@ -1010,24 +1025,28 @@ function ChequeSheet({ id }: { id?: string }) {
         ariaLabel="تاریخ چک" hint={due == null && (tried || dateDigits !== '') ? 'تاریخ رو هشت‌رقمی بنویس، مثل ۱۴۰۵/۰۹/۱۵.' : null} />
       {/* The date written out, so a slipped digit is caught before it is saved. */}
       {due != null && <SheetNote>{faWeekdayDate(due)}</SheetNote>}
-      <SheetLabel>از کدوم حساب؟</SheetLabel>
+      {/* Optional for one she was given, so with no account here there is nothing to ask. */}
+      {(!received || banks.length > 0) && <SheetLabel>{bankAsk}</SheetLabel>}
       {/* Only an edited cheque that names no account gets here; a new one was answered above. */}
       {banks.length === 0
-        ? <p class="plan-lede">هنوز حساب بانکی‌ای نداریم؛ با اولین پیامک بانک، حسابش اینجا میاد.</p>
+        ? !received && <p class="plan-lede">هنوز حساب بانکی‌ای نداریم؛ با اولین پیامک بانک، حسابش اینجا میاد.</p>
         : (
           // The paste sheet's bank chips: each bank's logo on its plate, then its name.
-          <div class="chips" role="radiogroup" aria-label="از کدوم حساب؟">
+          <div class="chips" role="radiogroup" aria-label={bankAsk}>
             {banks.map((b) => (
-              <button type="button" key={b} class="chip bank-chip" role="radio" aria-checked={b === bank} onClick={() => setBank(b)}>
+              <button type="button" key={b} class="chip bank-chip" role="radio" aria-checked={b === bank}
+                onClick={() => setBank(received && b === bank ? '' : b)}>
                 <BankLogo bank={b} size={24} />
                 {bankFa(b)}
               </button>
             ))}
           </div>
         )}
-      <p role="status" class={tried && bank === '' ? 'grid-error' : undefined}>{tried && bank === '' && 'حسابش رو انتخاب کن.'}</p>
-      <SheetLabel>برای کی یا چی؟</SheetLabel>
-      <TextField label="اختیاری؛ مثلاً اجاره" value={name} onInput={(v) => setName(v.slice(0, 40))} maxLength={40} />
+      <p role="status" class={tried && bank === '' && !received ? 'grid-error' : undefined}>{tried && bank === '' && !received && 'حسابش رو انتخاب کن.'}</p>
+      <SheetLabel>{received ? 'از کی؟' : 'برای کی یا چی؟'}</SheetLabel>
+      <TextField label={received ? 'اختیاری؛ مثلاً آقای رضایی' : 'اختیاری؛ مثلاً اجاره'} value={name}
+        onInput={(v) => setName(v.slice(0, 40))} maxLength={40} />
+      {received && <SheetNote>{CHEQUE_RECEIVED_NOTE_FA}</SheetNote>}
       <div class="sheet-actions">
         <BinPair label="حذف این چک" onDelete={editing ? () => close(() => deleteGoal(editing.id)) : undefined}>
           <PillButton voice="primary" block label={editing ? 'ذخیره تغییرات' : 'ذخیره چک'} onClick={save} />
@@ -1041,7 +1060,9 @@ function ChequeSheet({ id }: { id?: string }) {
 
 /**
  * A plan in four answers: what for, how much each month, how many are left, and on which day — or,
- * for a bill, three: a rent has no count. The choice leads because it decides what the rest asks.
+ * for a bill, three: a rent has no count. The choice leads because it decides what the rest asks. A
+ * bill is also asked how often (BILL_CYCLES), and one that is not monthly its next date in the cheque's
+ * field, where a monthly one is asked the day.
  * The dates they imply are written out before she saves. [fromPayment] is a payment she has just
  * filed: its amount, its day, and the day of the month is not asked — it is the day money left.
  * [editing] is the same sheet filled in (BudgetUi.kt): the count is the whole plan's, the day is not
@@ -1052,9 +1073,11 @@ function InstallmentSheet({ fromPayment, onSave, onDismiss, units = [], rates = 
   fromPayment: LedgerEntry | null;
   /**
    * Name, one payment in Rial today, the count or NO_END, the day, the unit (blank for Toman), the amount
-   * in it, and the yearly rate in basis points (null for none, always for a bill).
+   * in it, the yearly rate in basis points (null for none, always for a bill), how often it falls due, and
+   * the first date she typed when that is not monthly.
    */
-  onSave: (name: string, paymentRial: number, count: number, dayOfMonth: number, unitId: string, unitAmount: number, rateBp: number | null) => void;
+  onSave: (name: string, paymentRial: number, count: number, dayOfMonth: number, unitId: string, unitAmount: number, rateBp: number | null,
+    cycle: BillCycle, firstDue: number | null) => void;
   onDismiss: () => void;
   /** What the amount can be stated in besides Toman (installmentUnits). Empty asks in Toman only. */
   units?: AssetType[];
@@ -1077,7 +1100,15 @@ function InstallmentSheet({ fromPayment, onSave, onDismiss, units = [], rates = 
   const [dayText, setDayText] = useState(String(jalaliOf(plan?.startsOn ?? firstDue ?? today).day));
   // Blank for Toman, the default; otherwise a catalog id.
   const [unit, setUnit] = useState(plan?.unitId ?? '');
-  const dirty = useChangedSinceOpen(name, unit, amount, countText, rateText, bill, dayText);
+  const [cycle, setCycle] = useState<BillCycle>(plan ? cycleOf(plan) : 'MONTH');
+  const [dateDigits, setDateDigits] = useState(plan ? chequeDateDigits(plan.startsOn) : '');
+  const dirty = useChangedSinceOpen(name, unit, amount, countText, rateText, bill, dayText, cycle, dateDigits);
+  // Once a payment is linked neither the first due nor the cycle moves, and the sheet says why.
+  const locked = plan != null && linked > 0;
+  const every: BillCycle = bill ? cycle : 'MONTH';
+  // «دهمِ هر ماه» does not say which month, so a bill that is not monthly is asked its date.
+  const byDate = every !== 'MONTH' && firstDue == null && !locked;
+  const typedFirst = byDate ? typedDeadline(dateDigits, today, plan?.startsOn ?? null) : null;
   const unitType = offered.find((t) => t.id === unit) ?? null;
   const unitAmount = unitAmountOf(amount, unitType);
   // In a unit, what one payment is in Toman today — the same arithmetic the plan is read with.
@@ -1089,30 +1120,31 @@ function InstallmentSheet({ fromPayment, onSave, onDismiss, units = [], rates = 
   const rateBp = rateBpOf(rateText);
   const rateBad = !bill && rateText.trim() !== '' && rateBp == null;
   const rate = !bill && rateText.trim() !== '' ? rateBp : null;
-  const dayOfMonth = wholeIn(dayText, 1, 31);
+  const dayOfMonth = !byDate ? wholeIn(dayText, 1, 31) : typedFirst == null ? null : jalaliOf(typedFirst).day;
   // Raised by a save tap that could not save, as in BudgetSheet.
   const [tried, setTried] = useState(false);
+  const dateError = !byDate || typedFirst != null || (dateDigits === '' && !tried) ? null
+    : parseChequeDate(dateDigits) == null ? 'تاریخ رو هشت‌رقمی بنویس، مثل ۱۴۰۵/۰۹/۱۵.' : 'این روز گذشته.';
   const countBad = !bill && count == null && (tried || countText.trim() !== '');
   // Each linked payment paid a due the plan has to still have.
   const belowLinked = !bill && count != null && count < linked;
-  // Once a payment is linked the day is the first due's, and the line under the dates says why.
-  const locked = plan != null && linked > 0;
-  const first = firstDue ?? (dayOfMonth == null ? null : plan ? editedFirstDue(plan, linked, dayOfMonth) : firstInstallmentDue(dayOfMonth, today));
+  const first = firstDue ?? (byDate ? typedFirst : dayOfMonth == null ? null : plan ? editedFirstDue(plan, linked, dayOfMonth) : firstInstallmentDue(dayOfMonth, today));
   // While editing, the plan these answers make, read off the same links — null until they make one.
   const n = bill ? NO_END : count;
   const edited = editing && n != null && paymentRial != null && dayOfMonth != null && !rateBad
     ? editedInstallment(editing.plan, linked, name.trim() || editing.plan.nameFa, paymentRial, n, dayOfMonth, Date.now(), '',
-      unitType?.id ?? '', unitAmount ?? 0, rate)
+      unitType?.id ?? '', unitAmount ?? 0, rate, every, typedFirst)
     : null;
   const change = editing && edited ? installmentEditFa(editing, installmentProgress(edited, editing.links, editing.payments, today, '', rates)) : null;
   const title = plan ? (bill ? 'ویرایش خرج ثابت' : 'ویرایش قسط') : bill ? 'خرج ثابت تازه' : 'قسط تازه';
+  const each = bill ? BILL_CYCLES[every].each : 'هر قسط';
   const countAsk = plan ? 'کلاً چند قسطه؟' : firstDue != null ? 'چند قسط، با همین یکی؟' : 'چند قسط مونده؟';
   const save = () => {
     // Never dimmed: a tap that cannot save says why, as BudgetSheet's does.
     (document.activeElement as HTMLElement | null)?.blur();
     setTried(true);
     if (name.trim() === '' || paymentRial == null || n == null || dayOfMonth == null || rateBad || belowLinked) return;
-    onSave(name.trim(), paymentRial, n, dayOfMonth, unitType?.id ?? '', unitAmount ?? 0, rate);
+    onSave(name.trim(), paymentRial, n, dayOfMonth, unitType?.id ?? '', unitAmount ?? 0, rate, every, typedFirst);
   };
 
   return (
@@ -1127,10 +1159,16 @@ function InstallmentSheet({ fromPayment, onSave, onDismiss, units = [], rates = 
         onInput={(v) => setName(v.slice(0, 40))} maxLength={40}
         error={tried && name.trim() === '' ? 'اسمش رو بنویس.' : null} />
       {bill && <SuggestionStrip offered={billNameSuggestions(name)} onPick={setName} />}
-      <SheetLabel>{bill ? 'هر ماه چقدره' : 'هر قسط چقدره'}، به {unitWord}</SheetLabel>
+      {bill && !locked && (
+        <>
+          <SheetLabel>هر چند وقت یه بار؟</SheetLabel>
+          <ChipChoice options={Object.keys(BILL_CYCLES) as BillCycle[]} selected={cycle} label={(c) => BILL_CYCLES[c].fa} onSelect={setCycle} />
+        </>
+      )}
+      <SheetLabel>{each} چقدره، به {unitWord}</SheetLabel>
       {offered.length > 0 && <UnitChoice units={offered} selected={unit} onSelect={setUnit} />}
       <div class={offered.length > 0 ? 'under-chips' : undefined}>
-        <AmountField key={unit} label={bill ? 'مبلغ هر ماه' : 'مبلغ هر قسط'} ariaLabel={`${bill ? 'مبلغ هر ماه' : 'مبلغ هر قسط'} به ${unitWord}`}
+        <AmountField key={unit} label={`مبلغ ${each}`} ariaLabel={`مبلغ ${each} به ${unitWord}`}
           raw={amount} onRaw={setAmount} decimals={unitType ? unitType.dec : 1} words={!unitType}
           error={amount.trim() === '' ? (tried ? 'مبلغش رو بنویس.' : null) : paymentRial == null ? UNREADABLE : null} />
       </div>
@@ -1150,7 +1188,14 @@ function InstallmentSheet({ fromPayment, onSave, onDismiss, units = [], rates = 
           <InstallmentRateField text={rateText} onText={setRateText} bad={rateBad} paymentRial={todayRial} count={count} rateBp={rateBp} />
         </>
       )}
-      {firstDue == null && !locked && (
+      {byDate && (
+        <>
+          <SheetLabel>{plan ? 'اولین سررسیدش کِیه؟' : 'سررسید بعدیش کِیه؟'}</SheetLabel>
+          <DigitsField digits={dateDigits} onDigits={setDateDigits} length={8} sep="/" at={[4, 6]} label="مثلاً ۱۴۰۵/۰۹/۱۵"
+            ariaLabel="تاریخ سررسید" hint={dateError} />
+        </>
+      )}
+      {firstDue == null && !locked && !byDate && (
         <>
           <SheetLabel>چندمِ هر ماه سررسیده؟</SheetLabel>
           {/* Its words are the line under it, «یه روز بین ۱ و ۳۱.», whenever the day is not one. */}
@@ -1161,14 +1206,15 @@ function InstallmentSheet({ fromPayment, onSave, onDismiss, units = [], rates = 
       )}
       {locked && <SheetLabel>سررسیدها</SheetLabel>}
       {/* The two dates the answers imply, so a wrong count or day is caught before it is saved. Announced
-          only while it is the day's refusal: the dates change with every digit of the count. */}
-      <SheetNote live={first == null}>
+          only while it is the day's refusal: the dates change with every digit of the count. A typed date
+          that is not one says so in its own field. */}
+      {(first != null || !byDate) && <SheetNote live={first == null}>
         {first == null ? 'یه روز بین ۱ و ۳۱.'
-          : bill ? `اولین سررسید ${faDate(first)}، بعد هر ماه همین روز تا وقتی پاکش کنی.`
+          : bill ? billDatesFa(first, every)
           : count == null ? `اولین سررسید: ${faDate(first)}`
           : `اولین سررسید ${faDate(first)}، آخری ${faDate(jalaliMonthsAfter(first, count - 1))}.`}
-      </SheetNote>
-      {locked && <SheetNote>{INSTALLMENT_FIRST_LOCKED_FA}</SheetNote>}
+      </SheetNote>}
+      {locked && <SheetNote>{installmentLockedFa(bill)}</SheetNote>}
       <div class="sheet-actions">
         <PillButton voice="primary" block label={plan ? 'ذخیره تغییرات' : bill ? 'ذخیره خرج ثابت' : 'ذخیره قسط'} onClick={save} />
       </div>
@@ -1197,17 +1243,17 @@ function InstallmentRoute({ fromRef, id }: { fromRef?: string; id?: string }) {
     const back = () => openSheet('installmentPayments', { id: editing.plan.id });
     return (
       <InstallmentSheet fromPayment={null} editing={editing} units={units} rates={rates} onDismiss={back}
-        onSave={(name, payment, count, day, unit, unitAmount, rate) => {
-          editInstallment(editing.plan.id, name, payment, count, day, unit, unitAmount, rate);
+        onSave={(name, payment, count, day, unit, unitAmount, rate, cycle, first) => {
+          editInstallment(editing.plan.id, name, payment, count, day, unit, unitAmount, rate, cycle, first);
           back();
         }} />
     );
   }
   return (
     <InstallmentSheet fromPayment={entry} units={units} rates={rates} onDismiss={() => close()}
-      onSave={(name, payment, count, day, unit, unitAmount, rate) => close(() => {
-        if (entry) addInstallmentFrom(entry, name, payment, count, rate);
-        else addInstallment(name, payment, count, day, unit, unitAmount, rate);
+      onSave={(name, payment, count, day, unit, unitAmount, rate, cycle, first) => close(() => {
+        if (entry) addInstallmentFrom(entry, name, payment, count, rate, cycle);
+        else addInstallment(name, payment, count, day, unit, unitAmount, rate, cycle, first);
       })} />
   );
 }
@@ -1482,7 +1528,7 @@ function InstallmentSchedule({ progress, today }: { progress: InstallmentProgres
       })}
       {rest > 0 && (
         <p class="plan-lede">
-          {count == null ? `و ${faNumber(rest)} ماه دیگه، تا ${faDate(installmentDueOn(progress.plan, last - 1))}.`
+          {count == null ? `و ${faNumber(rest)} سررسید دیگه، تا ${faDate(installmentDueOn(progress.plan, last - 1))}.`
             : `و ${faNumber(rest)} قسط دیگه، تا ${faDate(progress.plan.endsOn ?? progress.plan.startsOn)}.`}
         </p>
       )}
@@ -1577,7 +1623,7 @@ function InstallmentLinkSheet({ txnRef }: { txnRef: string }) {
   if (creating) {
     return (
       <InstallmentSheet fromPayment={entry} onDismiss={() => setCreating(false)}
-        onSave={(name, payment, count, _day, _unit, _units, rate) => close(() => addInstallmentFrom(entry, name, payment, count, rate))} />
+        onSave={(name, payment, count, _day, _unit, _units, rate, cycle) => close(() => addInstallmentFrom(entry, name, payment, count, rate, cycle))} />
     );
   }
 
@@ -1598,7 +1644,7 @@ function InstallmentLinkSheet({ txnRef }: { txnRef: string }) {
       </p>
       {offered.length === 0 ? (
         <>
-          <p class="plan-first-plan">هنوز قسط یا خرج ثابتی نساختی. اگه این پرداخت هر ماه تکرار می‌شه، با همین بسازش.</p>
+          <p class="plan-first-plan">هنوز قسط یا خرج ثابتی نساختی. اگه این پرداخت تکرار می‌شه، با همین بسازش.</p>
           <div class="sheet-actions">
             <PillButton voice="primary" block label="ساختن قسط یا خرج ثابت" onClick={() => setCreating(true)} />
             <PillButton block label="فعلاً نه" onClick={() => close()} />

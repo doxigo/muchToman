@@ -850,17 +850,7 @@ private fun DueRow(item: DueItem, today: Long, onOpen: () -> Unit) {
             .padding(vertical = Space.s, horizontal = Space.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (item.bank != null) {
-            BankLogo(item.bank, size = 36.dp)
-        } else {
-            Box(
-                Modifier
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceVariant),
-                contentAlignment = Alignment.Center,
-            ) { GlyphIcon(CategoryGlyph.INSTALMENT, MaterialTheme.colorScheme.onSurfaceVariant, size = 20.dp) }
-        }
+        DueMark(item.bank)
         Spacer(Modifier.width(Space.m))
         Column(Modifier.weight(1f)) {
             Text(
@@ -912,6 +902,25 @@ private fun DueRow(item: DueItem, today: Long, onOpen: () -> Unit) {
                 )
             }
         }
+    }
+}
+
+/** What leads a due: a cheque's bank, a cheque's own mark when she did not say which, a plan's otherwise ([DueItem.bank]). */
+@Composable
+internal fun DueMark(bank: String?) {
+    if (!bank.isNullOrEmpty()) return BankLogo(bank, size = 36.dp)
+    Box(
+        Modifier
+            .size(36.dp)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surfaceVariant),
+        contentAlignment = Alignment.Center,
+    ) {
+        GlyphIcon(
+            if (bank == null) CategoryGlyph.INSTALMENT else CategoryGlyph.RECEIPT,
+            MaterialTheme.colorScheme.onSurfaceVariant,
+            size = 20.dp,
+        )
     }
 }
 

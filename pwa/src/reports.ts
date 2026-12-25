@@ -1230,7 +1230,7 @@ export interface MonthLeft {
  * Reports.kt monthLeft: this month's income so far, less what she has spent so far, less every due
  * still unpaid by the end of the Jalali month — each plan's payment for this month, installment or
  * bill, at today's rate through [paymentRial], and every cheque she wrote dated this month and not
- * yet passed. A due gone by earlier this month still counts; one paid does not; arrears from months
+ * yet passed; one she was given is not here either way. A due gone by earlier this month still counts; one paid does not; arrears from months
  * before are the plan card's to say. A due with no rate is named and left out, never zero. Always an
  * answer, even of nothing: with no income yet, monthSplit says so in words.
  *
@@ -1248,7 +1248,7 @@ export function monthLeft(
   const unpriced: string[] = [];
   for (const p of installments) {
     const index = installmentIndexIn(p.plan, today);
-    if (index < 0 || (p.count != null && index >= p.count)) continue;
+    if (index == null || (p.count != null && index >= p.count)) continue;
     let owed: number;
     if (!inUnit(p.plan)) owed = Math.min(Math.max(p.plan.targetRial * (index + 1) - p.paidRial, 0), p.plan.targetRial);
     else if (p.paidCount > index) owed = 0;

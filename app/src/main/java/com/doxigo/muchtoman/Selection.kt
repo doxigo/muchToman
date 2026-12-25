@@ -79,6 +79,24 @@ fun pickSummary(chosen: List<LedgerEntry>, shown: Set<String>, linked: (String) 
 
 fun pickCountFa(n: Int): String = "${faNumber(n.toDouble())} تراکنش"
 
+/**
+ * What a narrowed دفتر adds up to, over the list: «۱۲ تراکنش از ۳ مهر: خرج ۲٫۳ میلیون تومان». The two
+ * ways apart and never netted, because a refund beside eleven rides is not a cheaper ride; and from
+ * when, since a sum with no beginning answers nothing. Transfers are left out, as every total leaves
+ * them ([spendable]), and it says so when there were some. Null under two rows: one row is its own sum.
+ *
+ * [rows] are the list as it stands, so a split row counts only the parts the narrowing kept.
+ */
+fun foundTotalFa(rows: List<LedgerEntry>, today: Long): String? {
+    val moved = rows.filter { !it.transfer && (it.txn.signedRial ?: 0L) != 0L }
+    if (moved.size < 2) return null
+    val (gained, spent) = moved.map { it.txn.signedRial ?: 0L }.partition { it > 0L }
+    val sides = listOf("خرج" to -spent.sum(), "درآمد" to gained.sum()).filter { it.second > 0L }
+        .map { (word, rial) -> "$word ${faCompact(tomanOf(rial))} $moneyUnit" }
+    return "${pickCountFa(moved.distinctBy { it.txn.ref }.size)} از ${faDayMonth(moved.minOf { it.txn.day }, today)}: " +
+        sides.joinToString("، ") + if (rows.any { it.transfer }) "؛ انتقال‌ها حساب نشده" else ""
+}
+
 /** The count as a screen reader hears it each time it changes. */
 fun pickSaidFa(n: Int): String = "${pickCountFa(n)} انتخاب شده"
 

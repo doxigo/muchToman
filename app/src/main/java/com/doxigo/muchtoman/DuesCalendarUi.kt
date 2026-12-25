@@ -77,18 +77,18 @@ internal fun DuesDoor(now: DuesMonth, shape: Shape, onOpen: () -> Unit) =
 internal fun DuesCalendarScreen(
     /** Every plan and bill, paid off ones too. */
     installments: List<InstallmentProgress>,
-    /** Every cheque she wrote, passed ones too. */
+    /** Every cheque, hers and received, passed ones too. */
     cheques: List<Goal>,
     accounts: List<BankAccount>,
     /** The reminder's window from تنظیمات, which widens «near» as خانه's list does. */
     reminderDays: Int,
     onInstallmentPayment: (LedgerEntry, String?) -> Unit,
     /** Plan id and the edit sheet's answers — as on آینده: see [BudgetScreen]. */
-    onEditInstallment: (String, String, Long, Int, Int, String, Double, Int?) -> Unit,
+    onEditInstallment: (String, String, Long, Int, Int, String, Double, Int?, BillCycle, Long?) -> Unit,
     installmentUnits: List<AssetType>,
     rates: Map<String, Double>,
     payByHand: PayByHand,
-    onSaveCheque: (String?, String, Long, Long, String) -> Unit,
+    onSaveCheque: (String?, String, Long, Long, String, Boolean) -> Unit,
     onDelete: (String) -> Unit,
     onBack: () -> Unit,
 ) {
@@ -127,7 +127,7 @@ internal fun DuesCalendarScreen(
                 Text(duesEmptyFa(month), color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 26.sp)
             } else {
                 dues.dues.forEach { due ->
-                    DueLine(due, today) { if (due.kind == DueKind.CHEQUE) openCheque = due.id else openPlan = due.id }
+                    DueLine(due, today) { if (due.isCheque) openCheque = due.id else openPlan = due.id }
                 }
                 // The total closes the rows as a statement does: under a hairline, its figure in the
                 // rows' own figure column, so the month adds up where the eye already is.
@@ -155,7 +155,12 @@ internal fun DuesCalendarScreen(
                     }
                 }
                 Column(Modifier.padding(top = Space.xs, start = Space.xs, end = Space.xs)) {
-                    Text(duesPaidFa(dues), fontSize = 13.sp, lineHeight = 22.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (dues.owed.isNotEmpty()) {
+                        Text(duesPaidFa(dues), fontSize = 13.sp, lineHeight = 22.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    duesReceivedFa(dues)?.let {
+                        Text(it, fontSize = 13.sp, lineHeight = 22.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                     if (dues.unpriced.isNotEmpty()) {
                         Text(installmentsUnpricedFa(dues.unpriced), fontSize = 13.sp, lineHeight = 22.sp, color = MaterialTheme.colorScheme.onSurface)
                     }
@@ -192,10 +197,10 @@ internal fun DuesCalendarScreen(
             editing = progress,
             units = installmentUnits,
             rates = rates,
-            onSave = { name, payment, count, day, unit, units, rate ->
+            onSave = { name, payment, count, day, unit, units, rate, cycle, first ->
                 editingPlan = null
                 openPlan = progress.plan.id
-                onEditInstallment(progress.plan.id, name, payment, count, day, unit, units, rate)
+                onEditInstallment(progress.plan.id, name, payment, count, day, unit, units, rate, cycle, first)
             },
             onDismiss = { editingPlan = null; openPlan = progress.plan.id },
         )
@@ -204,9 +209,9 @@ internal fun DuesCalendarScreen(
         ChequeSheet(
             accounts = accounts,
             editing = cheque,
-            onSave = { name, amount, due, bank ->
+            onSave = { name, amount, due, bank, received ->
                 openCheque = null
-                onSaveCheque(cheque.id, name, amount, due, bank)
+                onSaveCheque(cheque.id, name, amount, due, bank, received)
             },
             onDelete = {
                 openCheque = null
@@ -459,7 +464,7 @@ private fun DueLine(due: MonthDue, today: Long, onOpen: () -> Unit) {
                     withStyle(SpanStyle(color = tone, fontWeight = if (due.state == DueState.LATE) FontWeight.Bold else FontWeight.Medium)) {
                         append(dueStateFa(due, today))
                     }
-                    due.bank?.let { append(" • از ${bankNameOf(it)}") }
+                    if (due.isCheque) chequeBankFa(due.bank, due.received)?.let { append(" • $it") }
                 },
                 fontSize = 13.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

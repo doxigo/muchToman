@@ -46,6 +46,12 @@ import kotlin.math.roundToLong
  * of the whole» — its card says whether this month's is paid, when the next falls due, and that it
  * is behind once a date has gone by unpaid. Payments link exactly as an installment's do.
  *
+ * Every month unless she says otherwise: a building charge comes by the season and car insurance once
+ * a year ([BillCycle], in [Goal.period]). Payment n is then n cycles after the first due, so a month
+ * with none is the ordinary case — [installmentIndexIn] is null there, and every «this month» sum and
+ * the calendar pass it over. Such a bill is asked its next date rather than a day of the month, since
+ * «دهمِ هر ماه» does not say which month. An installment has no such choice; it is monthly.
+ *
  * The same kind with no end rather than a kind of its own, because the row already says it: the
  * column was always nullable, the rows are private so the sync never meets one, and every reader of
  * a kind — the links, the reminder, home, the backup — takes it as it is. A new kind would be all of
@@ -97,6 +103,20 @@ const val NO_END = -1
 
 /** A plan with no last payment — rent, the internet, the phone. See the file comment. */
 val Goal.isBill: Boolean get() = kind == GoalKind.INSTALLMENT && endsOn == null
+
+/**
+ * How often a bill falls due: [Goal.period], read for one. [each] is the word in a sentence and
+ * [per] the one before an amount, «سالی ۱۲ میلیون تومان».
+ */
+enum class BillCycle(val id: String, val months: Int, val fa: String, val each: String, val per: String) {
+    MONTH(GoalPeriod.MONTH, 1, "ماهانه", "هر ماه", "ماهی"),
+    SEASON(GoalPeriod.QUARTER, 3, "فصلی", "هر سه ماه", "هر سه ماه"),
+    YEAR(GoalPeriod.YEAR, 12, "سالانه", "هر سال", "سالی"),
+}
+
+/** An installment's is always [BillCycle.MONTH], and so is a bill whose period this build does not know. */
+val Goal.cycle: BillCycle
+    get() = if (!isBill) BillCycle.MONTH else BillCycle.entries.firstOrNull { it.id == period } ?: BillCycle.MONTH
 
 /**
  * What one payment of [plan] costs in Rial today — [targetRialToday], the one door every goal row's
@@ -167,9 +187,9 @@ fun installmentAmountFa(plan: Goal, n: Double, rial: Long?): String {
         (toman?.let { "، حدود $it" } ?: " (نرخش رو نداریم)")
 }
 
-/** «ماهی ۲۰ دلار آمریکا، حدود ۱٫۸ میلیون تومان» — one payment, as the card and the lists say it. */
+/** «ماهی ۲۰ دلار آمریکا، حدود ۱٫۸ میلیون تومان» — one payment, as the card and the lists say it; a yearly bill «سالی …». */
 fun installmentMonthlyFa(progress: InstallmentProgress): String =
-    "ماهی ${installmentAmountFa(progress.plan, 1, progress.paymentRial)}"
+    "${progress.plan.cycle.per} ${installmentAmountFa(progress.plan, 1, progress.paymentRial)}"
 
 /**
  * The plans that have no Toman figure today, by name — what a sum says it left out. Paid-off ones
@@ -188,7 +208,7 @@ fun installmentsUnpricedFa(names: List<String>): String =
  */
 fun billNameSuggestions(typed: String): List<String> {
     val t = typed.trim()
-    return listOf("اجاره", "اینترنت", "موبایل", "شارژ ساختمان").filter { it != t && it.startsWith(t) }
+    return listOf("اجاره", "اینترنت", "موبایل", "شارژ ساختمان", "بیمه ماشین").filter { it != t && it.startsWith(t) }
 }
 
 /**
@@ -240,7 +260,9 @@ fun installmentLinks(decisions: List<TxnDecision>, plans: List<Goal>): Map<Strin
  * [NO_END] makes it a bill, with no last payment at all.
  *
  * [firstDue] overrides that, for a plan made from a payment she has just filed: the payment is the
- * first installment, so the plan starts on its day — past or not — and [count] includes it.
+ * first installment, so the plan starts on its day — past or not — and [count] includes it. A bill
+ * that is not monthly comes with one too: the date she typed. [cycle] is a bill's; an installment
+ * drops it.
  */
 fun newInstallment(
     id: String,
@@ -256,6 +278,7 @@ fun newInstallment(
     unitAmount: Double = 0.0,
     /** The yearly rate in basis points, or null for none. A bill has no loan under it and drops it. */
     rateBp: Int? = null,
+    cycle: BillCycle = BillCycle.MONTH,
 ): Goal? {
     val name = nameFa.trim().take(40)
     if (name.isEmpty() || paymentRial <= 0L || paymentRial > MAX_PLAUSIBLE_RIAL) return null
@@ -268,7 +291,7 @@ fun newInstallment(
         nameFa = name,
         targetRial = paymentRial,
         kind = GoalKind.INSTALLMENT,
-        period = GoalPeriod.MONTH,
+        period = if (count == NO_END) cycle.id else GoalPeriod.MONTH,
         startsOn = first,
         endsOn = if (count == NO_END) null else jalaliMonthsAfter(first, count - 1),
         createdAt = now,
@@ -319,13 +342,19 @@ fun installmentCount(plan: Goal): Int? {
 }
 
 /** The day payment [index] (from 0) falls due. */
-fun installmentDueOn(plan: Goal, index: Int): Long = jalaliMonthsAfter(plan.startsOn, index)
+fun installmentDueOn(plan: Goal, index: Int): Long = jalaliMonthsAfter(plan.startsOn, index * plan.cycle.months)
 
-/** Which payment (from 0) falls in [today]'s Jalali month; negative before the first one's month. */
-internal fun installmentIndexIn(plan: Goal, today: Long): Int {
+/**
+ * Which payment (from 0) falls in [today]'s Jalali month. Null when none does: before the first one's
+ * month, and in the months between two dues of a bill that is not monthly. Past an installment's last
+ * it still counts on, so a caller with a [InstallmentProgress.count] stops there itself.
+ */
+internal fun installmentIndexIn(plan: Goal, today: Long): Int? {
     val first = jalaliOf(plan.startsOn)
     val here = jalaliOf(today)
-    return (here.year - first.year) * 12 + (here.month - first.month)
+    val months = (here.year - first.year) * 12 + (here.month - first.month)
+    val step = plan.cycle.months
+    return (months / step).takeIf { months >= 0 && months % step == 0 }
 }
 
 /** Where one plan stands, worked out from her links and nothing else. */
@@ -403,10 +432,10 @@ fun installmentProgress(
     // bill has no total to clamp to, and would need 92,000 links at the plausibility cap to wrap.
     var paid = 0L
     for (link in mine.values) paid = minOf(total ?: Long.MAX_VALUE, paid + link.rial)
-    // Every due day before today: up to the last for a plan, every month so far for a bill.
+    // Every due day before today: up to the last for a plan, every one so far for a bill.
     var lateCount = 0
     while ((count == null || lateCount < count) && installmentDueOn(plan, lateCount) < today) lateCount++
-    // A bill is never counted paid more than ten years ahead of the calendar: past that a link is a
+    // A bill is never counted paid more than 120 dues ahead of the calendar: past that a link is a
     // typo, and the months would no longer fit an Int. In another unit a link is one payment.
     val ceiling = (lateCount + MAX_INSTALLMENTS).toLong()
     val paidCount = when {
@@ -420,7 +449,7 @@ fun installmentProgress(
     val held = payments.mapTo(HashSet()) { it.txn.ref }
     // A payment for the first installment is one made after the one before it would have fallen
     // due. Any earlier and it is last month's payment on a plan she entered as its remainder.
-    val after = jalaliMonthsAfter(plan.startsOn, -1)
+    val after = installmentDueOn(plan, -1)
     return InstallmentProgress(
         plan = plan,
         count = count,
@@ -458,6 +487,9 @@ fun installmentProgress(
  * payment is counted from that date. With none, the day moves within the first due's own month,
  * never to another, which would drop dues gone by from what she owes without a word. Fewer
  * payments than are linked is refused: each link paid a due the plan has to still have.
+ *
+ * A bill's [cycle] is held by its links as the first due is: five payments of a monthly bill read as
+ * five years of a yearly one. With none, a bill that is not monthly takes the [firstDue] she typed.
  */
 fun editedInstallment(
     plan: Goal,
@@ -471,10 +503,13 @@ fun editedInstallment(
     unitId: String = "",
     unitAmount: Double = 0.0,
     rateBp: Int? = null,
+    cycle: BillCycle = plan.cycle,
+    firstDue: Long? = null,
 ): Goal? {
     if ((count != NO_END && count < linked) || dayOfMonth !in 1..31) return null
-    val first = editedFirstDue(plan, linked, dayOfMonth)
-    return newInstallment(plan.id, nameFa, paymentRial, count, dayOfMonth, now, mineId, first, unitId, unitAmount, rateBp)
+    val first = firstDue?.takeIf { linked == 0 } ?: editedFirstDue(plan, linked, dayOfMonth)
+    val every = if (linked > 0) plan.cycle else cycle
+    return newInstallment(plan.id, nameFa, paymentRial, count, dayOfMonth, now, mineId, first, unitId, unitAmount, rateBp, every)
         ?.copy(createdAt = plan.createdAt, ownerMemberId = plan.ownerMemberId)
 }
 
@@ -485,8 +520,14 @@ fun editedFirstDue(plan: Goal, linked: Int, dayOfMonth: Int): Long {
     return jalaliDay(start.year, start.month, minOf(dayOfMonth, jalaliMonthLength(start.year, start.month)))
 }
 
-/** Under the day once a payment is linked: why it no longer moves. */
-const val INSTALLMENT_FIRST_LOCKED_FA = "چون پرداخت بهش وصل کردی، اولین سررسید دیگه عوض نمی‌شه؛ پرداخت‌ها از همین تاریخ شمرده می‌شن."
+/** Under the day once a payment is linked: why it no longer moves — nor, on a bill, how often it comes. */
+fun installmentLockedFa(bill: Boolean): String =
+    "چون پرداخت بهش وصل کردی، اولین سررسید${if (bill) " و فاصله‌ی سررسیدها" else ""} دیگه عوض نمی‌شه؛ " +
+        "پرداخت‌ها از همین تاریخ شمرده می‌شن."
+
+/** The dates a bill's answers imply, under them: the first, and that it comes back until she deletes it. */
+fun billDatesFa(first: Long, cycle: BillCycle): String =
+    "اولین سررسید ${faDate(first)}، بعد ${cycle.each} همین روز تا وقتی پاکش کنی."
 
 /** «۳ پرداخت بهش وصل کردی؛ کمتر از ۳ قسط نمی‌شه.» — a count below what is linked, refused. */
 fun installmentBelowLinkedFa(linked: Int): String =
@@ -701,8 +742,7 @@ fun installmentSummary(installments: List<InstallmentProgress>, today: Long): In
     var paid = 0
     for (p in plans) {
         val count = p.count ?: continue
-        val index = installmentIndexIn(p.plan, today)
-        if (index !in 0 until count) continue
+        val index = installmentIndexIn(p.plan, today)?.takeIf { it < count } ?: continue
         due++
         if (p.paidCount > index) paid++
     }
@@ -719,7 +759,8 @@ fun installmentSummary(installments: List<InstallmentProgress>, today: Long): In
 /**
  * What her bills still want this month, between them: each one's payment for this month less what
  * her links already cover of it. Null under two bills — one bill's card already says it — and when
- * nothing is left. Months gone by unpaid are not in it; the card of a bill behind says those. A bill
+ * nothing is left. Months gone by unpaid are not in it; the card of a bill behind says those — nor is
+ * a yearly bill in the eleven months it does not fall due. A bill
  * in another unit counts at today's rate, and one with no rate not at all ([installmentsUnpriced]).
  */
 fun billsLeftThisMonth(installments: List<InstallmentProgress>, today: Long): Long? {
@@ -728,7 +769,7 @@ fun billsLeftThisMonth(installments: List<InstallmentProgress>, today: Long): Lo
     val left = bills.sumOf { p ->
         val index = installmentIndexIn(p.plan, today)
         when {
-            index < 0 -> 0L
+            index == null -> 0L
             p.plan.inUnit -> if (p.paidCount > index) 0L else p.paymentRial ?: 0L
             else -> (p.plan.targetRial * (index + 1) - p.paidRial).coerceIn(0L, p.plan.targetRial)
         }
@@ -745,17 +786,26 @@ fun billsLeftFa(rial: Long): String = "این ماه هنوز ${faCompact(tomanO
  * on the day itself she can still pay it, and the card says so rather than turning red at breakfast.
  *
  * A bill says this month's instead of the next payment's number: paid or not, and the date that
- * matters next. There is no «قسط سوم» of a rent.
+ * matters next. There is no «قسط سوم» of a rent. One that is not monthly has no «this month» most
+ * months, so it says only its next date.
  */
 fun installmentNoteFa(progress: InstallmentProgress, today: Long): Pair<String, Boolean>? {
     if (progress.plan.isBill) {
         val index = installmentIndexIn(progress.plan, today)
         val next = progress.nextDue ?: progress.plan.startsOn
+        if (progress.plan.cycle != BillCycle.MONTH) return when {
+            progress.behind ->
+                "${installmentAmountFa(progress.plan, progress.overdueCount, progress.overdueRial)} از سررسیدهای گذشته " +
+                    "هنوز پرداخت نشده." to true
+            next == today -> "سررسیدش امروزه." to false
+            progress.paidCount == 0 -> "اولین سررسید: ${faDate(next)}" to false
+            else -> "سررسید بعدی: ${faDate(next)}" to false
+        }
         return when {
             progress.behind ->
                 "${installmentAmountFa(progress.plan, progress.overdueCount, progress.overdueRial)} از ماه‌هایی که سررسیدشون گذشته، " +
                     "هنوز پرداخت نشده." to true
-            index < 0 -> "اولین سررسید: ${faDate(progress.plan.startsOn)}" to false
+            index == null -> "اولین سررسید: ${faDate(progress.plan.startsOn)}" to false
             progress.paidCount > index -> "این ماه پرداخت شده، بعدی ${faDate(next)}." to false
             next == today -> "سررسید این ماه امروزه." to false
             else -> "این ماه هنوز پرداخت نشده، سررسید ${faDate(next)}." to false
@@ -894,7 +944,7 @@ fun installmentUpcoming(progress: InstallmentProgress, today: Long): Long? =
 internal fun installmentUpcomingIndex(progress: InstallmentProgress, today: Long): Int? {
     val last = progress.count ?: Int.MAX_VALUE
     var i = progress.paidCount
-    // Ends for a bill too: the due days only move forward, a month a step.
+    // Ends for a bill too: the due days only move forward, a cycle a step.
     while (i < last && installmentDueOn(progress.plan, i) < today) i++
     return i.takeIf { it < last }
 }

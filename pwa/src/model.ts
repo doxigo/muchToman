@@ -102,8 +102,8 @@ export interface LinkDecision {
   deleted: boolean;
 }
 
-export type GoalKindId = 'save' | 'cap' | 'installment' | 'cheque';
-export type GoalPeriodId = 'week' | 'jmonth' | 'jquarter' | 'once';
+export type GoalKindId = 'save' | 'cap' | 'installment' | 'cheque' | 'cheque_in';
+export type GoalPeriodId = 'week' | 'jmonth' | 'jquarter' | 'jyear' | 'once';
 
 /** Budgets (cap), savings goals (save) and installment plans (installment), one table. */
 export interface Goal {

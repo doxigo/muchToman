@@ -1546,7 +1546,8 @@ data class MonthLeft(
  * end of the Jalali month: each plan's payment for this month — installment or bill, priced through
  * [InstallmentProgress.paymentRial], so a dollar bill counts at today's rate — and every cheque she
  * wrote dated this month and not yet passed. A due already gone by earlier this month still counts;
- * one paid does not. Arrears from months before are not this month's: the plan's own card says
+ * one paid does not. A cheque she was given is not here either way: money that has not landed is no
+ * part of what is left ([LedgerView.receivedCheques]). Arrears from months before are not this month's: the plan's own card says
  * those. A due with no rate is named in [MonthLeft.unpriced] and left out of the figure, never
  * counted as zero. Other spending is not predicted — the split names what it took off.
  *
@@ -1574,8 +1575,8 @@ fun monthLeft(
     val kinds = linkedSetOf<String>()
     val unpriced = mutableListOf<String>()
     for (p in installments) {
-        val index = installmentIndexIn(p.plan, today)
-        if (index < 0 || p.count?.let { index >= it } == true) continue
+        val index = installmentIndexIn(p.plan, today) ?: continue
+        if (p.count?.let { index >= it } == true) continue
         val owed = when {
             p.plan.inUnit -> if (p.paidCount > index) 0L else p.paymentRial ?: run { unpriced += p.plan.nameFa; 0L }
             else -> (p.plan.targetRial * (index + 1) - p.paidRial).coerceIn(0L, p.plan.targetRial)

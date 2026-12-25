@@ -199,7 +199,7 @@ class LedgerWatchWorker(context: Context, params: WorkerParameters) :
         val budgets = goals.any { it.kind == GoalKind.CAP }
         // An installment or a cheque only has something to say while its reminder is on.
         val reminders = store.installmentReminder >= 0 &&
-            goals.any { it.kind == GoalKind.INSTALLMENT || it.kind == GoalKind.CHEQUE && it.endsOn == null }
+            goals.any { it.kind == GoalKind.INSTALLMENT || it.isCheque && it.endsOn == null }
         val announce = (budgets || reminders || store.smsEnabled || canReadNotifications(app)) &&
             canNotify(app)
         val session = loadSession(durable)
@@ -222,7 +222,7 @@ class LedgerWatchWorker(context: Context, params: WorkerParameters) :
                     // and, worse, two answers to «what is in the ledger right now».
                     val view = watchedView(store, derived, durable)
                     announceBudgets(app, store, view.budgets)
-                    announceInstallments(app, store, view.installments, view.cheques)
+                    announceInstallments(app, store, view.installments, view.cheques + view.receivedCheques)
                     announceFiling(app, store, view)
                     announceQuiet(app, store, view.entries)
                 }
@@ -327,7 +327,7 @@ class DailySummaryWorker(context: Context, params: WorkerParameters) :
             ledgerGate.withLock {
                 refreshLedger(app, durable, derived, extraLookup(store.extraBankNumbers))
                 val view = watchedView(store, derived, durable)
-                announceSummary(app, store, view.installments, view.cheques, view.budgets, now)
+                announceSummary(app, store, view.installments, view.cheques + view.receivedCheques, view.budgets, now)
             }
             ledgerLanded.tryEmit(Unit)
         }.onFailure { logFailure("daily summary failed", it) }

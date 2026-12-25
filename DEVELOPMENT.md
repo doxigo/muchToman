@@ -620,6 +620,14 @@ due every month until it is deleted (`Goal.isBill`, `NO_END` for the count). Not
 no migration and nothing for the sync to learn; an older build reads it as a one-payment plan
 (`endsOn ?: startsOn`) and never rewrites it.
 
+How often a bill falls due is `period` (`BillCycle`: `jmonth`, `jquarter` or `jyear`), so that is no
+migration either; an installment is always monthly, and an unknown period reads as monthly. Payment n
+is n cycles after `starts_on`. `installmentIndexIn` is null in a month with no due, and every «this
+month» figure and the dues calendar go through it. The cycle is fixed once a payment is linked, as the
+first due is: five payments of a monthly bill would read as five years of a yearly one. A build from
+before this reads a yearly bill as a monthly one, which only a downgrade or a restore into an older
+version can meet.
+
 A payment is never typed in. It is a transaction the ledger already holds, and a
 `txn_decision` with `kind = 'installment'` says which plan it paid, as `<planId>:<rial>`.
 Progress is summed from those decisions rather than from live rows, because sources are pruned
@@ -661,6 +669,13 @@ running need of every open cheque on that account, earliest first; an unanchored
 balance is said as unknown, never as zero. Reminders ride the installment path: same channel
 (renamed «قسط و چک»), same lead days, and `installmentMarks` holds cheque ids too. The date is
 typed as eight digits through `digitsMask` / `DigitsField`, the clock field's mask generalised.
+
+A cheque she was given is `kind = 'cheque_in'`: the same columns, with who it is from in `name_fa` and
+the account it goes into in `category_id`, null when she did not say. It is its own kind so that no
+sum of what she owes can pick one up: `LedgerView.cheques` stays the ones she wrote, and a screen that
+shows both adds `receivedCheques` to it by name (آینده, خانه's due rows, the calendar, the reminders,
+the summary). «می‌مونه» on خانه and the calendar's total leave it out. It never has a balance warning,
+so with the daily summary on it has no note of its own. An older build ignores the kind.
 
 ### Notification lines (quips)
 

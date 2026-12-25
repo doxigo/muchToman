@@ -447,9 +447,90 @@ class InstallmentsTest {
         assertEquals(83_000_000L, billsLeftThisMonth(listOf(rent, net).map { installmentProgress(it, emptyMap(), emptyList(), later) }, later))
     }
 
+    /** Car insurance and a building charge: the same 31st of شهریور, a year and a season apart. */
+    private fun insurance() = bill("insurance", 120_000_000).copy(nameFa = "بیمه ماشین", period = GoalPeriod.YEAR)
+    private fun charge() = bill("charge", 30_000_000).copy(nameFa = "شارژ ساختمان", period = GoalPeriod.QUARTER)
+
+    @Test
+    fun `a bill falls due by its own cycle, and in no month between`() {
+        assertEquals(jalaliDay(1406, 6, 31), installmentDueOn(insurance(), 1))
+        // آذر has no 31st, and خرداد does: each step is from the first due, not from the one before.
+        assertEquals(jalaliDay(1405, 9, 30), installmentDueOn(charge(), 1))
+        assertEquals(jalaliDay(1406, 3, 31), installmentDueOn(charge(), 3))
+
+        assertEquals(0, installmentIndexIn(insurance(), jalaliDay(1405, 6, 1)))
+        assertNull(installmentIndexIn(insurance(), jalaliDay(1405, 5, 31)))
+        for (month in 7..12) assertNull(installmentIndexIn(insurance(), jalaliDay(1405, month, 1)))
+        assertEquals(1, installmentIndexIn(insurance(), jalaliDay(1406, 6, 1)))
+        assertEquals(1, installmentIndexIn(charge(), jalaliDay(1405, 9, 1)))
+        assertNull(installmentIndexIn(charge(), jalaliDay(1405, 10, 1)))
+
+        // An installment is monthly whatever its column says, and so is a period this build does not know.
+        assertEquals(BillCycle.MONTH, plan().copy(period = GoalPeriod.YEAR).cycle)
+        assertEquals(BillCycle.MONTH, bill().copy(period = "jdecade").cycle)
+    }
+
+    @Test
+    fun `a yearly bill is behind by one payment a year, and says only its next date`() {
+        val car = insurance()
+        fun at(paid: Long, today: Long) =
+            installmentProgress(car, if (paid > 0) links(car, "a" to paid) else emptyMap(), emptyList(), today)
+        assertEquals("اولین سررسید: ۳۱ شهریور ۱۴۰۵" to false, installmentNoteFa(at(0, first - 40), first - 40))
+        assertEquals("سررسیدش امروزه." to false, installmentNoteFa(at(0, first), first))
+        assertEquals("سررسید بعدی: ۳۱ شهریور ۱۴۰۶" to false, installmentNoteFa(at(120_000_000, first + 90), first + 90))
+        // Five months late is one payment late, not five.
+        val late = at(0, first + 150)
+        assertEquals(1, late.overdueCount)
+        assertEquals(120_000_000L, late.overdueRial)
+        assertEquals("۱۲ میلیون تومان از سررسیدهای گذشته هنوز پرداخت نشده." to true, installmentNoteFa(late, first + 150))
+
+        assertEquals("سالی ۱۲ میلیون تومان • سررسید ۳۱ شهریور ۱۴۰۶", installmentLineFa(at(120_000_000, first + 1)))
+        assertEquals("هر سه ماه ۳ میلیون تومان", installmentMonthlyFa(installmentProgress(charge(), emptyMap(), emptyList(), first)))
+        assertEquals("اولین سررسید ۳۱ شهریور ۱۴۰۵، بعد هر سال همین روز تا وقتی پاکش کنی.", billDatesFa(first, BillCycle.YEAR))
+        // Next year's reminder comes next year, the day before.
+        val news = installmentNews(listOf(at(120_000_000, first + 1)), 1, emptyMap(), tehranDayStart(jalaliDay(1406, 6, 30)) + 10 * 3_600_000L)
+        assertEquals(listOf(jalaliDay(1406, 6, 31)), news.due.map { it.second })
+    }
+
+    @Test
+    fun `a month's sums and calendar pass over a bill that does not fall due in it`() {
+        val all = listOf(bill(), insurance(), charge()).map { installmentProgress(it, emptyMap(), emptyList(), first) }
+        assertEquals(80_000_000L + 120_000_000L + 30_000_000L, billsLeftThisMonth(all, first))
+        val mehr = jalaliDay(1405, 7, 1)
+        assertEquals(80_000_000L, billsLeftThisMonth(all, mehr))
+        assertEquals(80_000_000L, monthLeft(0, 0, all, emptyList(), mehr).duesRial)
+        assertEquals(110_000_000L, monthLeft(0, 0, all, emptyList(), jalaliDay(1405, 9, 1)).duesRial)
+        fun titles(year: Int, month: Int) = duesMonth(reportMonthOf(jalaliDay(year, month, 1)), all, emptyList(), first, 14).dues.map { it.title }
+        assertEquals(listOf("اجاره", "بیمه ماشین", "شارژ ساختمان"), titles(1405, 6))
+        assertEquals(listOf("اجاره"), titles(1405, 7))
+        assertEquals(listOf("اجاره", "شارژ ساختمان"), titles(1405, 9))
+        assertEquals(listOf("اجاره", "بیمه ماشین", "شارژ ساختمان"), titles(1406, 6))
+    }
+
+    @Test
+    fun `a bill's cycle is kept on the row, held by its links, and never an installment's`() {
+        val now = tehranDayStart(first)
+        val due = jalaliDay(1405, 12, 10)
+        fun made(count: Int, cycle: BillCycle) =
+            newInstallment("x", "بیمه", 120_000_000, count, 10, now, firstDue = due, cycle = cycle)!!
+        assertEquals(GoalPeriod.YEAR, made(NO_END, BillCycle.YEAR).period)
+        assertEquals(due, made(NO_END, BillCycle.YEAR).startsOn)
+        assertEquals(GoalPeriod.MONTH, made(6, BillCycle.YEAR).period)
+
+        // Nothing linked: both the cycle and the date she typed move.
+        val rent = bill()
+        fun edited(linked: Int) = editedInstallment(rent, linked, "بیمه", 120_000_000, NO_END, 10, now, cycle = BillCycle.YEAR, firstDue = due)!!
+        assertEquals(BillCycle.YEAR to due, edited(0).let { it.cycle to it.startsOn })
+        // One linked: five months of rent paid would read as five years.
+        assertEquals(BillCycle.MONTH to first, edited(1).let { it.cycle to it.startsOn })
+        assertTrue("فاصله‌ی سررسیدها" in installmentLockedFa(bill = true))
+        // An edit that says nothing of the cycle keeps it.
+        assertEquals(BillCycle.YEAR, editedInstallment(insurance(), 0, "بیمه", 1_000_000, NO_END, 31, now)!!.cycle)
+    }
+
     @Test
     fun `a fixed cost's name is offered while what she typed could still become it`() {
-        assertEquals(listOf("اجاره", "اینترنت", "موبایل", "شارژ ساختمان"), billNameSuggestions(" "))
+        assertEquals(listOf("اجاره", "اینترنت", "موبایل", "شارژ ساختمان", "بیمه ماشین"), billNameSuggestions(" "))
         assertEquals(listOf("اجاره", "اینترنت"), billNameSuggestions("ا"))
         // Picked, or typed past: nothing left to offer.
         assertEquals(emptyList<String>(), billNameSuggestions("اجاره"))
@@ -763,7 +844,7 @@ class InstallmentsTest {
         assertEquals(jalaliDay(1405, 7, 30), editedFirstDue(p.copy(startsOn = jalaliDay(1405, 7, 5)), 0, 31))
         assertEquals(
             "چون پرداخت بهش وصل کردی، اولین سررسید دیگه عوض نمی‌شه؛ پرداخت‌ها از همین تاریخ شمرده می‌شن.",
-            INSTALLMENT_FIRST_LOCKED_FA,
+            installmentLockedFa(bill = false),
         )
     }
 

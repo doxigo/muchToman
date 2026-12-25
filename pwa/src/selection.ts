@@ -7,7 +7,8 @@
  * and says in words when some of them are not in the list she is looking at.
  */
 import { editable } from './edits';
-import { faNumber } from './format';
+import { faCompact, faNumber, moneyUnit, tomanOf } from './format';
+import { faDayMonth } from './loans';
 import type { LedgerEntry } from './model';
 
 export type Picked = ReadonlySet<string>;
@@ -85,6 +86,26 @@ export function pickSummary(
 // ---- words ------------------------------------------------------------------------------------
 
 export const pickCountFa = (n: number): string => `${faNumber(n)} تراکنش`;
+/**
+ * What a narrowed دفتر adds up to, over the list (Selection.kt foundTotalFa): «۱۲ تراکنش از ۳ مهر: خرج
+ * ۲٫۳ میلیون تومان». The two ways apart and never netted, and from when. Transfers are left out, as
+ * every total leaves them, and it says so when there were some. Null under two rows: one row is its
+ * own sum. [rows] are the list as it stands, so a split row counts only the parts the narrowing kept.
+ */
+export function foundTotalFa(rows: readonly LedgerEntry[], today: number): string | null {
+  const moved = rows.filter((e) => !e.transfer && !!e.txn.signedRial);
+  if (moved.length < 2) return null;
+  let spent = 0; let gained = 0; let since = Infinity;
+  for (const { txn } of moved) {
+    const rial = txn.signedRial ?? 0;
+    if (rial > 0) gained += rial; else spent -= rial;
+    since = Math.min(since, txn.day);
+  }
+  const sides = ([['خرج', spent], ['درآمد', gained]] as const).filter(([, rial]) => rial > 0)
+    .map(([word, rial]) => `${word} ${faCompact(tomanOf(rial))} ${moneyUnit()}`);
+  return `${pickCountFa(new Set(moved.map((e) => e.txn.ref)).size)} از ${faDayMonth(since, today)}: ${sides.join('، ')}` +
+    (rows.some((e) => e.transfer) ? '؛ انتقال‌ها حساب نشده' : '');
+}
 /** The count as a screen reader hears it each time it changes. */
 export const pickSaidFa = (n: number): string => `${pickCountFa(n)} انتخاب شده`;
 

@@ -729,9 +729,11 @@ data class LedgerView(
     val budgets: List<BudgetProgress> = emptyList(),
     /** The same table a third way — see `Installments.kt`. In the order she added them. */
     val installments: List<InstallmentProgress> = emptyList(),
-    /** And a fourth — see `Cheques.kt`. The ones not yet passed, soonest first. */
+    /** And a fourth — see `Cheques.kt`. The ones she wrote and that have not passed, soonest first: what she owes. */
     val cheques: List<Goal> = emptyList(),
-    /** The ones she said «پاس شد» on — only the dues calendar reads them, for the months they fell due in. */
+    /** The ones she was given, not yet passed. Apart from [cheques], so no sum of what she owes can hold one. */
+    val receivedCheques: List<Goal> = emptyList(),
+    /** Both kinds, once she said «پاس شد» — only the dues calendar reads them, for the months they fell due in. */
     val passedCheques: List<Goal> = emptyList(),
     /** ref → yes | no | needed, for the ones she has answered. */
     val worthIt: Map<String, String> = emptyMap(),
@@ -982,7 +984,8 @@ suspend fun ledgerView(
                 .map { installmentProgress(it, links, ledger.entries, today, mineId, rates) },
         ),
         cheques = openCheques(active),
-        passedCheques = active.filter { it.kind == GoalKind.CHEQUE && it.endsOn != null },
+        receivedCheques = openCheques(active, GoalKind.CHEQUE_IN),
+        passedCheques = active.filter { it.isCheque && it.endsOn != null },
         worthIt = answers,
         loanLinks = loanLinks(durable.decisions().ofKind(DecisionKind.LOAN)),
         marks = ledger.marks,

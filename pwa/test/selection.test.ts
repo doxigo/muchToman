@@ -4,9 +4,10 @@ import { TABLES } from '../src/model';
 import type { FamilyTxn, LedgerEntry, TableName } from '../src/model';
 import {
   BULK_NO_RULE_FA, bulkCategorisedFa, bulkCategoryCommitFa, bulkCategoryNotesFa, bulkCategoryTitleFa, bulkDeleteAskFa,
-  bulkDeleteFa, bulkDeletedFa, chosenRows, dayPick, pickCountFa, pickHiddenFa, pickSaidFa, pickSummary, toggleDay, togglePick,
+  bulkDeleteFa, bulkDeletedFa, chosenRows, dayPick, foundTotalFa, pickCountFa, pickHiddenFa, pickSaidFa, pickSummary, toggleDay, togglePick,
 } from '../src/selection';
 import { ledgerRows } from '../src/timeline';
+import { jalaliDay } from '../src/jalali';
 
 /** SelectionTest.kt and BulkEditTest.kt: دفتر's selection, and its two acts as the single-row operations applied N times. */
 
@@ -46,6 +47,27 @@ describe("the selection's rules", () => {
     expect(dayPick(all, day)).toBe('all');
     // The other days' picks are not the day's to touch.
     expect([...toggleDay(all, day)]).toEqual(['z']);
+  });
+
+  it('a narrowed list says what it adds up to, each way apart and from when', () => {
+    const today = jalaliDay(1405, 10, 4);
+    const on = (day: number, e: LedgerEntry): LedgerEntry => ({ ...e, txn: { ...e.txn, day: jalaliDay(1405, 7, day) } });
+    const ride = on(9, entry({ signed: -1_200_000, merchant: 'اسنپ' }));
+    const older = on(3, entry({ signed: -800_000, merchant: 'اسنپ' }));
+    const refund = on(12, entry({ signed: 500_000, merchant: 'اسنپ' }));
+    const moved = on(1, entry({ signed: -90_000_000, merchant: 'اسنپ', transfer: true }));
+    expect(foundTotalFa([ride, older], today)).toBe('۲ تراکنش از ۳ مهر: خرج ۲۰۰ هزار تومان');
+    expect(foundTotalFa([ride, older, refund], today)).toBe('۳ تراکنش از ۳ مهر: خرج ۲۰۰ هزار تومان، درآمد ۵۰ هزار تومان');
+    // Money between her own accounts is in no total, and the line says it was left out.
+    expect(foundTotalFa([ride, older, moved], today)).toBe('۲ تراکنش از ۳ مهر: خرج ۲۰۰ هزار تومان؛ انتقال‌ها حساب نشده');
+    // One row is its own sum, and a balance message moved nothing.
+    expect(foundTotalFa([ride, entry({ signed: null }), moved], today)).toBeNull();
+    expect(foundTotalFa([], today)).toBeNull();
+    // A split row counts only the part the category kept, and is still one transaction.
+    const both = on(9, entry({ signed: -1_000_000, category: 'cat_a', split: [
+      { categoryId: 'cat_a', categoryFa: 'کافه', rial: 700_000 }, { categoryId: 'cat_b', categoryFa: 'سیگار', rial: 300_000 }] }));
+    const plain = on(9, entry({ signed: -1_000_000, category: 'cat_a' }));
+    expect(foundTotalFa(ledgerRows([both, plain], 'ALL', ['cat_a'], ''), today)).toBe('۲ تراکنش از ۹ مهر: خرج ۱۷۰ هزار تومان');
   });
 
   it('a pick outlives the search and the filter that hide its row', () => {

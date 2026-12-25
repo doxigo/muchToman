@@ -24,7 +24,11 @@ import { spendable, spendableRows } from './reports';
 import { CAT_BILLS_ID, CAT_CASH, CAT_FEES, CAT_INCOME, CAT_TRANSFER, DecisionKind } from './rules';
 import { MAX_PLAUSIBLE_RIAL } from './sms';
 
-export const GoalKind = { SAVE: 'save', CAP: 'cap', INSTALLMENT: 'installment', CHEQUE: 'cheque' } as const;
+export const GoalKind = {
+  SAVE: 'save', CAP: 'cap', INSTALLMENT: 'installment', CHEQUE: 'cheque',
+  /** A cheque she was given. Its own kind, so nothing that sums what she owes can pick it up. */
+  CHEQUE_IN: 'cheque_in',
+} as const;
 
 /** The `period` column's vocabulary — on disk, so values rather than an enum. */
 export const GoalPeriod = {
@@ -34,9 +38,22 @@ export const GoalPeriod = {
   MONTH: 'jmonth',
   /** A فصل — three Jalali months. */
   QUARTER: 'jquarter',
+  /** A bill due once a Jalali year (BILL_CYCLES). No budget runs this long. */
+  YEAR: 'jyear',
   /** A savings goal: from its start to its deadline. */
   ONCE: 'once',
 } as const;
+
+/**
+ * How often a bill falls due: `period`, read for one (Installments.kt BillCycle). `each` is the word in a
+ * sentence and `per` the one before an amount, «سالی ۱۲ میلیون تومان».
+ */
+export const BILL_CYCLES = {
+  MONTH: { id: GoalPeriod.MONTH, months: 1, fa: 'ماهانه', each: 'هر ماه', per: 'ماهی' },
+  SEASON: { id: GoalPeriod.QUARTER, months: 3, fa: 'فصلی', each: 'هر سه ماه', per: 'هر سه ماه' },
+  YEAR: { id: GoalPeriod.YEAR, months: 12, fa: 'سالانه', each: 'هر سال', per: 'سالی' },
+} as const;
+export type BillCycle = keyof typeof BILL_CYCLES;
 
 /** `Goal.total`: a cap on everything rather than on one category — «سقف کل خرج». */
 export function isTotal(goal: Goal): boolean {

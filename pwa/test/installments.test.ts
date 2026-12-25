@@ -11,14 +11,15 @@ import {
   installmentUnitSearch, installmentUnitWordFa, installmentUnits, installmentsUnpriced, installmentsUnpricedFa,
   INSTALLMENT_OWED_NOTE, MAX_RATE_BP, annuityFactor, installmentImpliedFa, installmentInterestFa, installmentLoan, installmentOwedFa,
   installmentPrincipalShare, installmentSplitFa, rateBpOf, ratePercentFa, rialOfPayments, installmentPayPrefill,
-  INSTALLMENT_FIRST_LOCKED_FA, editedFirstDue, editedInstallment, installmentBelowLinkedFa, installmentEditFa,
+  billDatesFa, cycleOf, installmentIndexIn, installmentLockedFa, editedFirstDue, editedInstallment, installmentBelowLinkedFa, installmentEditFa,
 } from '../src/installments';
 import { paymentSuggestions } from '../src/paymentPicker';
 import { CAT_INSTALMENT } from '../src/rules';
 import { catalog, resolveType } from '../src/catalog';
 import { dueSoon } from '../src/cheques';
-import { buildStory } from '../src/reports';
-import type { InstallmentLink } from '../src/installments';
+import { buildStory, monthLeft, reportMonthOf } from '../src/reports';
+import { duesMonth } from '../src/duesCalendar';
+import type { BillCycle, InstallmentLink } from '../src/installments';
 import { faDate } from '../src/format';
 import { jalaliDay, jalaliMonthsAfter, jalaliOf, tehranDayStart } from '../src/jalali';
 import type { Decision, Goal, LedgerEntry } from '../src/model';
@@ -379,7 +380,7 @@ describe('installments', () => {
   });
 
   it("a fixed cost's name is offered while what she typed could still become it", () => {
-    expect(billNameSuggestions(' ')).toEqual(['اجاره', 'اینترنت', 'موبایل', 'شارژ ساختمان']);
+    expect(billNameSuggestions(' ')).toEqual(['اجاره', 'اینترنت', 'موبایل', 'شارژ ساختمان', 'بیمه ماشین']);
     expect(billNameSuggestions('ا')).toEqual(['اجاره', 'اینترنت']);
     // Picked, or typed past: nothing left to offer.
     expect(billNameSuggestions('اجاره')).toEqual([]);
@@ -696,7 +697,7 @@ describe('a plan edited in place (InstallmentsTest.kt)', () => {
     expect(moved.startsOn).toBe(jalaliDay(1405, 6, 10));
     expect(moved.endsOn).toBe(jalaliDay(1405, 8, 10));
     expect(editedFirstDue({ ...p, startsOn: jalaliDay(1405, 7, 5) }, 0, 31)).toBe(jalaliDay(1405, 7, 30));
-    expect(INSTALLMENT_FIRST_LOCKED_FA).toBe('چون پرداخت بهش وصل کردی، اولین سررسید دیگه عوض نمی‌شه؛ پرداخت‌ها از همین تاریخ شمرده می‌شن.');
+    expect(installmentLockedFa(false)).toBe('چون پرداخت بهش وصل کردی، اولین سررسید دیگه عوض نمی‌شه؛ پرداخت‌ها از همین تاریخ شمرده می‌شن.');
   });
 
   it('refuses a count below the payments linked, and says so', () => {
@@ -765,5 +766,79 @@ describe('a plan edited in place (InstallmentsTest.kt)', () => {
     const usd = installmentProgress(gpt, new Map(), [], first, '', dollars);
     const more = installmentProgress(editedInstallment(gpt, 0, 'چت‌جی‌پی‌تی', 23_000_000, 3, 31, editNow, '', 'usd', 25)!, new Map(), [], first, '', dollars);
     expect(installmentEditFa(usd, more)).toBe('با این تغییر، جمع کل قسط‌ها می‌شه ۷۵ دلار آمریکا.');
+  });
+});
+
+describe('a bill that is not monthly', () => {
+  /** Car insurance and a building charge: the same 31st of شهریور, a year and a season apart. */
+  const insurance = (): Goal => ({ ...bill('insurance', 120_000_000), nameFa: 'بیمه ماشین', period: GoalPeriod.YEAR });
+  const charge = (): Goal => ({ ...bill('charge', 30_000_000), nameFa: 'شارژ ساختمان', period: GoalPeriod.QUARTER });
+
+  it('falls due by its own cycle, and in no month between', () => {
+    expect(installmentDueOn(insurance(), 1)).toBe(jalaliDay(1406, 6, 31));
+    // آذر has no 31st, and خرداد does: each step is from the first due, not from the one before.
+    expect(installmentDueOn(charge(), 1)).toBe(jalaliDay(1405, 9, 30));
+    expect(installmentDueOn(charge(), 3)).toBe(jalaliDay(1406, 3, 31));
+
+    expect(installmentIndexIn(insurance(), jalaliDay(1405, 6, 1))).toBe(0);
+    expect(installmentIndexIn(insurance(), jalaliDay(1405, 5, 31))).toBeNull();
+    for (let month = 7; month <= 12; month++) expect(installmentIndexIn(insurance(), jalaliDay(1405, month, 1))).toBeNull();
+    expect(installmentIndexIn(insurance(), jalaliDay(1406, 6, 1))).toBe(1);
+    expect(installmentIndexIn(charge(), jalaliDay(1405, 9, 1))).toBe(1);
+    expect(installmentIndexIn(charge(), jalaliDay(1405, 10, 1))).toBeNull();
+
+    // An installment is monthly whatever its column says, and so is a period this build does not know.
+    expect(cycleOf({ ...plan(), period: GoalPeriod.YEAR })).toBe('MONTH');
+    expect(cycleOf({ ...bill(), period: 'jdecade' as Goal['period'] })).toBe('MONTH');
+  });
+
+  it('is behind by one payment a year, and says only its next date', () => {
+    const car = insurance();
+    const at = (paid: number, today: number) => installmentProgress(car, paid ? links(car, ['a', paid]) : new Map(), [], today);
+    expect(installmentNoteFa(at(0, first - 40), first - 40)).toEqual(['اولین سررسید: ۳۱ شهریور ۱۴۰۵', false]);
+    expect(installmentNoteFa(at(0, first), first)).toEqual(['سررسیدش امروزه.', false]);
+    expect(installmentNoteFa(at(120_000_000, first + 90), first + 90)).toEqual(['سررسید بعدی: ۳۱ شهریور ۱۴۰۶', false]);
+    // Five months late is one payment late, not five.
+    const late = at(0, first + 150);
+    expect([late.overdueCount, late.overdueRial]).toEqual([1, 120_000_000]);
+    expect(installmentNoteFa(late, first + 150)).toEqual(['۱۲ میلیون تومان از سررسیدهای گذشته هنوز پرداخت نشده.', true]);
+
+    expect(installmentLineFa(at(120_000_000, first + 1))).toBe('سالی ۱۲ میلیون تومان • سررسید ۳۱ شهریور ۱۴۰۶');
+    expect(installmentMonthlyFa(installmentProgress(charge(), new Map(), [], first))).toBe('هر سه ماه ۳ میلیون تومان');
+    expect(billDatesFa(first, 'YEAR')).toBe('اولین سررسید ۳۱ شهریور ۱۴۰۵، بعد هر سال همین روز تا وقتی پاکش کنی.');
+    // Next year's reminder comes next year, the day before.
+    const news = installmentNews([at(120_000_000, first + 1)], 1, {}, tehranDayStart(jalaliDay(1406, 6, 30)) + 10 * 3_600_000);
+    expect(news.due.map(([, day]) => day)).toEqual([jalaliDay(1406, 6, 31)]);
+  });
+
+  it("is passed over by a month's sums and calendar when it does not fall due in it", () => {
+    const all = [bill(), insurance(), charge()].map((p) => installmentProgress(p, new Map(), [], first));
+    expect(billsLeftThisMonth(all, first)).toBe(230_000_000);
+    const mehr = jalaliDay(1405, 7, 1);
+    expect(billsLeftThisMonth(all, mehr)).toBe(80_000_000);
+    expect(monthLeft(0, 0, all, [], mehr).duesRial).toBe(80_000_000);
+    expect(monthLeft(0, 0, all, [], jalaliDay(1405, 9, 1)).duesRial).toBe(110_000_000);
+    const titles = (year: number, month: number) => duesMonth(reportMonthOf(jalaliDay(year, month, 1)), all, [], first, 14).dues.map((d) => d.title);
+    expect(titles(1405, 6)).toEqual(['اجاره', 'بیمه ماشین', 'شارژ ساختمان']);
+    expect(titles(1405, 7)).toEqual(['اجاره']);
+    expect(titles(1405, 9)).toEqual(['اجاره', 'شارژ ساختمان']);
+    expect(titles(1406, 6)).toEqual(['اجاره', 'بیمه ماشین', 'شارژ ساختمان']);
+  });
+
+  it("keeps its cycle on the row, held by its links, and an installment never has one", () => {
+    const now = tehranDayStart(first);
+    const due = jalaliDay(1405, 12, 10);
+    const made = (count: number, cycle: BillCycle) => newInstallment('x', 'بیمه', 120_000_000, count, 10, now, '', due, '', 0, null, cycle)!;
+    expect(made(NO_END, 'YEAR')).toMatchObject({ period: GoalPeriod.YEAR, startsOn: due });
+    expect(made(6, 'YEAR').period).toBe(GoalPeriod.MONTH);
+
+    // Nothing linked: both the cycle and the date she typed move. One linked: five months of rent
+    // paid would read as five years.
+    const edited = (linked: number) => editedInstallment(bill(), linked, 'بیمه', 120_000_000, NO_END, 10, now, '', '', 0, null, 'YEAR', due)!;
+    expect(edited(0)).toMatchObject({ period: GoalPeriod.YEAR, startsOn: due });
+    expect(edited(1)).toMatchObject({ period: GoalPeriod.MONTH, startsOn: first });
+    expect(installmentLockedFa(true)).toContain('فاصله‌ی سررسیدها');
+    // An edit that says nothing of the cycle keeps it.
+    expect(cycleOf(editedInstallment(insurance(), 0, 'بیمه', 1_000_000, NO_END, 31, now)!)).toBe('YEAR');
   });
 });

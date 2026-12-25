@@ -1,7 +1,8 @@
 package com.doxigo.muchtoman
 
 /**
- * Cheques she has written — «چک صیادی», a dated promise drawn on one of her bank accounts.
+ * Cheques — «چک صیادی»: the ones she has written, each a dated promise drawn on one of her bank
+ * accounts, and the ones she was given.
  *
  * A cheque is one more row of the `goal` table, as an installment plan is: `kind = cheque`, the
  * amount in [Goal.targetRial], the date written on it in [Goal.startsOn], the bank it draws on — a
@@ -17,11 +18,23 @@ package com.doxigo.muchtoman
  * not hold it as the date nears, the card says so in words, with the figure missing — before the day
  * rather than after.
  *
- * ponytail: outgoing only, and settled by her tap. Received cheques, and settling from the bank's own
- * message of the debit, wait until somebody asks.
+ * One she was given is the same row under its own kind, [GoalKind.CHEQUE_IN]: [Goal.nameFa] is who it
+ * is from, and [Goal.categoryId] the account it goes into, null when she did not say. It is reminded of
+ * and stands on the calendar as hers do, and it is in no sum: not in what she has to pay, and not in
+ * what she has either, since a cheque can bounce and the money shows in the account once it lands. So
+ * it never warns of a balance, and the words «چک دریافتی» are on it everywhere it appears.
+ *
+ * ponytail: settled by her tap, and with no «برگشت خورد» for one that bounced. Settling from the
+ * bank's own message waits until somebody asks.
  */
 
-/** A cheque she has just written, or null when the answers are not one. */
+/** A cheque either way — written or received. */
+val Goal.isCheque: Boolean get() = kind == GoalKind.CHEQUE || received
+
+/** A cheque she was given. */
+val Goal.received: Boolean get() = kind == GoalKind.CHEQUE_IN
+
+/** A cheque she has just written, or was given ([received]), or null when the answers are not one: only hers must name a bank. */
 fun newCheque(
     id: String,
     nameFa: String,
@@ -30,14 +43,15 @@ fun newCheque(
     bank: String,
     now: Long,
     mineId: String = "",
+    received: Boolean = false,
 ): Goal? {
-    if (amountRial <= 0L || amountRial > MAX_PLAUSIBLE_RIAL || bank.isBlank()) return null
+    if (amountRial <= 0L || amountRial > MAX_PLAUSIBLE_RIAL || (bank.isBlank() && !received)) return null
     return Goal(
         id = id,
         nameFa = nameFa.trim().take(40),
         targetRial = amountRial,
-        kind = GoalKind.CHEQUE,
-        categoryId = bank,
+        kind = if (received) GoalKind.CHEQUE_IN else GoalKind.CHEQUE,
+        categoryId = bank.ifBlank { null },
         period = GoalPeriod.ONCE,
         startsOn = due,
         createdAt = now,
@@ -47,17 +61,34 @@ fun newCheque(
     )
 }
 
-/** The cheques still out there — not passed, not deleted — soonest first, ties in the order written. */
-fun openCheques(goals: List<Goal>): List<Goal> =
-    goals.filter { it.kind == GoalKind.CHEQUE && !it.deleted && it.endsOn == null }
+/** Her cheques of one [kind] still out there — not passed, not deleted — soonest first, ties in the order written. */
+fun openCheques(goals: List<Goal>, kind: String = GoalKind.CHEQUE): List<Goal> =
+    goals.filter { it.kind == kind && !it.deleted && it.endsOn == null }
         .sortedWith(compareBy({ it.startsOn }, { it.createdAt }))
 
-/** The card's title: who it is for, or the bank when she left that blank. */
-fun chequeTitleFa(cheque: Goal): String = cheque.nameFa.ifBlank { "چک ${bankNameOf(cheque.categoryId.orEmpty())}" }
+/**
+ * The card's title: who it is for, or the bank when she left that blank. A received one says what it
+ * is before whose it is — «چک دریافتی «علی»» — since a name alone reads as money she owes.
+ */
+fun chequeTitleFa(cheque: Goal): String =
+    if (cheque.received) chequeFa(cheque) else cheque.nameFa.ifBlank { "چک ${bankNameOf(cheque.categoryId.orEmpty())}" }
 
 /** The cheque inside a sentence: «چک «اجاره»», or «چک بانک ملت» with no name to quote. */
-private fun chequeFa(cheque: Goal): String =
-    if (cheque.nameFa.isBlank()) chequeTitleFa(cheque) else "چک «${cheque.nameFa}»"
+private fun chequeFa(cheque: Goal): String {
+    val word = if (cheque.received) "چک دریافتی" else "چک"
+    return when {
+        cheque.nameFa.isNotBlank() -> "$word «${cheque.nameFa}»"
+        cheque.received -> word
+        else -> chequeTitleFa(cheque)
+    }
+}
+
+/** «از بانک ملت»; for a received one «به بانک ملت», or null when she did not say where it goes. */
+fun chequeBankFa(bank: String?, received: Boolean): String? = when {
+    !received -> "از ${bankNameOf(bank.orEmpty())}"
+    bank.isNullOrEmpty() -> null
+    else -> "به ${bankNameOf(bank)}"
+}
 
 /** «۳ روز مونده», «فردا», «امروز», «۲ روز گذشته» — the card's corner; «فردا» as home and the reminder say it. */
 fun chequeWhenFa(due: Long, today: Long): String = when {
@@ -70,7 +101,8 @@ fun chequeWhenFa(due: Long, today: Long): String = when {
 /**
  * The card's warning, or null while there is nothing to warn of: the date is further off than
  * [daysBefore] — the reminder's window from تنظیمات, never less than the day itself, as
- * [pressingInstallment] keeps it — or the account holds it.
+ * [pressingInstallment] keeps it — or the account holds it, or it is one she was given, which draws
+ * on somebody else's. [open] can therefore hold both kinds; only hers count against a balance.
  *
  * Holds it means holds every open cheque on that account up to and including this one: two of ۲۰
  * against ۳۰ are each covered alone and not together. Unknown is said as unknown — no account for
@@ -87,11 +119,11 @@ fun chequeWarningFa(
     today: Long,
     daysBefore: Int,
 ): String? {
-    if (cheque.startsOn - today > daysBefore.coerceAtLeast(0)) return null
+    if (cheque.received || cheque.startsOn - today > daysBefore.coerceAtLeast(0)) return null
     val bank = bankNameOf(cheque.categoryId.orEmpty())
     val need = cheque.targetRial + open
         .filter {
-            it.id != cheque.id && it.categoryId == cheque.categoryId &&
+            it.id != cheque.id && !it.received && it.categoryId == cheque.categoryId &&
                 compareValuesBy(it, cheque, { c -> c.startsOn }, { c -> c.createdAt }) < 0
         }
         .sumOf { it.targetRial }
@@ -107,6 +139,9 @@ fun chequeWarningFa(
         "$earlier${faNumber(shownOf(tomanOf(need - balanceRial)))} $moneyUnit کمه."
 }
 
+/** Under a received cheque's answers: that it is in no figure until the bank says the money came. */
+const val CHEQUE_RECEIVED_NOTE_FA = "مبلغش تو جمع دارایی‌هات نیست تا به حسابت بشینه."
+
 // ─────────────────────────── on home ───────────────────────────
 
 /** One thing آینده has falling due soon, as خانه's آینده section lists it. */
@@ -115,7 +150,7 @@ data class DueItem(
     val day: Long,
     /** Null for a plan in another unit with no rate today: [units] is then the whole figure. */
     val rial: Long?,
-    /** The bank a cheque draws on, for its logo; null for a plan's payment. */
+    /** The bank a cheque draws on or goes into, for its logo, blank when she did not say; null for a plan's payment. */
     val bank: String?,
     /** The sentence that needs her — a cheque its account cannot cover, a payment behind — or null. */
     val warning: String?,
@@ -141,7 +176,7 @@ fun dueSoon(
 ): List<DueItem> {
     val open = cheques.filter { it.endsOn == null }
     val owed = open.filter { it.startsOn <= today + days }.map {
-        DueItem(chequeTitleFa(it), it.startsOn, it.targetRial, it.categoryId, chequeWarningFa(it, open, accounts, today, daysBefore))
+        DueItem(chequeTitleFa(it), it.startsOn, it.targetRial, it.categoryId.orEmpty(), chequeWarningFa(it, open, accounts, today, daysBefore))
     }
     val payments = installments.mapNotNull { p ->
         val due = p.nextDue?.takeIf { !p.done && it <= today + days } ?: return@mapNotNull null
@@ -203,9 +238,10 @@ fun chequeNews(open: List<Goal>, daysBefore: Int, said: Map<String, Long>, now: 
 fun chequeReminderTitle(cheque: Goal, today: Long): String =
     "سررسید ${chequeFa(cheque)} ${installmentWhenFa(cheque.startsOn - today)}"
 
-/** «۵۰ میلیون تومان از بانک ملت» — the cheque in one line. */
-fun chequeLineFa(cheque: Goal): String =
-    "${faCompact(tomanOf(cheque.targetRial), dec = 2)} $moneyUnit از ${bankNameOf(cheque.categoryId.orEmpty())}"
+/** «۵۰ میلیون تومان از بانک ملت» — the cheque in one line; a received one «… به بانک ملت», or the amount alone. */
+fun chequeLineFa(cheque: Goal): String = listOfNotNull(
+    "${faCompact(tomanOf(cheque.targetRial), dec = 2)} $moneyUnit", chequeBankFa(cheque.categoryId, cheque.received),
+).joinToString(" ")
 
 /** The warning when there is one; otherwise how much, from where, and when. */
 fun chequeReminderBody(cheque: Goal, open: List<Goal>, accounts: List<BankAccount>, today: Long, daysBefore: Int): String =

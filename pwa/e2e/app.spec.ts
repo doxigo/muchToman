@@ -881,6 +881,58 @@ test('a bill has no count to ask and says this month\'s on its card', async ({ p
   await expect(card).not.toContainText('قسط مونده');
 });
 
+test('a yearly bill is asked its date, and is silent in the months between', async ({ page }) => {
+  await onboard(page);
+  await addToFuture(page, 'قسط یا خرج ثابت');
+  await page.getByRole('dialog', { name: 'قسط تازه' }).getByRole('radio', { name: 'خرج ثابت' }).click();
+  const sheet = page.getByRole('dialog', { name: 'خرج ثابت تازه' });
+  await sheet.getByRole('textbox', { name: 'خرجِ چی؟' }).fill('بیمه ماشین');
+  await sheet.getByRole('radio', { name: 'سالانه' }).click();
+  await expect(sheet.getByText('چندمِ هر ماه سررسیده؟')).toHaveCount(0);
+  await sheet.getByRole('textbox', { name: 'مبلغ هر سال به تومان' }).pressSequentially('12000000');
+  // A day already gone is refused in words; the last year the field reads is always still to come.
+  const date = sheet.getByRole('textbox', { name: 'تاریخ سررسید' });
+  await date.pressSequentially('14000101');
+  await date.blur();
+  await expect(sheet).toContainText('این روز گذشته.');
+  await date.fill('');
+  await date.pressSequentially('14990515');
+  await expect(sheet).toContainText('اولین سررسید ۱۵ مرداد ۱۴۹۹، بعد هر سال همین روز تا وقتی پاکش کنی.');
+  await sheet.getByRole('button', { name: 'ذخیره خرج ثابت' }).click();
+  await expect(sheet).toHaveCount(0);
+  const card = page.getByRole('button', { name: /^بیمه ماشین/ });
+  await expect(card).toContainText('سالی ۱۲ میلیون تومان');
+  await expect(card).toContainText('اولین سررسید: ۱۵ مرداد ۱۴۹۹');
+  await expect(page.getByRole('button', { name: /تقویم سررسیدها/ })).toContainText('این ماه سررسیدی نداری');
+});
+
+test('a received cheque needs no account, says it is one, and is in no sum of what she owes', async ({ page }) => {
+  await onboard(page);
+  await addToFuture(page, 'چک');
+  const sheet = page.getByRole('dialog', { name: 'چک تازه' });
+  // One she writes is drawn on an account, and there is none here yet.
+  await expect(sheet.getByRole('button', { name: 'اضافه کردن بانک' })).toBeVisible();
+  await sheet.getByRole('radio', { name: 'چکی که گرفتم' }).click();
+  await expect(sheet.getByRole('button', { name: 'اضافه کردن بانک' })).toHaveCount(0);
+  await sheet.getByRole('textbox', { name: 'مبلغ چک به تومان' }).pressSequentially('40000000');
+  // Today, as the field would have it typed.
+  const today = await page.evaluate(() => new Intl.DateTimeFormat('en-US-u-ca-persian-nu-latn', { timeZone: 'Asia/Tehran', year: 'numeric', month: '2-digit', day: '2-digit' })
+    .formatToParts(new Date()).reduce<Record<string, string>>((parts, p) => ({ ...parts, [p.type]: p.value }), {}));
+  await sheet.getByRole('textbox', { name: 'تاریخ چک' }).pressSequentially(`${today.year}${today.month}${today.day}`);
+  await sheet.getByRole('textbox', { name: 'اختیاری؛ مثلاً آقای رضایی' }).fill('علی');
+  await sheet.getByRole('button', { name: 'ذخیره چک' }).click();
+  await expect(sheet).toHaveCount(0);
+  const row = page.locator('.cheque-row');
+  await expect(row).toContainText('چک دریافتی «علی»');
+  await expect(row).toContainText('امروز');
+  await expect(row).not.toContainText('موجودی حساب');
+  const door = page.getByRole('button', { name: /تقویم سررسیدها/ });
+  await expect(door).toContainText('این ماه ۱ چک دریافتی داری');
+  await door.click();
+  await expect(page.getByText('۱ چک دریافتی، ۴۰ میلیون تومان.')).toBeVisible();
+  await expect(page.getByText(/تا پرداخت شده\./)).toHaveCount(0);
+});
+
 test('home\'s month splits the income into spent, the bill still due and what is left', async ({ page }) => {
   await onboard(page);
   await page.getByRole('button', { name: 'تراکنش دستی' }).click();
@@ -1274,6 +1326,23 @@ test('ledger search narrows and restores rows with Persian letters and both digi
     await field.fill(q);
     await expect(row).toBeVisible();
   }
+});
+
+test('a search in دفتر says what the rows it found come to', async ({ page }) => {
+  await onboard(page);
+  await addManual(page, '250000', 'اسنپ', 'خواربار');
+  await addManual(page, '100000', 'اسنپ', 'خواربار');
+  await addManual(page, '900000', 'نانوایی', 'خواربار');
+  await page.getByRole('tab', { name: 'دفتر' }).click();
+  const found = page.locator('.ledger-found');
+  await expect(found).toHaveCount(0);
+  await page.getByRole('button', { name: 'جستجو', exact: true }).click();
+  const field = page.getByRole('textbox', { name: 'جستجوی دفتر' });
+  await field.fill('اسنپ');
+  await expect(found).toHaveText(/^۲ تراکنش از .+: خرج ۳۵۰ هزار تومان$/);
+  // One row says its own amount.
+  await field.fill('نانوایی');
+  await expect(found).toHaveCount(0);
 });
 
 test('بازخورد keeps a failed draft, then replaces the form on success', async ({ context, page }) => {

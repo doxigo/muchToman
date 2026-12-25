@@ -1,7 +1,7 @@
 /** ChequesTest.kt, literally: the warning in words, the reminder's once-per-date, and the date as she types it. */
 import { describe, expect, it } from 'vitest';
 import {
-  chequeDateDigits, chequeNews, chequeReminderBody, chequeReminderTitle, chequeWarningFa, chequeWhenFa, dueSoon, newCheque,
+  chequeBankFa, chequeDateDigits, chequeLineFa, chequeNews, chequeReminderBody, chequeTitleFa, chequeReminderTitle, chequeWarningFa, chequeWhenFa, dueSoon, newCheque,
   openCheques, parseChequeDate, pressingCheque,
 } from '../src/cheques';
 import type { ChequeAccount } from '../src/cheques';
@@ -114,5 +114,44 @@ describe("home's due list (ChequesTest.kt)", () => {
     const warned = dueSoon(cheques, [], [mellat], due - 2, 10)[1].warning;
     expect(warned).toBe(chequeWarningFa(later, cheques, [mellat], due - 2, 10));
     expect(warned).not.toBeNull();
+  });
+});
+
+describe('a received cheque', () => {
+  /** ۴۰ میلیون تومان from علی, on the same day as [cheque]'s. */
+  const given = (name = 'علی', bank = 'MELLAT'): Goal => newCheque('given', name, 400_000_000, due, bank, 0, '', true)!;
+
+  it('says so in words, and needs no bank', () => {
+    expect(chequeTitleFa(given())).toBe('چک دریافتی «علی»');
+    expect(chequeTitleFa(given(' '))).toBe('چک دریافتی');
+    expect(chequeReminderTitle(given(), due - 1)).toBe('سررسید چک دریافتی «علی» فرداست');
+    expect(chequeLineFa(given())).toBe('۴۰ میلیون تومان به بانک ملت');
+    const unsaid = given('علی', '');
+    expect(unsaid.categoryId).toBeNull();
+    expect(chequeLineFa(unsaid)).toBe('۴۰ میلیون تومان');
+    expect(chequeBankFa(unsaid.categoryId, true)).toBeNull();
+    // One she writes still has to name its account.
+    expect(newCheque('x', 'اجاره', 1_000, due, '', 0)).toBeNull();
+  });
+
+  it('warns of no balance and never counts against one', () => {
+    const hers = cheque('rent', 300_000_000);
+    const open = [given(), hers];
+    expect(chequeWarningFa(given(), open, [], due, 1)).toBeNull();
+    // The account holds hers exactly; ۴۰ million coming in is not ۴۰ million more to cover.
+    expect(chequeWarningFa(hers, open, [mellat], due, 1)).toBeNull();
+    // On home and in the reminder it stands with the rest, its own words on it.
+    const soon = dueSoon([hers, given('علی', '')], [], [mellat], due, 1);
+    expect(soon.map((d) => d.title)).toEqual(['اجاره', 'چک دریافتی «علی»']);
+    // Blank, not null: a cheque with no bank said, never a plan.
+    expect(soon.map((d) => d.bank)).toEqual(['MELLAT', '']);
+    expect(chequeNews([given()], 1, {}, tehranDayStart(due - 1) + 10 * 3_600_000).due.map((c) => c.id)).toEqual(['given']);
+  });
+
+  it('is never in what she owes', () => {
+    const goals = [given(), cheque()];
+    expect(openCheques(goals).map((c) => c.id)).toEqual(['rent']);
+    expect(openCheques(goals, GoalKind.CHEQUE_IN).map((c) => c.id)).toEqual(['given']);
+    expect(openCheques([{ ...given(), endsOn: due }], GoalKind.CHEQUE_IN)).toEqual([]);
   });
 });

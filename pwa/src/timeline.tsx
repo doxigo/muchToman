@@ -13,7 +13,7 @@ import type { LedgerView } from './derived';
 import { categoriseAll, categorise, deleteTxn, learnSimilarNow, restoreTxn, setNote } from './ledger';
 import { editable, splitParts, splittable } from './edits';
 import { SplitPanel, TxnActs } from './editsUi';
-import { chosenRows, dayPick, pickSummary, toggleDay, togglePick } from './selection';
+import { chosenRows, dayPick, foundTotalFa, pickSummary, toggleDay, togglePick } from './selection';
 import type { DayPick } from './selection';
 import { SelectBar, setPicked, useHold, usePicked } from './selectionUi';
 import { autoFilePlan } from './filing';
@@ -371,6 +371,9 @@ function TimelineScreen() {
   const visible = useMemo(() => index.rows(lens, filter, query, memberId, accountId),
     [index, lens, filter, query, memberId, accountId]);
   const pages = useMemo(() => timelinePages(visible), [visible]);
+  // What the narrowing adds up to. A side of the ledger alone is not one: دخل و خرج has that figure.
+  const narrowing = query.trim() !== '' || filter.length > 0 || member != null || account != null;
+  const found = useMemo(() => (narrowing ? foundTotalFa(visible, today) : null), [visible, narrowing, today, dataVersion()]);
   const waiting = view.review.length;
 
   // The rows she is holding on to (selectionUi.tsx). Read off every row, so no search or filter
@@ -434,6 +437,7 @@ function TimelineScreen() {
             {member && <NarrowedLine words={`فقط مال ${member.label}`} onClear={() => setFilter({ member: '' })} />}
             {account && <NarrowedLine words={`فقط ${account.label}`} onClear={() => setFilter({ account: '' })} />}
             {filter.length > 0 && <NarrowedLine words={`فقط ${filterNames}`} onClear={() => setFilter({ cats: [] })} />}
+            {found && <p class="ledger-found">{found}</p>}
           </>
         )}
       </div>

@@ -28,8 +28,8 @@ const val FUTURE_GOALS_FA = "هدف‌ها"
 
 /** What «+ تازه» offers, in the page's own order: what falls due, what she limits, what she is after, who owes whom. */
 val FUTURE_CHOICES: List<FutureChoice> = listOf(
-    FutureChoice(FutureKind.INSTALLMENT, "قسط یا خرج ثابت", "وام، اجاره، قبض؛ هر چی ماه‌به‌ماه می‌دی.", CategoryGlyph.INSTALMENT),
-    FutureChoice(FutureKind.CHEQUE, "چک", "چکی که کشیدی؛ اگه حسابش کم باشه می‌گیم.", CategoryGlyph.RECEIPT),
+    FutureChoice(FutureKind.INSTALLMENT, "قسط یا خرج ثابت", "وام، اجاره، قبض، بیمه؛ هر چی سر موعد می‌دی.", CategoryGlyph.INSTALMENT),
+    FutureChoice(FutureKind.CHEQUE, "چک", "چکی که دادی یا گرفتی؛ اگه حساب چکت کم باشه می‌گیم.", CategoryGlyph.RECEIPT),
     FutureChoice(FutureKind.BUDGET, "بودجه", "سقف کل خرجت یا یه دسته؛ نزدیکش خبرت می‌کنیم.", CategoryGlyph.PERCENT),
     FutureChoice(FutureKind.GOAL, "هدف", "مبلغی که می‌خوای تا یه روزی جمع کنی.", CategoryGlyph.STAR),
     FutureChoice(FutureKind.WANTED, "می‌خوام بخرم", "چیزی که می‌خوای بخری، با قیمت امروزش.", CategoryGlyph.TAG),

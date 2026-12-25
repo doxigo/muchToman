@@ -10,19 +10,21 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import { usePlans } from './budgetUi';
 import { CategoryIcon } from './categoryIcon';
+import { chequeBankFa } from './cheques';
 import {
-  DUES_AHEAD_FA, duesBounds, duesDayFa, duesEmptyFa, duesHomeFa, duesMonth, duesPaidFa, dueStateFa,
+  DUES_AHEAD_FA, duesBounds, duesDayFa, duesEmptyFa, duesHomeFa, duesMonth, duesPaidFa, duesReceivedFa, dueStateFa, isChequeDue,
+  owedOf,
 } from './duesCalendar';
 import type { DueState, DuesMonth, MonthDue } from './duesCalendar';
 import { MONTHS, WEEKDAYS, bidi, faCompact, faNumber, faWeekday, faWeekdayDate, moneyUnit, today as tehranToday, tomanOf } from './format';
 import { Chevron } from './icons';
 import { installmentsUnpricedFa } from './installments';
 import { jalaliOf, weekStart } from './jalali';
+import { BankLogo } from './logos';
 import { openPage, openSheet, registerPage } from './nav';
 import type { Plans } from './plans';
 import { StepButton } from './report';
 import { ReportMonth, reportMonthOf } from './reports';
-import { bankFa } from './sms';
 import { pref } from './state';
 import { PillButton, Screen } from './ui';
 import './duesCalendar.css';
@@ -44,7 +46,7 @@ export function toneOf(states: readonly DueState[]): string {
  */
 export function DuesDoor({ plans, radius }: { plans: Plans; radius: string }) {
   const today = tehranToday();
-  const now = duesMonth(reportMonthOf(today), plans.installments, [...plans.cheques, ...plans.passedCheques], today, soonDays());
+  const now = duesMonth(reportMonthOf(today), plans.installments, [...plans.cheques, ...plans.receivedCheques, ...plans.passedCheques], today, soonDays());
   return (
     <button type="button" class="plan-row future-door" style={{ borderRadius: radius }} onClick={() => openPage('dues')}>
       <span class="disc future-disc"><CategoryIcon glyph="INSTALMENT" size={20} /></span>
@@ -62,12 +64,13 @@ function DuesPage() {
   const today = tehranToday();
   const here = reportMonthOf(today);
   const [shown, setShown] = useState(here.startDay);
-  const cheques = [...plans.cheques, ...plans.passedCheques];
+  const cheques = [...plans.cheques, ...plans.receivedCheques, ...plans.passedCheques];
   const bounds = duesBounds(plans.installments, cheques, today);
   let month = reportMonthOf(shown);
   if (month.compareTo(bounds.first) < 0) month = bounds.first;
   if (month.compareTo(bounds.last) > 0) month = bounds.last;
   const dues = duesMonth(month, plans.installments, cheques, today, soonDays());
+  const received = duesReceivedFa(dues);
 
   return (
     <Screen title="تقویم سررسیدها" back tabs={false}>
@@ -86,7 +89,8 @@ function DuesPage() {
             </p>
           )}
           <div class="dc-sum">
-            <p class="dc-note">{duesPaidFa(dues)}</p>
+            {owedOf(dues.dues).length > 0 && <p class="dc-note">{duesPaidFa(dues)}</p>}
+            {received && <p class="dc-note">{received}</p>}
             {dues.unpriced.length > 0 && <p class="dc-note ink">{installmentsUnpricedFa(dues.unpriced)}</p>}
           </div>
         </>
@@ -201,9 +205,10 @@ function DayCell({ day, dues, today, onOpen }: { day: number; dues: MonthDue[]; 
  * Toman it does not have. The month is the heading's. It opens the plan's payments sheet, or the cheque's.
  */
 function DueLine({ due, today }: { due: MonthDue; today: number }) {
-  const open = () => openSheet(due.kind === 'CHEQUE' ? 'cheque' : 'installmentPayments', { id: due.id });
+  const open = () => openSheet(isChequeDue(due) ? 'cheque' : 'installmentPayments', { id: due.id });
   const date = jalaliOf(due.day);
   const tone = toneOf([due.state]);
+  const bank = isChequeDue(due) ? chequeBankFa(due.bank, due.kind === 'CHEQUE_IN') : null;
   return (
     <button type="button" class="due-row" onClick={open}>
       <span class="figure dc-date" style={{ '--tone': tone }}>
@@ -214,7 +219,7 @@ function DueLine({ due, today }: { due: MonthDue; today: number }) {
         <span class="due-title ellipsis">{due.title}</span>
         <span class="due-line ellipsis">
           <span class={`dc-state${due.state === 'LATE' ? ' late' : ''}`} style={{ color: tone }}>{dueStateFa(due, today)}</span>
-          {due.bank != null && ` • از ${bankFa(due.bank)}`}
+          {bank && ` • ${bank}`}
         </span>
       </span>
       <span class="due-end">
@@ -223,6 +228,12 @@ function DueLine({ due, today }: { due: MonthDue; today: number }) {
       </span>
     </button>
   );
+}
+
+/** What leads a due (Home.kt DueMark): a cheque's bank, a cheque's own mark when she did not say which, a plan's otherwise. */
+export function DueMark({ bank }: { bank: string | null }) {
+  if (bank) return <BankLogo bank={bank} size={36} />;
+  return <span class="due-mark"><CategoryIcon glyph={bank == null ? 'INSTALMENT' : 'RECEIPT'} size={20} /></span>;
 }
 
 registerPage('dues', DuesPage);

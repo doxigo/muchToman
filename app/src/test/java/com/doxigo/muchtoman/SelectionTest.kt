@@ -76,6 +76,30 @@ class SelectionTest {
     }
 
     @Test
+    fun `a narrowed list says what it adds up to, each way apart and from when`() {
+        val today = jalaliDay(1405, 10, 4)
+        fun on(day: Int, e: LedgerEntry) = e.copy(txn = e.txn.copy(day = jalaliDay(1405, 7, day)))
+        val ride = on(9, entry(signed = -1_200_000L, merchant = "اسنپ"))
+        val older = on(3, entry(signed = -800_000L, merchant = "اسنپ"))
+        val refund = on(12, entry(signed = 500_000L, merchant = "اسنپ"))
+        val moved = on(1, entry(signed = -90_000_000L, merchant = "اسنپ", transfer = true))
+        assertEquals("۲ تراکنش از ۳ مهر: خرج ۲۰۰ هزار تومان", foundTotalFa(listOf(ride, older), today))
+        assertEquals("۳ تراکنش از ۳ مهر: خرج ۲۰۰ هزار تومان، درآمد ۵۰ هزار تومان", foundTotalFa(listOf(ride, older, refund), today))
+        // Money between her own accounts is in no total, and the line says it was left out.
+        assertEquals("۲ تراکنش از ۳ مهر: خرج ۲۰۰ هزار تومان؛ انتقال‌ها حساب نشده", foundTotalFa(listOf(ride, older, moved), today))
+        // One row is its own sum, and a balance message moved nothing.
+        assertNull(foundTotalFa(listOf(ride, entry(signed = null), moved), today))
+        assertNull(foundTotalFa(emptyList(), today))
+        // A split row counts only the part the category kept, and is still one transaction.
+        val both = on(9, entry(signed = -1_000_000L, category = "cat_a", split = listOf(SplitPart("cat_a", "کافه", 700_000L), SplitPart("cat_b", "سیگار", 300_000L))))
+        val plain = on(9, entry(signed = -1_000_000L, category = "cat_a"))
+        assertEquals(
+            "۲ تراکنش از ۹ مهر: خرج ۱۷۰ هزار تومان",
+            foundTotalFa(ledgerRows(listOf(both, plain), LedgerLens.ALL, listOf("cat_a"), ""), today),
+        )
+    }
+
+    @Test
     fun `the bar sums what moved, leaves transfers out, and knows whose rows these are`() {
         val mineSms = entry(signed = -3_000_000L, category = "cat_a")
         val mineTyped = entry(ref = "m:1", signed = 1_000_000L, category = "cat_a")

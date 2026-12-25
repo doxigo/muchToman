@@ -224,7 +224,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
             // wake up and find nothing four times a day.
             scheduleLedgerWatch(app, watchWanted())
             announceBudgets(app, store, view.budgets)
-            announceInstallments(app, store, view.installments, view.cheques)
+            announceInstallments(app, store, view.installments, view.cheques + view.receivedCheques)
             // The other half is deliberately not announced here: this line runs with the app in front
             // of her, and the backlog it would describe is on the tab badge two inches below. Seeing it
             // is being told, so the note comes down and the mark moves past everything on screen —
@@ -739,7 +739,8 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     private fun watchWanted(): Boolean {
         val ledger = _state.value.ledger
         return store.smsEnabled || ledger.budgets.isNotEmpty() ||
-            (store.installmentReminder >= 0 && (ledger.installments.any { !it.done } || ledger.cheques.isNotEmpty())) ||
+            (store.installmentReminder >= 0 && (ledger.installments.any { !it.done } ||
+                (ledger.cheques + ledger.receivedCheques).isNotEmpty())) ||
             (store.familyNotes && _state.value.family.paired)
     }
 
@@ -2402,6 +2403,9 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         unitAmount: Double = 0.0,
         /** The yearly rate in basis points; null for none. */
         rateBp: Int? = null,
+        /** How often a bill falls due, and the first date she typed for one that is not monthly. */
+        cycle: BillCycle = BillCycle.MONTH,
+        firstDue: Long? = null,
     ) {
         val app = getApplication<Application>()
         viewModelScope.launch(Dispatchers.Default) {
@@ -2410,8 +2414,8 @@ class AppVm(app: Application) : AndroidViewModel(app) {
             runCatching {
                 val mineId = durable.meta().get(META_SYNC_MEMBER).orEmpty()
                 val plan = newInstallment(
-                    uuid7(now), name, paymentRial, count, dayOfMonth, now, mineId,
-                    unitId = unitId, unitAmount = unitAmount, rateBp = rateBp,
+                    uuid7(now), name, paymentRial, count, dayOfMonth, now, mineId, firstDue,
+                    unitId, unitAmount, rateBp, cycle,
                 ) ?: return@runCatching
                 durable.goals().put(plan)
                 publishLedger(durable, DerivedDb.get(app))
@@ -2434,6 +2438,8 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         unitId: String,
         unitAmount: Double,
         rateBp: Int?,
+        cycle: BillCycle,
+        firstDue: Long?,
     ) {
         val app = getApplication<Application>()
         viewModelScope.launch(Dispatchers.Default) {
@@ -2445,6 +2451,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
                 val mineId = durable.meta().get(META_SYNC_MEMBER).orEmpty()
                 val next = editedInstallment(
                     plan, linked, name, paymentRial, count, dayOfMonth, now, mineId, unitId, unitAmount, rateBp,
+                    cycle, firstDue,
                 ) ?: return@runCatching
                 durable.goals().put(next)
                 publishLedger(durable, DerivedDb.get(app))
@@ -2453,17 +2460,17 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * A cheque she has written, or with [id] one she is correcting. Private like a plan, so there is
+     * A cheque she has written or was given, or with [id] one she is correcting. Private like a plan, so there is
      * no sync to ask for. A moved date is a new date to remind her of: the mark is the date.
      */
-    fun saveCheque(id: String?, name: String, amountRial: Long, due: Long, bank: String) {
+    fun saveCheque(id: String?, name: String, amountRial: Long, due: Long, bank: String, received: Boolean) {
         val app = getApplication<Application>()
         viewModelScope.launch(Dispatchers.Default) {
             val durable = DurableDb.get(app)
             val now = System.currentTimeMillis()
             runCatching {
                 val mineId = durable.meta().get(META_SYNC_MEMBER).orEmpty()
-                val made = newCheque(id ?: uuid7(now), name, amountRial, due, bank, now, mineId) ?: return@runCatching
+                val made = newCheque(id ?: uuid7(now), name, amountRial, due, bank, now, mineId, received) ?: return@runCatching
                 val old = id?.let { durable.goals().byId(it) }
                 // A passed cheque corrected from the dues calendar stays passed.
                 durable.goals().put(old?.let { made.copy(createdAt = it.createdAt, endsOn = it.endsOn) } ?: made)
@@ -2505,7 +2512,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
      * installment: the plan starts on the payment's own day and [count] includes it. One write, so
      * there is never a plan on the screen that the payment which prompted it is missing from.
      */
-    fun addInstallmentFrom(entry: LedgerEntry, name: String, paymentRial: Long, count: Int, rateBp: Int? = null) {
+    fun addInstallmentFrom(entry: LedgerEntry, name: String, paymentRial: Long, count: Int, rateBp: Int?, cycle: BillCycle) {
         val app = getApplication<Application>()
         viewModelScope.launch(Dispatchers.Default) {
             val durable = DurableDb.get(app)
@@ -2514,7 +2521,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
                 val mineId = durable.meta().get(META_SYNC_MEMBER).orEmpty()
                 val plan = newInstallment(
                     uuid7(now), name, paymentRial, count, jalaliOf(entry.txn.day).day, now, mineId,
-                    firstDue = entry.txn.day, rateBp = rateBp,
+                    firstDue = entry.txn.day, rateBp = rateBp, cycle = cycle,
                 ) ?: return@runCatching
                 durable.goals().put(plan)
                 writeInstallmentLink(durable, entry.txn.ref, entry.txn.amountRial, plan.id)

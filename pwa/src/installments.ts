@@ -19,6 +19,11 @@
  * formula at a twelfth of the yearly rate a month, counted in payments of the plan's own size so
  * Toman and every other unit share one arithmetic, priced through installmentPaymentRial last.
  *
+ * A bill falls due every month unless she says otherwise: by the season, or once a year (BILL_CYCLES,
+ * in `period`). Payment n is n cycles after the first due, so most months may have none of it:
+ * [installmentIndexIn] is null there, and every «this month» sum and the calendar pass it over. Such a
+ * bill is asked its next date rather than a day of the month. An installment is always monthly.
+ *
  * Editing is in place (Installments.kt § Editing): the same row and id, so every linked payment stays
  * linked. Once one is linked the first due stays put — the payments are counted from it — and the
  * count can't go below the payments linked. A new amount counts for every due, past ones too, and
@@ -29,7 +34,8 @@
 import { BANK_ID, matchesSearch, resolveType, valuedInToman } from './catalog';
 import type { AssetType } from './catalog';
 import { faCompact, faDate, faHeld, faNumber, faOrdinal, parseAmount, showRial, today as tehranToday, tomanOf, tomanOfShown, moneyUnit } from './format';
-import { GoalKind, GoalPeriod, inUnit, rialAt, targetRialToday } from './goals';
+import { BILL_CYCLES, GoalKind, GoalPeriod, inUnit, rialAt, targetRialToday } from './goals';
+import type { BillCycle } from './goals';
 import {
   DAY_MS, TEHRAN_OFFSET_MS, jalaliDay, jalaliMonthLength, jalaliMonthsAfter, jalaliMonthsAheadEnd, jalaliOf, tehranDay,
 } from './jalali';
@@ -74,8 +80,13 @@ export const NO_END = -1;
  */
 export const isBill = (plan: Goal): boolean => plan.kind === GoalKind.INSTALLMENT && plan.endsOn == null;
 
+/** An installment's is always MONTH, and so is a bill whose period this build does not know. */
+export const cycleOf = (plan: Goal): BillCycle => (!isBill(plan) ? 'MONTH'
+  : (Object.keys(BILL_CYCLES) as BillCycle[]).find((c) => BILL_CYCLES[c].id === plan.period) ?? 'MONTH');
+
 // Read from goals.ts, where every goal row's unit lives now; kept importable from here.
-export { inUnit, rialAt };
+export { BILL_CYCLES, inUnit, rialAt };
+export type { BillCycle };
 
 /**
  * What one payment of [plan] costs in Rial today — targetRialToday (goals.ts), the one door every
@@ -141,9 +152,9 @@ export function installmentAmountFa(plan: Goal, n: number, rial: number | null):
   return installmentUnitsFa(plan, n) + (toman != null ? `، حدود ${toman}` : ' (نرخش رو نداریم)');
 }
 
-/** «ماهی ۲۰ دلار آمریکا، حدود ۱٫۸ میلیون تومان» — one payment, as the card and the lists say it. */
+/** «ماهی ۲۰ دلار آمریکا، حدود ۱٫۸ میلیون تومان» — one payment, as the card and the lists say it; a yearly bill «سالی …». */
 export const installmentMonthlyFa = (progress: InstallmentProgress): string =>
-  `ماهی ${installmentAmountFa(progress.plan, 1, progress.paymentRial)}`;
+  `${BILL_CYCLES[cycleOf(progress.plan)].per} ${installmentAmountFa(progress.plan, 1, progress.paymentRial)}`;
 
 /** The plans with no Toman figure today, by name — what a sum says it left out. Paid-off ones are in no sum. */
 export const installmentsUnpriced = (installments: InstallmentProgress[]): string[] =>
@@ -159,7 +170,7 @@ export const installmentsUnpricedFa = (names: string[]): string =>
  */
 export function billNameSuggestions(typed: string): string[] {
   const t = typed.trim();
-  return ['اجاره', 'اینترنت', 'موبایل', 'شارژ ساختمان'].filter((n) => n !== t && n.startsWith(t));
+  return ['اجاره', 'اینترنت', 'موبایل', 'شارژ ساختمان', 'بیمه ماشین'].filter((n) => n !== t && n.startsWith(t));
 }
 
 /**
@@ -201,7 +212,8 @@ export function installmentLinks(decisions: Decision[], plans: Goal[]): Map<stri
 /**
  * A new plan, or null when the answers are not one. [count] is what is left to pay, from the next
  * [dayOfMonth] today included, and [NO_END] makes it a bill; [firstDue] instead starts it on a
- * payment she just filed, which [count] then includes.
+ * payment she just filed, which [count] then includes — or on the date she typed, for a bill that is
+ * not monthly. [cycle] is a bill's; an installment drops it.
  */
 export function newInstallment(
   id: string,
@@ -217,6 +229,7 @@ export function newInstallment(
   unitAmount = 0,
   /** The yearly rate in basis points, or null for none. A bill has no loan under it and drops it. */
   rateBp: number | null = null,
+  cycle: BillCycle = 'MONTH',
 ): Goal | null {
   const name = nameFa.trim().slice(0, 40);
   if (!name || !(paymentRial > 0) || paymentRial > MAX_PLAUSIBLE_RIAL) return null;
@@ -231,7 +244,7 @@ export function newInstallment(
     targetRial: paymentRial,
     kind: GoalKind.INSTALLMENT,
     categoryId: null,
-    period: GoalPeriod.MONTH,
+    period: count === NO_END ? BILL_CYCLES[cycle].id : GoalPeriod.MONTH,
     startsOn: first,
     endsOn: count === NO_END ? null : jalaliMonthsAfter(first, count - 1),
     createdAt: now,
@@ -285,14 +298,20 @@ export function installmentCount(plan: Goal): number | null {
 
 /** The day payment [index] (from 0) falls due. */
 export function installmentDueOn(plan: Goal, index: number): number {
-  return jalaliMonthsAfter(plan.startsOn, index);
+  return jalaliMonthsAfter(plan.startsOn, index * BILL_CYCLES[cycleOf(plan)].months);
 }
 
-/** Which payment (from 0) falls in [today]'s Jalali month; negative before the first one's month. */
-export function installmentIndexIn(plan: Goal, today: number): number {
+/**
+ * Which payment (from 0) falls in [today]'s Jalali month. Null when none does: before the first one's
+ * month, and between two dues of a bill that is not monthly. Past an installment's last it still counts
+ * on, so a caller with a `count` stops there itself.
+ */
+export function installmentIndexIn(plan: Goal, today: number): number | null {
   const first = jalaliOf(plan.startsOn);
   const here = jalaliOf(today);
-  return (here.year - first.year) * 12 + (here.month - first.month);
+  const months = (here.year - first.year) * 12 + (here.month - first.month);
+  const step = BILL_CYCLES[cycleOf(plan)].months;
+  return months >= 0 && months % step === 0 ? months / step : null;
 }
 
 /** Where one plan stands, worked out from her links and nothing else. */
@@ -349,10 +368,10 @@ export function installmentProgress(
   // Clamped as it goes, so a link too large reads as «paid off» and never wraps. A bill has no total.
   let paid = 0;
   for (const link of mine.values()) paid = Math.min(total ?? Infinity, paid + link.rial);
-  // Every due day before today: up to the last for a plan, every month so far for a bill.
+  // Every due day before today: up to the last for a plan, every one so far for a bill.
   let lateCount = 0;
   while ((count == null || lateCount < count) && installmentDueOn(plan, lateCount) < today) lateCount++;
-  // A bill is never counted paid more than ten years ahead of the calendar: past that, a typo. In
+  // A bill is never counted paid more than 120 dues ahead of the calendar: past that, a typo. In
   // another unit a link is one payment.
   const ceiling = lateCount + MAX_INSTALLMENTS;
   const paidCount = unit ? Math.min(mine.size, count ?? ceiling)
@@ -364,7 +383,7 @@ export function installmentProgress(
   let older = 0;
   for (const [ref, link] of mine) if (!held.has(ref)) older += link.rial;
   // A payment for the first installment is one made after the one before it would have fallen due.
-  const after = jalaliMonthsAfter(plan.startsOn, -1);
+  const after = installmentDueOn(plan, -1);
   return {
     plan,
     count,
@@ -395,14 +414,19 @@ export function installmentProgress(
  * (Installments.kt editedInstallment). The same id, so every link stays. [count] is the whole plan's
  * from its first due, or NO_END. With any payment [linked] the first due stays and [dayOfMonth] is
  * not read; with none it moves within its own month. Fewer payments than are linked is refused.
+ *
+ * A bill's [cycle] is held by its links as the first due is: five payments of a monthly bill read as
+ * five years of a yearly one. With none, a bill that is not monthly takes the [firstDue] she typed.
  */
 export function editedInstallment(
   plan: Goal, linked: number, nameFa: string, paymentRial: number, count: number, dayOfMonth: number, now: number,
   mineId = '', unitId = '', unitAmount = 0, rateBp: number | null = null,
+  cycle: BillCycle = cycleOf(plan), firstDue: number | null = null,
 ): Goal | null {
   if ((count !== NO_END && count < linked) || !Number.isInteger(dayOfMonth) || dayOfMonth < 1 || dayOfMonth > 31) return null;
-  const made = newInstallment(plan.id, nameFa, paymentRial, count, dayOfMonth, now, mineId, editedFirstDue(plan, linked, dayOfMonth),
-    unitId, unitAmount, rateBp);
+  const made = newInstallment(plan.id, nameFa, paymentRial, count, dayOfMonth, now, mineId,
+    linked === 0 && firstDue != null ? firstDue : editedFirstDue(plan, linked, dayOfMonth),
+    unitId, unitAmount, rateBp, linked > 0 ? cycleOf(plan) : cycle);
   return made && { ...made, createdAt: plan.createdAt, ownerMemberId: plan.ownerMemberId };
 }
 
@@ -413,8 +437,13 @@ export function editedFirstDue(plan: Goal, linked: number, dayOfMonth: number): 
   return jalaliDay(start.year, start.month, Math.min(dayOfMonth, jalaliMonthLength(start.year, start.month)));
 }
 
-/** Under the day once a payment is linked: why it no longer moves. */
-export const INSTALLMENT_FIRST_LOCKED_FA = 'چون پرداخت بهش وصل کردی، اولین سررسید دیگه عوض نمی‌شه؛ پرداخت‌ها از همین تاریخ شمرده می‌شن.';
+/** Under the day once a payment is linked: why it no longer moves — nor, on a bill, how often it comes. */
+export const installmentLockedFa = (bill: boolean): string =>
+  `چون پرداخت بهش وصل کردی، اولین سررسید${bill ? ' و فاصله‌ی سررسیدها' : ''} دیگه عوض نمی‌شه؛ پرداخت‌ها از همین تاریخ شمرده می‌شن.`;
+
+/** The dates a bill's answers imply, under them: the first, and that it comes back until she deletes it. */
+export const billDatesFa = (first: number, cycle: BillCycle): string =>
+  `اولین سررسید ${faDate(first)}، بعد ${BILL_CYCLES[cycle].each} همین روز تا وقتی پاکش کنی.`;
 
 /** «۳ پرداخت بهش وصل کردی؛ کمتر از ۳ قسط نمی‌شه.» — a count below what is linked, refused. */
 export const installmentBelowLinkedFa = (linked: number): string =>
@@ -624,7 +653,7 @@ export function installmentSummary(installments: InstallmentProgress[], today: n
   let paid = 0;
   for (const p of plans) {
     const index = installmentIndexIn(p.plan, today);
-    if (p.count == null || index < 0 || index >= p.count) continue;
+    if (p.count == null || index == null || index >= p.count) continue;
     due++;
     if (p.paidCount > index) paid++;
   }
@@ -641,7 +670,8 @@ export function installmentSummary(installments: InstallmentProgress[], today: n
 /**
  * What her bills still want this month, between them: each one's payment for this month less what
  * her links already cover of it. Null under two bills (one bill's card already says it) and when
- * nothing is left. Months gone by unpaid are not in it; a bill behind says those on its card.
+ * nothing is left. Months gone by unpaid are not in it; a bill behind says those on its card — nor is
+ * a yearly bill in the eleven months it does not fall due.
  */
 export function billsLeftThisMonth(installments: InstallmentProgress[], today: number): number | null {
   const bills = installments.filter((p) => isBill(p.plan));
@@ -649,7 +679,7 @@ export function billsLeftThisMonth(installments: InstallmentProgress[], today: n
   let left = 0;
   for (const p of bills) {
     const index = installmentIndexIn(p.plan, today);
-    if (index < 0) continue;
+    if (index == null) continue;
     // A bill in another unit counts at today's rate, and one with no rate not at all.
     if (inUnit(p.plan)) left += p.paidCount > index ? 0 : p.paymentRial ?? 0;
     else left += Math.min(Math.max(p.plan.targetRial * (index + 1) - p.paidRial, 0), p.plan.targetRial);
@@ -775,7 +805,7 @@ export function installmentUpcoming(progress: InstallmentProgress, today: number
 export function installmentUpcomingIndex(progress: InstallmentProgress, today: number): number | null {
   const last = progress.count ?? Infinity;
   let i = progress.paidCount;
-  // Ends for a bill too: the due days only move forward, a month a step.
+  // Ends for a bill too: the due days only move forward, a cycle a step.
   while (i < last && installmentDueOn(progress.plan, i) < today) i++;
   return i < last ? i : null;
 }
@@ -840,17 +870,25 @@ export function installmentReminderFa(days: number): string {
 /**
  * The card's one line, and whether it is said out loud. Behind is a figure and a fact, and only
  * once a due day has passed: on the day itself she can still pay it. A bill says this month's,
- * paid or not, and the date that matters next — there is no «قسط سوم» of a rent.
+ * paid or not, and the date that matters next — there is no «قسط سوم» of a rent. One that is not
+ * monthly has no «this month» most months, so it says only its next date.
  */
 export function installmentNoteFa(progress: InstallmentProgress, today: number = tehranToday()): [text: string, loud: boolean] | null {
   if (isBill(progress.plan)) {
     const index = installmentIndexIn(progress.plan, today);
     const next = progress.nextDue ?? progress.plan.startsOn;
+    if (cycleOf(progress.plan) !== 'MONTH') {
+      if (progress.behind) {
+        return [`${installmentAmountFa(progress.plan, progress.overdueCount, progress.overdueRial)} از سررسیدهای گذشته هنوز پرداخت نشده.`, true];
+      }
+      if (next === today) return ['سررسیدش امروزه.', false];
+      return [`${progress.paidCount === 0 ? 'اولین سررسید' : 'سررسید بعدی'}: ${faDate(next)}`, false];
+    }
     if (progress.behind) {
       return [`${installmentAmountFa(progress.plan, progress.overdueCount, progress.overdueRial)} از ماه‌هایی که سررسیدشون گذشته، ` +
         'هنوز پرداخت نشده.', true];
     }
-    if (index < 0) return [`اولین سررسید: ${faDate(progress.plan.startsOn)}`, false];
+    if (index == null) return [`اولین سررسید: ${faDate(progress.plan.startsOn)}`, false];
     if (progress.paidCount > index) return [`این ماه پرداخت شده، بعدی ${faDate(next)}.`, false];
     if (next === today) return ['سررسید این ماه امروزه.', false];
     return [`این ماه هنوز پرداخت نشده، سررسید ${faDate(next)}.`, false];
@@ -866,10 +904,11 @@ export function installmentNoteFa(progress: InstallmentProgress, today: number =
   return null;
 }
 
-/** «ماهی ۴٫۵ میلیون تومان • ۳ از ۲۴ قسط» — a plan in one line; a bill, its day: «… • پنجم هر ماه». */
+/** «ماهی ۴٫۵ میلیون تومان • ۳ از ۲۴ قسط» — a plan in one line; a bill, its day: «… • پنجم هر ماه», or its next date when not monthly. */
 export function installmentLineFa(plan: InstallmentProgress): string {
   return `${installmentMonthlyFa(plan)} • ` +
-    (plan.count == null ? `${faOrdinal(jalaliOf(plan.plan.startsOn).day)} هر ماه`
+    (plan.count == null ? (cycleOf(plan.plan) === 'MONTH' ? `${faOrdinal(jalaliOf(plan.plan.startsOn).day)} هر ماه`
+      : `سررسید ${faDate(plan.nextDue ?? plan.plan.startsOn)}`)
       : `${faNumber(plan.paidCount)} از ${faNumber(plan.count)} قسط`);
 }
 

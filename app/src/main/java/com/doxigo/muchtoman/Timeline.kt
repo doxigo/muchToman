@@ -466,6 +466,11 @@ fun TimelineScreen(
     val visible = remember(index, lens, catFilter, query, member, account) {
         index.rows(lens, catFilter, query, member?.id.orEmpty(), account?.id.orEmpty())
     }
+    // What the narrowing adds up to. A side of the ledger alone is not one: دخل و خرج has that figure.
+    val narrowing = query.isNotBlank() || catFilter.isNotEmpty() || member != null || account != null
+    val found = remember(visible, narrowing, today, moneyUnit, fullAmounts) {
+        if (narrowing) foundTotalFa(visible, today) else null
+    }
     val grouped = remember(visible) { visible.groupBy { it.txn.day }.toSortedMap(compareByDescending { it }) }
     val waiting = ledger.review.size
 
@@ -637,6 +642,15 @@ fun TimelineScreen(
             if (catFilter.isNotEmpty()) {
                 val names = filterOptions.filter { it.first in catFilter }.map { it.second }
                 NarrowedLine("فقط ${names.joinToString("، ")}") { catFilter = emptyList() }
+            }
+            found?.let {
+                Text(
+                    it,
+                    fontSize = 13.sp,
+                    lineHeight = 22.sp,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.padding(start = Space.xl, end = Space.xl, bottom = Space.s),
+                )
             }
 
             if (visible.isEmpty()) {
@@ -1514,7 +1528,7 @@ fun TransactionScreen(
      */
     onInstallmentPayment: ((LedgerEntry, String?) -> Unit)? = null,
     /** A plan made from this payment, which becomes its first installment. */
-    onCreateInstallment: ((LedgerEntry, String, Long, Int, Int?) -> Unit)? = null,
+    onCreateInstallment: ((LedgerEntry, String, Long, Int, Int?, BillCycle) -> Unit)? = null,
     /** Everyone in طلب و بدهی, for the «قرض» section and [LoanLinkSheet]. */
     loanViews: List<LoanView> = emptyList(),
     loanLinks: Map<String, LoanLink> = emptyMap(),
@@ -1747,7 +1761,7 @@ fun TransactionScreen(
             entry = entry,
             installments = installments,
             onLink = { onInstallmentPayment(entry, it) },
-            onCreate = { name, payment, count, rate -> onCreateInstallment(entry, name, payment, count, rate) },
+            onCreate = { name, payment, count, rate, cycle -> onCreateInstallment(entry, name, payment, count, rate, cycle) },
             onDismiss = { linking = false },
         )
     }
@@ -2411,7 +2425,7 @@ fun ReviewDeck(
     onNote: ((LedgerEntry, String) -> Unit)? = null,
     /** The two ends of the link a قسط و وام filing offers — see [InstallmentLinkSheet]. */
     onInstallmentPayment: ((LedgerEntry, String?) -> Unit)? = null,
-    onCreateInstallment: ((LedgerEntry, String, Long, Int, Int?) -> Unit)? = null,
+    onCreateInstallment: ((LedgerEntry, String, Long, Int, Int?, BillCycle) -> Unit)? = null,
     /** The «به کی دادی؟» a قرض filing raises — see [LoanLinkSheet]. */
     loanViews: List<LoanView> = emptyList(),
     loanType: (String) -> AssetType = { resolveType(it, emptyList()) },
@@ -2680,7 +2694,7 @@ fun ReviewDeck(
             entry = paid,
             installments = ledger.installments,
             onLink = { onInstallmentPayment(paid, it) },
-            onCreate = { name, payment, count, rate -> onCreateInstallment(paid, name, payment, count, rate) },
+            onCreate = { name, payment, count, rate, cycle -> onCreateInstallment(paid, name, payment, count, rate, cycle) },
             onDismiss = { linking = null },
         )
     }

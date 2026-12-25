@@ -10,7 +10,7 @@ import {
   BUDGET_TOTAL_FA, BudgetLevel, budgetAlertBody, budgetAlertTitle, budgetConflicts, budgetNews, budgetsOf, ownerNameOf,
 } from './budget';
 import type { BudgetMark, BudgetPeriod, BudgetProgress } from './budget';
-import { chequeNews, chequeReminderBody, chequeReminderTitle, chequeWarningFa, newCheque, openCheques } from './cheques';
+import { chequeNews, chequeReminderBody, chequeReminderTitle, chequeWarningFa, newCheque, isCheque, openCheques } from './cheques';
 import { currentEffective, rateSeries } from './data';
 import { ledger, mineId } from './derived';
 import { faNumber } from './format';
@@ -20,7 +20,7 @@ import {
   editedInstallment, encodeInstallmentLink, installmentLinks, installmentNews, installmentProgress, installmentPublicTitle,
   installmentReminderBody, installmentReminderTitle, installmentsByDue, isBill, newInstallment,
 } from './installments';
-import type { InstallmentProgress } from './installments';
+import type { BillCycle, InstallmentProgress } from './installments';
 import { jalaliMonthStart, jalaliOf, tehranDay, tehranDayStart } from './jalali';
 import type { Category, Decision, Goal, LedgerEntry, Prefs } from './model';
 import { addManualTxn } from './ledger';
@@ -39,9 +39,11 @@ export interface Plans {
   budgets: BudgetProgress[];
   /** Installment plans, in the order she added them. */
   installments: InstallmentProgress[];
-  /** Cheques not yet passed, soonest first (cheques.ts). */
+  /** The cheques she wrote and that have not passed, soonest first: what she owes (cheques.ts). */
   cheques: Goal[];
-  /** The ones she said «پاس شد» on — only the dues calendar reads them, for the months they fell due in. */
+  /** The ones she was given, not yet passed. Apart from [cheques], so no sum of what she owes can hold one. */
+  receivedCheques: Goal[];
+  /** Both kinds, once she said «پاس شد» on — only the dues calendar reads them, for the months they fell due in. */
   passedCheques: Goal[];
   /** ref → her «ارزش داشت؟» answer. */
   worthIt: Map<string, string>;
@@ -91,7 +93,8 @@ export function plansOf({
     installments: installmentsByDue(active.filter((g) => g.kind === GoalKind.INSTALLMENT)
       .map((g) => installmentProgress(g, links, entries, today, mineId, rates))),
     cheques: openCheques(active),
-    passedCheques: active.filter((g) => g.kind === GoalKind.CHEQUE && g.endsOn != null),
+    receivedCheques: openCheques(active, GoalKind.CHEQUE_IN),
+    passedCheques: active.filter((g) => isCheque(g) && g.endsOn != null),
     worthIt: worthItAnswers(decisions),
   };
 }
@@ -274,9 +277,11 @@ export function addInstallment(
   unitId = '', unitAmount = 0,
   /** The yearly rate in basis points; null for none. */
   rateBp: number | null = null,
+  /** How often a bill falls due, and the first date she typed for one that is not monthly. */
+  cycle: BillCycle = 'MONTH', firstDue: number | null = null,
 ): void {
   const now = Date.now();
-  const plan = newInstallment(uuid7(now), name, paymentRial, count, dayOfMonth, now, mineId(), null, unitId, unitAmount, rateBp);
+  const plan = newInstallment(uuid7(now), name, paymentRial, count, dayOfMonth, now, mineId(), firstDue, unitId, unitAmount, rateBp, cycle);
   if (plan) put('goals', plan);
 }
 
@@ -287,12 +292,13 @@ export function addInstallment(
  */
 export function editInstallment(
   id: string, name: string, paymentRial: number, count: number, dayOfMonth: number,
-  unitId: string, unitAmount: number, rateBp: number | null,
+  unitId: string, unitAmount: number, rateBp: number | null, cycle?: BillCycle, firstDue: number | null = null,
 ): void {
   const plan = liveGoal(id);
   if (!plan || plan.kind !== GoalKind.INSTALLMENT) return;
   const linked = installmentLinks(rows('decisions'), [plan]).size;
-  const next = editedInstallment(plan, linked, name, paymentRial, count, dayOfMonth, Date.now(), mineId(), unitId, unitAmount, rateBp);
+  const next = editedInstallment(plan, linked, name, paymentRial, count, dayOfMonth, Date.now(), mineId(), unitId, unitAmount, rateBp,
+    cycle, firstDue);
   if (next) put('goals', next);
 }
 
@@ -304,12 +310,12 @@ export function setInstallmentPayment(entry: LedgerEntry, planId: string | null)
 // ─────────────────────────── cheques ───────────────────────────
 
 /**
- * A cheque she has written, or with [id] one she is correcting (AppVm.kt saveCheque).
+ * A cheque she has written or was given, or with [id] one she is correcting (AppVm.kt saveCheque).
  * Private like a plan. A moved date is a new date to remind her of: the mark is the date.
  */
-export function saveCheque(id: string | null, name: string, amountRial: number, due: number, bank: string): void {
+export function saveCheque(id: string | null, name: string, amountRial: number, due: number, bank: string, received = false): void {
   const now = Date.now();
-  const made = newCheque(id ?? uuid7(now), name, amountRial, due, bank, now, mineId());
+  const made = newCheque(id ?? uuid7(now), name, amountRial, due, bank, now, mineId(), received);
   const old = id != null ? liveGoal(id) : null;
   // A passed cheque corrected from the dues calendar stays passed.
   if (made) put('goals', old ? { ...made, createdAt: old.createdAt, endsOn: old.endsOn } : made);
@@ -326,9 +332,10 @@ export function setChequePassed(id: string, passed: boolean): void {
  * A plan made from the payment she just filed, that payment linked as its first installment —
  * one write, so the plan never shows without the payment that prompted it.
  */
-export function addInstallmentFrom(entry: LedgerEntry, name: string, paymentRial: number, count: number, rateBp: number | null = null): void {
+export function addInstallmentFrom(entry: LedgerEntry, name: string, paymentRial: number, count: number, rateBp: number | null = null,
+  cycle: BillCycle = 'MONTH'): void {
   const now = Date.now();
-  const plan = newInstallment(uuid7(now), name, paymentRial, count, jalaliOf(entry.txn.day).day, now, mineId(), entry.txn.day, '', 0, rateBp);
+  const plan = newInstallment(uuid7(now), name, paymentRial, count, jalaliOf(entry.txn.day).day, now, mineId(), entry.txn.day, '', 0, rateBp, cycle);
   if (!plan) return;
   batch(() => {
     put('goals', plan);
@@ -561,26 +568,27 @@ export async function announce(entries: LedgerEntry[], kept: LedgerEntry[], goal
     // Gone when its day is: a «فرداست» still standing the day after is wrong.
     pending.push(closeNote(installmentTag(plan.plan.id), (data) => ((data as { due?: number } | null)?.due ?? today) < today));
   }
-  for (const cheque of plans.cheques) {
+  const open = [...plans.cheques, ...plans.receivedCheques];
+  for (const cheque of open) {
     pending.push(closeNote(chequeTag(cheque.id), (data) => ((data as { due?: number } | null)?.due ?? today) < today));
   }
   const days = pref('installmentReminder');
-  if (days >= 0 && (plans.installments.length || plans.cheques.length) && canNotify()) {
+  if (days >= 0 && (plans.installments.length || open.length) && canNotify()) {
     const said = pref('installmentMarks');
     const reminders = installmentNews(plans.installments, days, said, now);
     // One map for both, as on the phone: each news keeps only its own ids.
-    const cheques = chequeNews(plans.cheques, days, said, now);
+    const cheques = chequeNews(open, days, said, now);
     // Read only when there is something to say: the ledger is the one figure the warning needs.
     const accounts = cheques.due.length ? ledger().bankAccounts : [];
     // With the summary on, only a cheque its account cannot cover speaks on its own, and only it
     // is marked (Notify.kt announceInstallments).
-    const bounces = summary ? cheques.due.filter((c) => chequeWarningFa(c, plans.cheques, accounts, today, days) != null) : cheques.due;
+    const bounces = summary ? cheques.due.filter((c) => chequeWarningFa(c, open, accounts, today, days) != null) : cheques.due;
     const marks = summary ? { ...said, ...Object.fromEntries(bounces.map((c) => [c.id, c.startsOn])) } : { ...reminders.marks, ...cheques.marks };
     if (!same(marks, said)) setPref('installmentMarks', marks);
     for (const cheque of bounces) {
       pending.push(showNote(
         chequeReminderTitle(cheque, today),
-        chequeReminderBody(cheque, plans.cheques, accounts, today, days),
+        chequeReminderBody(cheque, open, accounts, today, days),
         CHEQUE_PUBLIC_TITLE,
         chequeTag(cheque.id),
         { ...OPEN_BUDGET, due: cheque.startsOn },
@@ -610,7 +618,7 @@ export async function announce(entries: LedgerEntry[], kept: LedgerEntry[], goal
       if (!same(news.marks, budgetMarks())) setBudgetMarks(news.marks);
       setPref('summaryDay', today);
     });
-    const lines = dailySummaryLines(plans.installments, plans.cheques, news.alerts, ledger().bankAccounts, days, today);
+    const lines = dailySummaryLines(plans.installments, open, news.alerts, ledger().bankAccounts, days, today);
     if (lines.length) {
       // The voice of whatever has one: a debt's payment, else a budget. None for a bill or a cheque.
       const plan = plans.installments.find((p) => !isBill(p.plan) && summaryDue(p, days, today) != null);

@@ -136,4 +136,45 @@ class ChequesTest {
         assertEquals(chequeWarningFa(later, cheques, listOf(mellat), due - 2, 10), warned)
         assertTrue(warned != null)
     }
+
+    /** ۴۰ میلیون تومان from علی, on the same day as [cheque]'s. */
+    private fun given(name: String = "علی", bank: String = "MELLAT", day: Long = due) =
+        newCheque("given", name, 400_000_000, day, bank, now = 0, received = true)!!
+
+    @Test
+    fun `a received cheque says so in words, and needs no bank`() {
+        assertEquals("چک دریافتی «علی»", chequeTitleFa(given()))
+        assertEquals("چک دریافتی", chequeTitleFa(given(name = " ")))
+        assertEquals("سررسید چک دریافتی «علی» فرداست", chequeReminderTitle(given(), due - 1))
+        assertEquals("۴۰ میلیون تومان به بانک ملت", chequeLineFa(given()))
+        val unsaid = given(bank = "")
+        assertNull(unsaid.categoryId)
+        assertEquals("۴۰ میلیون تومان", chequeLineFa(unsaid))
+        assertNull(chequeBankFa(unsaid.categoryId, received = true))
+        // One she writes still has to name its account.
+        assertNull(newCheque("x", "اجاره", 1_000, due, "", now = 0))
+    }
+
+    @Test
+    fun `a received cheque warns of no balance and never counts against one`() {
+        val hers = cheque(rial = 300_000_000)
+        val open = listOf(given(), hers)
+        assertNull(chequeWarningFa(given(), open, emptyList(), due, daysBefore = 1))
+        // The account holds hers exactly; ۴۰ million coming in is not ۴۰ million more to cover.
+        assertNull(chequeWarningFa(hers, open, listOf(mellat), due, daysBefore = 1))
+        // On home and in the reminder it stands with the rest, its own words on it.
+        val soon = dueSoon(listOf(hers, given(bank = "")), emptyList(), listOf(mellat), due, daysBefore = 1)
+        assertEquals(listOf("اجاره", "چک دریافتی «علی»"), soon.map { it.title })
+        // Blank, not null: a cheque with no bank said, never a plan.
+        assertEquals(listOf("MELLAT", ""), soon.map { it.bank })
+        assertEquals(listOf("given"), chequeNews(listOf(given()), 1, emptyMap(), tehranDayStart(due - 1) + 10 * 3_600_000L).first.map { it.id })
+    }
+
+    @Test
+    fun `what she owes never holds a received cheque`() {
+        val goals = listOf(given(), cheque())
+        assertEquals(listOf("rent"), openCheques(goals).map { it.id })
+        assertEquals(listOf("given"), openCheques(goals, GoalKind.CHEQUE_IN).map { it.id })
+        assertTrue(openCheques(listOf(given().copy(endsOn = due)), GoalKind.CHEQUE_IN).isEmpty())
+    }
 }

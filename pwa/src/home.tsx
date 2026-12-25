@@ -39,7 +39,7 @@ import type { BudgetProgress } from './budget';
 import { chequeWhenFa, dueSoon } from './cheques';
 import type { DueItem } from './cheques';
 import { duesHomeFa, duesKeyFa, duesMonth } from './duesCalendar';
-import { MonthGrid, toneOf } from './duesCalendarUi';
+import { DueMark, MonthGrid, toneOf } from './duesCalendarUi';
 import type { DuesMonth } from './duesCalendar';
 import { BankLogo } from './logos';
 import { buildStory, monthSplit, monthSplitFa, reportMonthOf } from './reports';
@@ -318,12 +318,13 @@ function TabSections({ view, total, effective, list, coins }: {
     accounts: view.bankAccounts,
   }), [view, plans, reportExcluded, installmentDays]);
   // آینده's next two weeks — or the reminder's own window, where she has set a longer one.
-  const due = useMemo(() => dueSoon(plans.cheques, plans.installments, view.bankAccounts, tehranDay(Date.now()),
+  const due = useMemo(() => dueSoon([...plans.cheques, ...plans.receivedCheques], plans.installments, view.bankAccounts, tehranDay(Date.now()),
     installmentDays, Math.max(14, installmentDays)), [plans, view, installmentDays]);
   // This month in the dues calendar, for خانه's card of it — null with nothing falling due in it.
   const duesNow = useMemo(() => {
     const today = tehranDay(Date.now());
-    const month = duesMonth(reportMonthOf(today), plans.installments, [...plans.cheques, ...plans.passedCheques], today,
+    const month = duesMonth(reportMonthOf(today), plans.installments,
+      [...plans.cheques, ...plans.receivedCheques, ...plans.passedCheques], today,
       Math.max(14, installmentDays));
     return month.dues.length ? month : null;
   }, [plans, installmentDays]);
@@ -455,7 +456,7 @@ function DueRow({ item, today }: { item: DueItem; today: number }) {
   const when = chequeWhenFa(item.day, today);
   return (
     <button type="button" class="due-row" onClick={() => openFuture('future-dues')}>
-      {item.bank ? <BankLogo bank={item.bank} size={36} /> : <span class="due-mark"><CategoryIcon glyph="INSTALMENT" size={20} /></span>}
+      <DueMark bank={item.bank} />
       <span class="grow due-text">
         <span class="due-title ellipsis">{item.title}</span>
         <span class={`due-line${item.warning ? ' warned' : late ? ' late' : ''}`}>{item.warning ?? when}</span>

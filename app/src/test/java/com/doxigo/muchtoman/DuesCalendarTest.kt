@@ -226,4 +226,26 @@ class DuesCalendarTest {
             assertEquals(listOf("پرداخت شد", "فردا", "بعدی"), rows.map { it.word })
         }
     }
+
+    @Test
+    fun `a received cheque has its day, and is in none of what she pays`() {
+        val today = jalaliDay(1405, 9, 1)
+        val given = newCheque("given", "علی", 400_000_000, jalaliDay(1405, 9, 10), "", now = 0, received = true)!!
+        val both = duesMonth(azar, emptyList(), listOf(cheque(jalaliDay(1405, 9, 5), passed = true), given), today, soonDays = 14)
+        assertEquals(listOf("اجاره", "چک دریافتی «علی»"), both.dues.map { it.title })
+        assertEquals(500_000_000L, both.totalRial)
+        assertEquals("۱ از ۱ تا پرداخت شده.", duesPaidFa(both))
+        assertEquals("۱ چک دریافتی، ۴۰ میلیون تومان؛ تو جمع بالا نیست.", duesReceivedFa(both))
+        assertEquals("این ماه ۱ سررسید داری، ۱ تا پرداخت شده، ۱ چک دریافتی", duesHomeFa(both))
+        assertEquals("۱۰ آذر، ۱ چک دریافتی، ۹ روز مونده", duesDayFa(given.startsOn, both.dues.drop(1), today))
+
+        // Alone in its month: no total to be missing from, and nothing of hers to count.
+        val alone = duesMonth(azar, emptyList(), listOf(given.copy(endsOn = given.startsOn)), today, soonDays = 14)
+        assertNull(alone.totalRial)
+        assertEquals(0, alone.paid)
+        assertEquals("پاس شده", dueStateFa(alone.dues.single(), today))
+        assertEquals("۱ چک دریافتی، ۴۰ میلیون تومان.", duesReceivedFa(alone))
+        assertEquals("این ماه ۱ چک دریافتی داری", duesHomeFa(alone))
+        assertNull(duesReceivedFa(duesMonth(azar, emptyList(), listOf(cheque(jalaliDay(1405, 9, 5))), today, soonDays = 14)))
+    }
 }

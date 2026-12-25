@@ -86,12 +86,17 @@ Sample data, live rates.
   Cash payments go into the ledger by hand and are linked the same way. Rent, the internet or a
   phone bill is the same plan with no end: due on the same day every month, its card says whether
   this month's is paid, when the next one falls due, and how much is behind once a date has passed.
+  A bill can also fall due every three months or once a year — a building charge, car insurance — and
+  then it is in the month it falls due and in no other.
 - **Cheques you have written, checked against the account before the date.** A cheque is its amount,
   the date on it, and the bank account it draws on. As the date nears (the installment reminder's
   window), the card says in words when that account's balance, read from the bank's messages, will
   not cover it — «تو حساب ملت ۳۰ میلیون تومان هست؛ ۲۰٬۰۰۰٬۰۰۰ تومان کمه.» — counting the cheques due
   earlier on the same account, and it says when it does not know the balance rather than assuming
   nothing is there. One tap on «پاس شد» clears it. The reminder comes with the installment ones.
+- **Cheques you were given, on the same calendar.** The amount, the date and, if you like, who it is
+  from and which account it goes into. It is reminded of like the rest and always says «چک دریافتی»,
+  and it is in no total until the money is in your account.
 - **Notifications with a voice, witty by default.** Budget warnings and installment reminders keep
   the plain facts in the title and the figures, and carry one line on top: witty out of the box
   («آروم‌تر برون، بودجه پشت سرت نفس‌نفس می‌زنه.»), a roast if you pick بی‌تعارف in Settings
@@ -139,7 +144,8 @@ Sample data, live rates.
   not encrypted, and the page says so.
 - **Ledger health.** Settings show retained history, record counts and the last ingestion.
 - **Search the ledger.** By merchant, note, category, or amount — in Persian, Arabic, or Latin
-  digits, it does not matter.
+  digits, it does not matter. Above the rows it finds, it says what they add up to, spending and
+  income apart and transfers left out; the same line follows a category or an account.
 - **Offline-tolerant.** The last good rates are cached on the phone.
 - **Missing rates are never zero.** An asset with no price is left out of the total and named
   in a note, and any rate can be overridden by hand.
@@ -306,7 +312,7 @@ costs the alerts and nothing else: the Future tab shows the same figures either 
 badge on Ledger counts the same backlog.
 
 Installment plans, and which transactions paid them, stay on the phone, and so do the cheques you
-have written. They are never part of the family sync. The same goes for loans: who owes whom, and which transactions they were.
+have written or were given. They are never part of the family sync. The same goes for loans: who owes whom, and which transactions they were.
 
 Wallet tracking is opt-in: when enabled, the public address is sent through the configured
 Worker to a public blockchain RPC or indexer. The app never asks for a recovery phrase or private

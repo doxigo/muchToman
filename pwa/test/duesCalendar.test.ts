@@ -2,7 +2,8 @@
 import { describe, expect, it } from 'vitest';
 import { newCheque } from '../src/cheques';
 import {
-  duesBounds, duesDayFa, duesDoorFa, duesEmptyFa, duesHomeFa, duesKeyFa, duesMonth, duesPaidFa, dueStateFa, installmentWindow,
+  duesBounds, duesDayFa, duesDoorFa, duesEmptyFa, duesHomeFa, duesKeyFa, duesMonth, duesPaidFa, duesReceivedFa, dueStateFa,
+  installmentWindow,
 } from '../src/duesCalendar';
 import type { DueState, WindowPayment } from '../src/duesCalendar';
 import { GoalKind, GoalPeriod } from '../src/goals';
@@ -206,5 +207,27 @@ describe('dues calendar', () => {
       expect(rows.map((r) => r.index)).toEqual([1, 2, 3]);
       expect(rows.map((r) => r.word)).toEqual(['پرداخت شد', 'فردا', 'بعدی']);
     }
+  });
+});
+
+describe('a received cheque in the calendar', () => {
+  it('has its day, and is in none of what she pays', () => {
+    const today = jalaliDay(1405, 9, 1);
+    const given = newCheque('given', 'علی', 400_000_000, jalaliDay(1405, 9, 10), '', 0, '', true)!;
+    const both = duesMonth(azar, [], [cheque(jalaliDay(1405, 9, 5), true), given], today, 14);
+    expect(both.dues.map((d) => d.title)).toEqual(['اجاره', 'چک دریافتی «علی»']);
+    expect(both.totalRial).toBe(500_000_000);
+    expect(duesPaidFa(both)).toBe('۱ از ۱ تا پرداخت شده.');
+    expect(duesReceivedFa(both)).toBe('۱ چک دریافتی، ۴۰ میلیون تومان؛ تو جمع بالا نیست.');
+    expect(duesHomeFa(both)).toBe('این ماه ۱ سررسید داری، ۱ تا پرداخت شده، ۱ چک دریافتی');
+    expect(duesDayFa(given.startsOn, both.dues.slice(1), today)).toBe('۱۰ آذر، ۱ چک دریافتی، ۹ روز مونده');
+
+    // Alone in its month: no total to be missing from, and nothing of hers to count.
+    const alone = duesMonth(azar, [], [{ ...given, endsOn: given.startsOn }], today, 14);
+    expect([alone.totalRial, alone.paid]).toEqual([null, 0]);
+    expect(dueStateFa(alone.dues[0], today)).toBe('پاس شده');
+    expect(duesReceivedFa(alone)).toBe('۱ چک دریافتی، ۴۰ میلیون تومان.');
+    expect(duesHomeFa(alone)).toBe('این ماه ۱ چک دریافتی داری');
+    expect(duesReceivedFa(duesMonth(azar, [], [cheque(jalaliDay(1405, 9, 5))], today, 14))).toBeNull();
   });
 });

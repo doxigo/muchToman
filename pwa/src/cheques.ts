@@ -1,5 +1,5 @@
 /**
- * Cheques.kt, one to one — «چک صیادی», cheques she has written.
+ * Cheques.kt, one to one — «چک صیادی», cheques she has written and ones she was given.
  *
  * A cheque is a `goal` row with `kind = cheque`: the amount in `targetRial`, the date on it in
  * `startsOn`, the bank it draws on (a Bank name, the key the bank accounts sheet folds its balance
@@ -8,7 +8,14 @@
  * goals table whole, so it carries cheques. Always private: `shared` is false, never synced.
  *
  * When the account cannot cover a cheque as its date nears, the card says so in words, with the
- * figure missing. ponytail: outgoing only, settled by her tap.
+ * figure missing.
+ *
+ * One she was given is the same row under its own kind, `cheque_in`: `nameFa` is who it is from, and
+ * `categoryId` the account it goes into, null when she did not say. It is reminded of and stands on the
+ * calendar as hers do, and is in no sum — a cheque can bounce, and the money shows in the account once
+ * it lands. So it never warns of a balance, and says «چک دریافتی» wherever it appears.
+ *
+ * ponytail: settled by her tap, and with no «برگشت خورد» for one that bounced.
  */
 import type { BankAccountView } from './derived';
 import { faCompact, faDate, faNumber, shownOf, tomanOf, moneyUnit } from './format';
@@ -23,11 +30,19 @@ import { MAX_PLAUSIBLE_RIAL, bankFa } from './sms';
 /** What the warning reads off an account — the bank accounts sheet's own rows. */
 export type ChequeAccount = Pick<BankAccountView, 'bank' | 'balanceRial' | 'anchored'> & { key?: string };
 
-/** A cheque she has just written, or null when the answers are not one. */
-export function newCheque(id: string, nameFa: string, amountRial: number, due: number, bank: string, now: number, mineId = ''): Goal | null {
-  if (amountRial <= 0 || amountRial > MAX_PLAUSIBLE_RIAL || bank.trim() === '') return null;
+/** A cheque either way — written or received. */
+export const isCheque = (goal: Goal): boolean => goal.kind === GoalKind.CHEQUE || isReceived(goal);
+
+/** A cheque she was given. */
+export const isReceived = (goal: Goal): boolean => goal.kind === GoalKind.CHEQUE_IN;
+
+/** A cheque she has just written, or was given ([received]), or null when the answers are not one: only hers must name a bank. */
+export function newCheque(id: string, nameFa: string, amountRial: number, due: number, bank: string, now: number, mineId = '',
+  received = false): Goal | null {
+  if (amountRial <= 0 || amountRial > MAX_PLAUSIBLE_RIAL || (bank.trim() === '' && !received)) return null;
   return {
-    id, nameFa: nameFa.trim().slice(0, 40), targetRial: amountRial, kind: GoalKind.CHEQUE, categoryId: bank,
+    id, nameFa: nameFa.trim().slice(0, 40), targetRial: amountRial,
+    kind: received ? GoalKind.CHEQUE_IN : GoalKind.CHEQUE, categoryId: bank.trim() === '' ? null : bank,
     period: GoalPeriod.ONCE, startsOn: due, endsOn: null, createdAt: now, updatedAt: now, deleted: false, shared: false,
     ownerMemberId: mineId, editedByMemberId: mineId,
   };
@@ -35,16 +50,28 @@ export function newCheque(id: string, nameFa: string, amountRial: number, due: n
 
 const bySooner = (a: Goal, b: Goal): number => a.startsOn - b.startsOn || a.createdAt - b.createdAt;
 
-/** The cheques still out there — not passed, not deleted — soonest first, ties in the order written. */
-export function openCheques(goals: readonly Goal[]): Goal[] {
-  return goals.filter((g) => g.kind === GoalKind.CHEQUE && !g.deleted && g.endsOn == null).sort(bySooner);
+/** Her cheques of one [kind] still out there — not passed, not deleted — soonest first, ties in the order written. */
+export function openCheques(goals: readonly Goal[], kind: Goal['kind'] = GoalKind.CHEQUE): Goal[] {
+  return goals.filter((g) => g.kind === kind && !g.deleted && g.endsOn == null).sort(bySooner);
 }
 
-/** The card's title: who it is for, or the bank when she left that blank. */
-export const chequeTitleFa = (cheque: Goal): string => cheque.nameFa.trim() || `چک ${bankFa(cheque.categoryId ?? '')}`;
+/**
+ * The card's title: who it is for, or the bank when she left that blank. A received one says what it is
+ * before whose it is — «چک دریافتی «علی»» — since a name alone reads as money she owes.
+ */
+export const chequeTitleFa = (cheque: Goal): string =>
+  (isReceived(cheque) ? chequeFa(cheque) : cheque.nameFa.trim() || `چک ${bankFa(cheque.categoryId ?? '')}`);
 
 /** The cheque inside a sentence: «چک «اجاره»», or «چک بانک ملت» with no name to quote. */
-const chequeFa = (cheque: Goal): string => (cheque.nameFa.trim() ? `چک «${cheque.nameFa}»` : chequeTitleFa(cheque));
+function chequeFa(cheque: Goal): string {
+  const word = isReceived(cheque) ? 'چک دریافتی' : 'چک';
+  if (cheque.nameFa.trim()) return `${word} «${cheque.nameFa}»`;
+  return isReceived(cheque) ? word : chequeTitleFa(cheque);
+}
+
+/** «از بانک ملت»; for a received one «به بانک ملت», or null when she did not say where it goes. */
+export const chequeBankFa = (bank: string | null | undefined, received: boolean): string | null =>
+  (!received ? `از ${bankFa(bank ?? '')}` : bank ? `به ${bankFa(bank)}` : null);
 
 /** «۳ روز مونده», «فردا», «امروز», «۲ روز گذشته» — the card's corner; «فردا» as home and the reminder say it. */
 export function chequeWhenFa(due: number, today: number): string {
@@ -56,14 +83,15 @@ export function chequeWhenFa(due: number, today: number): string {
 /**
  * The card's warning, or null while there is nothing to warn of: the date is further off than
  * [daysBefore] (never less than the day itself), or the account holds every open cheque on it up to
- * and including this one. Unknown — no account, or only a running sum — is said as unknown. What is
+ * and including this one, or it is one she was given, which draws on somebody else's. [open] can hold
+ * both kinds; only hers count against a balance. Unknown — no account, or only a running sum — is said as unknown. What is
  * needed or missing is said to the Toman: a shortfall read low is a cheque that still bounces.
  */
 export function chequeWarningFa(cheque: Goal, open: readonly Goal[], accounts: readonly ChequeAccount[], today: number, daysBefore: number): string | null {
-  if (cheque.startsOn - today > Math.max(daysBefore, 0)) return null;
+  if (isReceived(cheque) || cheque.startsOn - today > Math.max(daysBefore, 0)) return null;
   const bank = bankFa(cheque.categoryId ?? '');
   const need = cheque.targetRial + open
-    .filter((c) => c.id !== cheque.id && c.categoryId === cheque.categoryId && bySooner(c, cheque) < 0)
+    .filter((c) => c.id !== cheque.id && !isReceived(c) && c.categoryId === cheque.categoryId && bySooner(c, cheque) < 0)
     .reduce((sum, c) => sum + c.targetRial, 0);
   // A cheque names its bank, not which of its accounts: read against the first, which keeps the bank's name.
   const account = accounts.find((a) => (a.key ?? a.bank) === cheque.categoryId && a.anchored);
@@ -74,6 +102,9 @@ export function chequeWarningFa(cheque: Goal, open: readonly Goal[], accounts: r
     `${earlier}${faNumber(shownOf(tomanOf(need - account.balanceRial)))} ${moneyUnit()} کمه.`;
 }
 
+/** Under a received cheque's answers: that it is in no figure until the bank says the money came. */
+export const CHEQUE_RECEIVED_NOTE_FA = 'مبلغش تو جمع دارایی‌هات نیست تا به حسابت بشینه.';
+
 // ─────────────────────────── on home ───────────────────────────
 
 /** One thing آینده has falling due soon, as خانه's آینده section lists it (Cheques.kt DueItem). */
@@ -82,7 +113,7 @@ export interface DueItem {
   day: number;
   /** Null for a plan in another unit with no rate today: [units] is then the whole figure. */
   rial: number | null;
-  /** The bank a cheque draws on, for its logo; null for a plan's payment. */
+  /** The bank a cheque draws on or goes into, for its logo, blank when she did not say; null for a plan's payment. */
   bank: string | null;
   /** The sentence that needs her — a cheque its account cannot cover, a payment behind — or null. */
   warning: string | null;
@@ -99,7 +130,7 @@ export function dueSoon(cheques: readonly Goal[], installments: readonly Install
   today: number, daysBefore: number, days = 14): DueItem[] {
   const open = cheques.filter((c) => c.endsOn == null);
   const owed = open.filter((c) => c.startsOn <= today + days).map((c): DueItem => ({
-    title: chequeTitleFa(c), day: c.startsOn, rial: c.targetRial, bank: c.categoryId ?? null,
+    title: chequeTitleFa(c), day: c.startsOn, rial: c.targetRial, bank: c.categoryId ?? '',
     warning: chequeWarningFa(c, open, accounts, today, daysBefore),
   }));
   const payments = installments.flatMap((p): DueItem[] => {
@@ -160,9 +191,9 @@ export function chequeNews(open: readonly Goal[], daysBefore: number, said: Read
 export const chequeReminderTitle = (cheque: Goal, today: number): string =>
   `سررسید ${chequeFa(cheque)} ${installmentWhenFa(cheque.startsOn - today)}`;
 
-/** «۵۰ میلیون تومان از بانک ملت» — the cheque in one line. */
+/** «۵۰ میلیون تومان از بانک ملت» — the cheque in one line; a received one «… به بانک ملت», or the amount alone. */
 export const chequeLineFa = (cheque: Goal): string =>
-  `${faCompact(tomanOf(cheque.targetRial), 2)} ${moneyUnit()} از ${bankFa(cheque.categoryId ?? '')}`;
+  [`${faCompact(tomanOf(cheque.targetRial), 2)} ${moneyUnit()}`, chequeBankFa(cheque.categoryId, isReceived(cheque))].filter(Boolean).join(' ');
 
 /** The warning when there is one; otherwise how much, from where, and when. */
 export const chequeReminderBody = (cheque: Goal, open: readonly Goal[], accounts: readonly ChequeAccount[], today: number, daysBefore: number): string =>

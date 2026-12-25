@@ -32,8 +32,8 @@ export const FUTURE_GOALS_FA = 'هدف‌ها';
 
 /** What «+ تازه» offers, in the page's own order: what falls due, what she limits, what she is after, who owes whom. */
 export const FUTURE_CHOICES: readonly FutureChoice[] = [
-  { kind: 'INSTALLMENT', title: 'قسط یا خرج ثابت', glyph: 'INSTALMENT', sub: 'وام، اجاره، قبض؛ هر چی ماه‌به‌ماه می‌دی.' },
-  { kind: 'CHEQUE', title: 'چک', glyph: 'RECEIPT', sub: 'چکی که کشیدی؛ اگه حسابش کم باشه می‌گیم.' },
+  { kind: 'INSTALLMENT', title: 'قسط یا خرج ثابت', glyph: 'INSTALMENT', sub: 'وام، اجاره، قبض، بیمه؛ هر چی سر موعد می‌دی.' },
+  { kind: 'CHEQUE', title: 'چک', glyph: 'RECEIPT', sub: 'چکی که دادی یا گرفتی؛ اگه حساب چکت کم باشه می‌گیم.' },
   { kind: 'BUDGET', title: 'بودجه', glyph: 'PERCENT', sub: 'سقف کل خرجت یا یه دسته؛ نزدیکش خبرت می‌کنیم.' },
   { kind: 'GOAL', title: 'هدف', glyph: 'STAR', sub: 'مبلغی که می‌خوای تا یه روزی جمع کنی.' },
   { kind: 'WANTED', title: 'می‌خوام بخرم', glyph: 'TAG', sub: 'چیزی که می‌خوای بخری، با قیمت امروزش.' },

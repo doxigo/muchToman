@@ -167,12 +167,13 @@ fun BudgetScreen(
     installments: List<InstallmentProgress>,
     /**
      * Name, one payment in Rial, how many are left, the day of the month they fall due, the unit and
-     * the amount in it for a plan in dollars or gold (blank and 0 for Toman), and the yearly rate in
-     * basis points, null for none.
+     * the amount in it for a plan in dollars or gold (blank and 0 for Toman), the yearly rate in basis
+     * points, null for none, then how often a bill falls due and the first date typed for one that is
+     * not monthly, null otherwise.
      */
-    onAddInstallment: (String, Long, Int, Int, String, Double, Int?) -> Unit,
+    onAddInstallment: (String, Long, Int, Int, String, Double, Int?, BillCycle, Long?) -> Unit,
     /** Plan id, then [onAddInstallment]'s answers — the count the whole plan's. See [editedInstallment]. */
-    onEditInstallment: (String, String, Long, Int, Int, String, Double, Int?) -> Unit,
+    onEditInstallment: (String, String, Long, Int, Int, String, Double, Int?, BillCycle, Long?) -> Unit,
     /** What a plan, a goal or a cap can be stated in besides Toman — [installmentUnits] — and their rates. */
     installmentUnits: List<AssetType>,
     rates: Map<String, Double>,
@@ -180,14 +181,14 @@ fun BudgetScreen(
     onInstallmentPayment: (LedgerEntry, String?) -> Unit,
     /** The manual sheet, filled in for this plan's payment — see [InstallmentPaymentsSheet]. */
     payByHand: PayByHand,
-    /** Her open cheques, soonest first — see `Cheques.kt`. */
+    /** The cheques not yet passed, hers and received — see `Cheques.kt`. */
     cheques: List<Goal>,
     /** What the bank accounts sheet shows: the accounts a cheque can draw on, and is checked against. */
     bankAccounts: List<BankAccount>,
     /** The reminder's window from تنظیمات, which a cheque's warning keeps to. */
     reminderDays: Int,
-    /** A cheque, new with a null id or corrected: who for, the amount in Rial, its day, its bank. */
-    onSaveCheque: (String?, String, Long, Long, String) -> Unit,
+    /** A cheque, new with a null id or corrected: who for, the amount in Rial, its day, its bank, and whether she was given it. */
+    onSaveCheque: (String?, String, Long, Long, String, Boolean) -> Unit,
     onPassCheque: (String) -> Unit,
     /** A bank kept by hand and its balance in Toman, for a cheque with no account to draw on. */
     onAddBank: (String, Double) -> Unit,
@@ -486,9 +487,9 @@ fun BudgetScreen(
 
     if (addingInstallment) {
         InstallmentSheet(
-            onSave = { name, payment, count, day, unit, units, rate ->
+            onSave = { name, payment, count, day, unit, units, rate, cycle, first ->
                 addingInstallment = false
-                onAddInstallment(name, payment, count, day, unit, units, rate)
+                onAddInstallment(name, payment, count, day, unit, units, rate, cycle, first)
             },
             onDismiss = { addingInstallment = false },
             units = installmentUnits,
@@ -499,9 +500,9 @@ fun BudgetScreen(
     if (addingCheque) {
         ChequeSheet(
             accounts = bankAccounts,
-            onSave = { name, amount, due, bank ->
+            onSave = { name, amount, due, bank, received ->
                 addingCheque = false
-                onSaveCheque(null, name, amount, due, bank)
+                onSaveCheque(null, name, amount, due, bank, received)
             },
             onDismiss = { addingCheque = false },
             onAddBank = { addingCheque = false; addingBank = true },
@@ -520,9 +521,9 @@ fun BudgetScreen(
         ChequeSheet(
             accounts = bankAccounts,
             editing = cheque,
-            onSave = { name, amount, due, bank ->
+            onSave = { name, amount, due, bank, received ->
                 editingCheque = null
-                onSaveCheque(cheque.id, name, amount, due, bank)
+                onSaveCheque(cheque.id, name, amount, due, bank, received)
             },
             onDelete = {
                 editingCheque = null
@@ -553,10 +554,10 @@ fun BudgetScreen(
             editing = progress,
             units = installmentUnits,
             rates = rates,
-            onSave = { name, payment, count, day, unit, units, rate ->
+            onSave = { name, payment, count, day, unit, units, rate, cycle, first ->
                 editingInstallment = null
                 openInstallment = progress.plan.id
-                onEditInstallment(progress.plan.id, name, payment, count, day, unit, units, rate)
+                onEditInstallment(progress.plan.id, name, payment, count, day, unit, units, rate, cycle, first)
             },
             onDismiss = { editingInstallment = null; openInstallment = progress.plan.id },
         )
@@ -1282,7 +1283,8 @@ private fun InstallmentSummaryLines(summary: InstallmentSummary) {
  * the reminder's window — whether the account holds it, in words.
  *
  * It leads with the bank's logo where a budget leads with its category's disc: a cheque is the
- * account it draws on. The warning is the sentence in ink; the colour that confirms it is on the
+ * account it draws on. One she was given leads with the account it goes into, or a cheque's own mark when
+ * she did not say. The warning is the sentence in ink; the colour that confirms it is on the
  * countdown, which follows the date — amber, bold in error once the date has gone by uncovered.
  *
  * «پاس شد» sits on the card rather than in the sheet: it is the one thing she does with a cheque, and
@@ -1303,7 +1305,7 @@ private fun ChequeCard(
     val tone = if (late) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary
     BandCard(shape = shape, divided = divided, onOpen = onOpen) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            BankLogo(cheque.categoryId.orEmpty(), size = 36.dp)
+            DueMark(cheque.categoryId.orEmpty())
             Spacer(Modifier.width(Space.m))
             Column(Modifier.weight(1f).alignByBaseline()) {
                 Text(
@@ -1315,7 +1317,8 @@ private fun ChequeCard(
                 // figure's line belongs to «پاس شد». Toned, and bold, only while there is a warning.
                 Text(
                     buildAnnotatedString {
-                        append("از ${bankNameOf(cheque.categoryId.orEmpty())} • ${faDate(cheque.startsOn)}، ")
+                        chequeBankFa(cheque.categoryId, cheque.received)?.let { append("$it • ") }
+                        append("${faDate(cheque.startsOn)}، ")
                         withStyle(
                             if (warning != null) SpanStyle(color = tone, fontWeight = FontWeight.Bold) else SpanStyle(),
                         ) { append(chequeWhenFa(cheque.startsOn, today)) }
@@ -1958,7 +1961,8 @@ private fun GoalSheet(
  * A plan, in four answers: what for, how much each month, how many are left, and on which day — or,
  * for a bill, three, since a rent has no count to ask. The choice between the two leads the sheet
  * because it decides what the rest of it asks; the line under the day says what a bill means, that
- * it comes back every month until she deletes it.
+ * it comes back until she deletes it. A bill is also asked how often ([BillCycle]), and one that is
+ * not monthly its next date in the cheque's field, where a monthly one is asked the day.
  *
  * «چند قسط مونده؟» rather than the plan's full length, so a loan she is a year into is entered as
  * what is left of it — the app never saw the first year's payments and has nothing to link them to.
@@ -1979,9 +1983,10 @@ private fun GoalSheet(
 internal fun InstallmentSheet(
     /**
      * Name, one payment in Rial today, the count or [NO_END], the day, the unit (blank for Toman), the
-     * amount in it, and the yearly rate in basis points (null for none, always for a bill).
+     * amount in it, the yearly rate in basis points (null for none, always for a bill), how often it
+     * falls due, and the first date she typed when that is not monthly.
      */
-    onSave: (String, Long, Int, Int, String, Double, Int?) -> Unit,
+    onSave: (String, Long, Int, Int, String, Double, Int?, BillCycle, Long?) -> Unit,
     onDismiss: () -> Unit,
     /**
      * Set when the plan is made from a payment she has just filed: the amount starts as that
@@ -2015,7 +2020,15 @@ internal fun InstallmentSheet(
     var countText by rememberSaveable { mutableStateOf(plan?.let(::installmentCount)?.toString() ?: "") }
     var rateText by rememberSaveable { mutableStateOf(plan?.rateBp?.let { fieldNumber(it / 100.0) } ?: "") }
     var bill by rememberSaveable { mutableStateOf(plan?.isBill ?: false) }
+    var cycle by rememberSaveable { mutableStateOf(plan?.cycle ?: BillCycle.MONTH) }
     val firstDue = fromPayment?.txn?.day
+    // Once a payment is linked neither the first due nor the cycle moves, and the sheet says why.
+    val locked = plan != null && linked > 0
+    val every = if (bill) cycle else BillCycle.MONTH
+    // «دهمِ هر ماه» does not say which month, so a bill that is not monthly is asked its date.
+    val byDate = every != BillCycle.MONTH && firstDue == null && !locked
+    var dateDigits by rememberSaveable { mutableStateOf(plan?.let { chequeDateDigits(it.startsOn) } ?: "") }
+    val typedFirst = remember(dateDigits) { typedDeadline(dateDigits, today, plan?.startsOn) }.takeIf { byDate }
     // Today's day, because the likeliest moment to add a plan is the day a payment has just gone.
     var dayText by rememberSaveable { mutableStateOf(jalaliOf(plan?.startsOn ?: firstDue ?: today).day.toString()) }
     val unitAmount = remember(amount, unitType) { unitAmountOf(amount, unitType) }
@@ -2026,7 +2039,7 @@ internal fun InstallmentSheet(
     // Blank is no rate; anything else has to be one.
     val rateBp = remember(rateText) { rateBpOf(rateText) }
     val rateBad = !bill && rateText.isNotBlank() && rateBp == null
-    val dayOfMonth = remember(dayText) { wholeIn(dayText, 1..31) }
+    val dayOfMonth = if (byDate) typedFirst?.let { jalaliOf(it).day } else remember(dayText) { wholeIn(dayText, 1..31) }
     // Raised by a save tap that could not save, as in [BudgetSheet].
     var tried by remember { mutableStateOf(false) }
     val countBad = !bill && count == null && (tried || countText.isNotBlank())
@@ -2039,7 +2052,7 @@ internal fun InstallmentSheet(
         if (n == null || paymentRial == null || dayOfMonth == null || rateBad) return@let null
         val edited = editedInstallment(
             before.plan, linked, name.ifBlank { before.plan.nameFa }, paymentRial, n, dayOfMonth, System.currentTimeMillis(),
-            unitId = unitType?.id.orEmpty(), unitAmount = unitAmount ?: 0.0, rateBp = rate,
+            unitId = unitType?.id.orEmpty(), unitAmount = unitAmount ?: 0.0, rateBp = rate, cycle = every, firstDue = typedFirst,
         ) ?: return@let null
         installmentEditFa(before, installmentProgress(edited, before.links, before.payments, today, rates = rates))
     }
@@ -2050,7 +2063,7 @@ internal fun InstallmentSheet(
         shape = RoundedCornerShape(topStart = Radius.sheet, topEnd = Radius.sheet),
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         guard = guard,
-        dirty = changedSinceOpen(name, unit, amount, countText, rateText, bill, dayText),
+        dirty = changedSinceOpen(name, unit, amount, countText, rateText, bill, dayText, cycle, dateDigits),
     ) {
         Column(
             Modifier
@@ -2090,14 +2103,20 @@ internal fun InstallmentSheet(
             )
             if (bill) SuggestionStrip(billNameSuggestions(name), "نوشتن همین اسم") { name = it }
 
+            if (bill && !locked) {
+                SheetLabel("هر چند وقت یه بار؟")
+                ChipChoice(options = BillCycle.entries, selected = cycle, label = { it.fa }, onSelect = { cycle = it })
+            }
+
             val unitWord = unitType?.let(::installmentUnitWordFa) ?: moneyUnit
-            SheetLabel(if (bill) "هر ماه چقدره، به $unitWord" else "هر قسط چقدره، به $unitWord")
+            val each = if (bill) every.each else "هر قسط"
+            SheetLabel("$each چقدره، به $unitWord")
             if (offered.isNotEmpty()) UnitChoice(offered, unit) { unit = it }
             AmountField(
                 value = amount,
                 onValueChange = { amount = it },
-                label = if (bill) "مبلغ هر ماه" else "مبلغ هر قسط",
-                description = "${if (bill) "مبلغ هر ماه" else "مبلغ هر قسط"} به $unitWord",
+                label = "مبلغ $each",
+                description = "مبلغ $each به $unitWord",
                 error = when {
                     amount.isBlank() && tried -> "مبلغش رو بنویس."
                     amount.isNotBlank() && paymentRial == null -> "این عدد قابل خوندن نیست. فقط عدد وارد کن."
@@ -2149,8 +2168,26 @@ internal fun InstallmentSheet(
             }
 
             // Once a payment is linked the day is the first due's, and the line under the dates says why.
-            val locked = plan != null && linked > 0
-            if (firstDue == null && !locked) {
+            if (byDate) {
+                SheetLabel(if (plan != null) "اولین سررسیدش کِیه؟" else "سررسید بعدیش کِیه؟")
+                val dateError = when {
+                    typedFirst != null || (dateDigits.isEmpty() && !tried) -> null
+                    parseChequeDate(dateDigits) == null -> "تاریخ رو هشت‌رقمی بنویس، مثل ۱۴۰۵/۰۹/۱۵."
+                    else -> "این روز گذشته."
+                }
+                OutlinedTextField(
+                    value = dateDigits,
+                    onValueChange = { dateDigits = clockDigits(it).take(8) },
+                    label = { Text("مثلاً ۱۴۰۵/۰۹/۱۵") },
+                    singleLine = true,
+                    visualTransformation = ChequeDateMask,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    isError = dateError != null,
+                    supportingText = dateError?.let { ({ FieldError(it) }) },
+                    shape = RoundedCornerShape(Radius.field),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            } else if (firstDue == null && !locked) {
                 SheetLabel("چندمِ هر ماه سررسیده؟")
                 AmountField(
                     value = dayText,
@@ -2166,13 +2203,15 @@ internal fun InstallmentSheet(
             // The two dates the answers imply, so a wrong count or day is caught before it is saved.
             val first = when {
                 firstDue != null -> firstDue
+                byDate -> typedFirst
                 plan != null -> dayOfMonth?.let { editedFirstDue(plan, linked, it) }
                 else -> dayOfMonth?.let { firstInstallmentDue(it, today) }
             }
-            Text(
+            // A typed date that is not one says so in its own field.
+            if (first != null || !byDate) Text(
                 when {
                     first == null -> "یه روز بین ۱ و ۳۱."
-                    bill -> "اولین سررسید ${faDate(first)}، بعد هر ماه همین روز تا وقتی پاکش کنی."
+                    bill -> billDatesFa(first, every)
                     count == null -> "اولین سررسید: ${faDate(first)}"
                     else -> "اولین سررسید ${faDate(first)}، آخری ${faDate(jalaliMonthsAfter(first, count - 1))}."
                 },
@@ -2186,7 +2225,7 @@ internal fun InstallmentSheet(
             )
             if (locked) {
                 Text(
-                    INSTALLMENT_FIRST_LOCKED_FA,
+                    installmentLockedFa(bill),
                     fontSize = 12.sp,
                     lineHeight = 20.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -2209,7 +2248,7 @@ internal fun InstallmentSheet(
                     val n = if (bill) NO_END else count ?: return@PillButton
                     val day = dayOfMonth ?: return@PillButton
                     if (name.isBlank() || rateBad || belowLinked) return@PillButton
-                    close { onSave(name.trim(), payment, n, day, unitType?.id.orEmpty(), unitAmount ?: 0.0, rate) }
+                    close { onSave(name.trim(), payment, n, day, unitType?.id.orEmpty(), unitAmount ?: 0.0, rate, every, typedFirst) }
                 },
                 Modifier.fillMaxWidth(),
                 voice = ButtonVoice.PRIMARY,
@@ -2339,7 +2378,8 @@ private val ChequeDateMask = digitsMask('/', 4, 6)
 
 /**
  * A cheque, in four answers: how much, the date on it, the account it draws on, and — if she likes —
- * who or what it is for.
+ * who or what it is for. Over them, whether she wrote it or was given it: one she was given is asked
+ * who it is from, and its account only if she knows it, so it needs no account here at all.
  *
  * The date is typed as it is printed on the cheque and written out under the field before she saves,
  * [InstallmentSheet]'s day-of-month arrangement: a picker stepping a day at a time is the wrong tool
@@ -2352,7 +2392,8 @@ private val ChequeDateMask = digitsMask('/', 4, 6)
 @Composable
 internal fun ChequeSheet(
     accounts: List<BankAccount>,
-    onSave: (String, Long, Long, String) -> Unit,
+    /** Who for, the amount in Rial, the day, the bank — blank on a received one that names none — and whether it is received. */
+    onSave: (String, Long, Long, String, Boolean) -> Unit,
     onDismiss: () -> Unit,
     editing: Goal? = null,
     onDelete: () -> Unit = {},
@@ -2367,8 +2408,9 @@ internal fun ChequeSheet(
 
     var amount by rememberSaveable { mutableStateOf(editing?.let { rialToField(it.targetRial) } ?: "") }
     var dateDigits by rememberSaveable { mutableStateOf(editing?.let { chequeDateDigits(it.startsOn) } ?: "") }
+    var received by rememberSaveable { mutableStateOf(editing?.received ?: false) }
     // The only account there is, when there is only one.
-    var bank by rememberSaveable { mutableStateOf(editing?.categoryId ?: accounts.singleOrNull()?.bank) }
+    var bank by rememberSaveable { mutableStateOf(if (editing != null) editing.categoryId else accounts.singleOrNull()?.bank) }
     var name by rememberSaveable { mutableStateOf(editing?.nameFa ?: "") }
     val amountRial = remember(amount) { tomanFieldToRial(amount) }
     val due = remember(dateDigits) { parseChequeDate(dateDigits) }
@@ -2384,7 +2426,7 @@ internal fun ChequeSheet(
         shape = RoundedCornerShape(topStart = Radius.sheet, topEnd = Radius.sheet),
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         guard = guard,
-        dirty = changedSinceOpen(amount, dateDigits, bank, name),
+        dirty = changedSinceOpen(amount, dateDigits, bank, name, received),
     ) {
         Column(
             Modifier
@@ -2396,10 +2438,16 @@ internal fun ChequeSheet(
                 .padding(bottom = Space.l),
         ) {
             SheetTitle(if (editing != null) "ویرایش چک" else "چک تازه")
+            SegmentedChoice(
+                options = listOf(false, true),
+                selected = received,
+                label = { if (it) "چکی که گرفتم" else "چکی که دادم" },
+                onSelect = { received = it },
+            )
 
             // No account to draw on: every field would end at a save that demands one, so the
-            // sheet offers the one thing that unblocks it instead.
-            if (editing == null && banks.isEmpty()) {
+            // sheet offers the one thing that unblocks it instead. One she was given demands none.
+            if (editing == null && !received && banks.isEmpty()) {
                 Text(
                     "چک از یه حساب بانکی کشیده می‌شه و هنوز حسابی اینجا نیست. با اولین پیامک بانک خودش میاد، یا همین حالا دستی اضافه‌اش کن.",
                     fontSize = 14.sp,
@@ -2451,9 +2499,12 @@ internal fun ChequeSheet(
                 modifier = Modifier.fillMaxWidth(),
             )
 
-            SheetLabel("از کدوم حساب؟")
+            // Optional for one she was given, so with no account here there is nothing to ask.
+            if (!received || banks.isNotEmpty()) {
+                SheetLabel(if (received) "اگه می‌دونی، می‌ره به کدوم حساب؟" else "از کدوم حساب؟")
+            }
             if (banks.isEmpty()) {
-                Text(
+                if (!received) Text(
                     "هنوز حساب بانکی‌ای نداریم؛ با اولین پیامک بانک، حسابش اینجا میاد.",
                     fontSize = 13.sp,
                     lineHeight = 22.sp,
@@ -2466,21 +2517,32 @@ internal fun ChequeSheet(
                     verticalArrangement = Arrangement.spacedBy(Space.s),
                 ) {
                     banks.forEach { b ->
-                        Chip(bankNameOf(b), bank == b, lead = { BankLogo(b, size = 24.dp) }) { bank = b }
+                        Chip(bankNameOf(b), bank == b, lead = { BankLogo(b, size = 24.dp) }) {
+                            bank = b.takeIf { !received || bank != b }
+                        }
                     }
                 }
             }
-            if (tried && bank == null) MissingText("حسابش رو انتخاب کن.")
+            if (tried && bank == null && !received) MissingText("حسابش رو انتخاب کن.")
 
-            SheetLabel("برای کی یا چی؟")
+            SheetLabel(if (received) "از کی؟" else "برای کی یا چی؟")
             OutlinedTextField(
                 value = name,
                 onValueChange = { name = it.take(40) },
-                label = { Text("اختیاری؛ مثلاً اجاره") },
+                label = { Text(if (received) "اختیاری؛ مثلاً آقای رضایی" else "اختیاری؛ مثلاً اجاره") },
                 singleLine = true,
                 shape = RoundedCornerShape(Radius.field),
                 modifier = Modifier.fillMaxWidth(),
             )
+            if (received) {
+                Text(
+                    CHEQUE_RECEIVED_NOTE_FA,
+                    fontSize = 13.sp,
+                    lineHeight = 22.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = Space.m),
+                )
+            }
 
             Spacer(Modifier.height(Space.xl))
             // The delete beside the save, a gap between them and two taps of its own ([BinPair]).
@@ -2493,8 +2555,8 @@ internal fun ChequeSheet(
                         tried = true
                         val rial = amountRial ?: return@PillButton
                         val day = due ?: return@PillButton
-                        val from = bank ?: return@PillButton
-                        close { onSave(name.trim(), rial, day, from) }
+                        if (bank == null && !received) return@PillButton
+                        close { onSave(name.trim(), rial, day, bank.orEmpty(), received) }
                     },
                     Modifier.fillMaxWidth(),
                     voice = ButtonVoice.PRIMARY,
@@ -2782,7 +2844,7 @@ private fun InstallmentSchedule(progress: InstallmentProgress, today: Long) {
     val rest = last - paid - SCHEDULE_ROWS
     if (rest > 0) {
         Text(
-            if (count == null) "و ${faNumber(rest.toDouble())} ماه دیگه، تا ${faDate(installmentDueOn(progress.plan, last - 1))}."
+            if (count == null) "و ${faNumber(rest.toDouble())} سررسید دیگه، تا ${faDate(installmentDueOn(progress.plan, last - 1))}."
             else "و ${faNumber(rest.toDouble())} قسط دیگه، تا ${faDate(progress.plan.endsOn ?: progress.plan.startsOn)}.",
             fontSize = 13.sp,
             lineHeight = 22.sp,
@@ -2933,7 +2995,7 @@ internal fun InstallmentLinkSheet(
     entry: LedgerEntry,
     installments: List<InstallmentProgress>,
     onLink: (planId: String?) -> Unit,
-    onCreate: (name: String, paymentRial: Long, count: Int, rateBp: Int?) -> Unit,
+    onCreate: (name: String, paymentRial: Long, count: Int, rateBp: Int?, cycle: BillCycle) -> Unit,
     onDismiss: () -> Unit,
 ) {
     var creating by rememberSaveable(entry.txn.ref) { mutableStateOf(false) }
@@ -2941,9 +3003,9 @@ internal fun InstallmentLinkSheet(
         // Back out of the form and she is back at the choice, not dropped out of both.
         InstallmentSheet(
             fromPayment = entry,
-            onSave = { name, payment, count, _, _, _, rate ->
+            onSave = { name, payment, count, _, _, _, rate, cycle, _ ->
                 creating = false
-                onCreate(name, payment, count, rate)
+                onCreate(name, payment, count, rate, cycle)
                 onDismiss()
             },
             onDismiss = { creating = false },
@@ -2987,7 +3049,7 @@ internal fun InstallmentLinkSheet(
             if (offered.isEmpty()) {
                 Spacer(Modifier.height(Space.l))
                 Text(
-                    "هنوز قسط یا خرج ثابتی نساختی. اگه این پرداخت هر ماه تکرار می‌شه، با همین بسازش.",
+                    "هنوز قسط یا خرج ثابتی نساختی. اگه این پرداخت تکرار می‌شه، با همین بسازش.",
                     lineHeight = 26.sp,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
@@ -3048,12 +3110,14 @@ internal fun InstallmentLinkSheet(
 
 /**
  * «ماهی ۴٫۵ میلیون تومان • ۳ از ۲۴ قسط» — a plan in one line, wherever it is offered. A bill has no
- * count, so its day instead: «ماهی ۸ میلیون تومان • پنجم هر ماه».
+ * count, so its day instead: «ماهی ۸ میلیون تومان • پنجم هر ماه», or the date it next falls due when
+ * it is not monthly.
  */
 internal fun installmentLineFa(plan: InstallmentProgress): String =
     "${installmentMonthlyFa(plan)} • " +
         (plan.count?.let { "${faNumber(plan.paidCount.toDouble())} از ${faNumber(it.toDouble())} قسط" }
-            ?: "${faOrdinal(jalaliOf(plan.plan.startsOn).day)} هر ماه")
+            ?: if (plan.plan.cycle == BillCycle.MONTH) "${faOrdinal(jalaliOf(plan.plan.startsOn).day)} هر ماه"
+            else "سررسید ${faDate(plan.nextDue ?: plan.plan.startsOn)}")
 
 /**
  * The link as the payment's own page shows it: which plan it paid, or that it paid none, and the

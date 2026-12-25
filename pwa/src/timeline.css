@@ -28,6 +28,8 @@
 .ledger-search { margin-bottom: var(--m); }
 .narrowed { display: flex; align-items: center; gap: var(--s); padding-bottom: var(--m); }
 .narrowed p { font-size: calc(12px * var(--text)); line-height: calc(18px * var(--text)); color: var(--on-surface-variant); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+/* What the narrowing adds up to: the answer, so in ink under the muted lines that name the question. */
+.ledger-found { font-size: calc(13px * var(--text)); line-height: calc(22px * var(--text)); color: var(--on-surface); padding-bottom: var(--s); }
 
 .ledger-answer { min-height: 50dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--m); text-align: center; padding: var(--xl); }
 .ledger-answer .strong { font-weight: 700; color: var(--on-bg); }

@@ -885,7 +885,7 @@ private fun AppScreens(
         BackHandler { duesPage = false }
         DuesCalendarScreen(
             installments = state.ledger.installments,
-            cheques = state.ledger.cheques + state.ledger.passedCheques,
+            cheques = state.ledger.cheques + state.ledger.receivedCheques + state.ledger.passedCheques,
             accounts = state.bankAccounts,
             reminderDays = state.installmentReminder,
             onInstallmentPayment = vm::setInstallmentPayment,
@@ -1003,7 +1003,7 @@ private fun AppScreens(
     // آینده's next two weeks — or the reminder's own window, where she has set a longer one.
     val due = remember(state.ledger, state.bankAccounts, state.installmentReminder) {
         dueSoon(
-            state.ledger.cheques, state.ledger.installments, state.bankAccounts,
+            state.ledger.cheques + state.ledger.receivedCheques, state.ledger.installments, state.bankAccounts,
             tehranDay(System.currentTimeMillis()), state.installmentReminder,
             days = maxOf(14, state.installmentReminder),
         )
@@ -1012,7 +1012,8 @@ private fun AppScreens(
     val duesNow = remember(state.ledger, state.installmentReminder) {
         val today = tehranDay(System.currentTimeMillis())
         duesMonth(
-            reportMonthOf(today), state.ledger.installments, state.ledger.cheques + state.ledger.passedCheques,
+            reportMonthOf(today), state.ledger.installments,
+            state.ledger.cheques + state.ledger.receivedCheques + state.ledger.passedCheques,
             today, soonDays = maxOf(14, state.installmentReminder),
         ).takeIf { it.dues.isNotEmpty() }
     }
@@ -1105,7 +1106,8 @@ private fun AppScreens(
                   state.ledger.budgets.isNotEmpty() ||
                       (
                           state.installmentReminder >= 0 &&
-                              (state.ledger.installments.any { !it.done } || state.ledger.cheques.isNotEmpty())
+                              (state.ledger.installments.any { !it.done } ||
+                                  (state.ledger.cheques + state.ledger.receivedCheques).isNotEmpty())
                           )
                   ) && !canNote,
               // Paired, not «has a member id»: an unpaired phone keeps its identity from a
@@ -1124,7 +1126,7 @@ private fun AppScreens(
               rates = state.effective,
               onInstallmentPayment = vm::setInstallmentPayment,
               payByHand = payByHand,
-              cheques = state.ledger.cheques,
+              cheques = state.ledger.cheques + state.ledger.receivedCheques,
               bankAccounts = state.bankAccounts,
               reminderDays = state.installmentReminder,
               onSaveCheque = vm::saveCheque,
@@ -1136,7 +1138,7 @@ private fun AppScreens(
               // This month's, for the door's line; no door at all when nothing ever falls due.
               dues = remember(state.ledger, state.installmentReminder) {
                   val today = tehranDay(System.currentTimeMillis())
-                  val cheques = state.ledger.cheques + state.ledger.passedCheques
+                  val cheques = state.ledger.cheques + state.ledger.receivedCheques + state.ledger.passedCheques
                   duesMonth(reportMonthOf(today), state.ledger.installments, cheques, today, maxOf(14, state.installmentReminder))
                       .takeIf { state.ledger.installments.isNotEmpty() || cheques.isNotEmpty() }
               },

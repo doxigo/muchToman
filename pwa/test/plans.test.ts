@@ -8,6 +8,7 @@ import { IDBFactory } from 'fake-indexeddb';
 import { BudgetLevel, BudgetPeriod } from '../src/budget';
 import { newCheque } from '../src/cheques';
 import { GoalKind } from '../src/goals';
+import { NO_END } from '../src/installments';
 import { jalaliDay, jalaliOf, tehranDayStart } from '../src/jalali';
 import type { Goal } from '../src/model';
 import { entry, goalRow } from './plans-fixture';
@@ -150,6 +151,23 @@ describe('plans', () => {
     // Fewer payments than are linked: refused, the row as it was.
     plans.editInstallment('plan', 'گوشی نو', 5_000_000, 1, 1, '', 0, null);
     expect(state.row('goals', 'plan')).toEqual(edited);
+  });
+
+  it('a yearly bill and a received cheque are saved as what they are, and read back apart from what she owes', () => {
+    plans.addInstallment('بیمه ماشین', 120_000_000, NO_END, 10, '', 0, null, 'YEAR', jalaliDay(1405, 12, 10));
+    plans.saveCheque(null, 'علی', 400_000_000, first + 5, '', true);
+    plans.saveCheque(null, 'اجاره', 500_000_000, first + 5, 'MELLAT');
+    const read = () => plans.plansOf({ goals: state.rows('goals'), decisions: [], entries: [], today: first });
+    expect(read().installments[0].plan).toMatchObject({ period: 'jyear', startsOn: jalaliDay(1405, 12, 10), endsOn: null });
+    expect(read().cheques.map((c) => c.nameFa)).toEqual(['اجاره']);
+    const [given] = read().receivedCheques;
+    expect(given).toMatchObject({ nameFa: 'علی', categoryId: null, kind: GoalKind.CHEQUE_IN });
+
+    // Passed, then corrected to one she wrote: still passed, now among hers.
+    plans.setChequePassed(given.id, true);
+    expect(read().receivedCheques).toEqual([]);
+    plans.saveCheque(given.id, 'علی', 400_000_000, first + 5, 'MELLAT');
+    expect(read().passedCheques).toMatchObject([{ id: given.id, kind: GoalKind.CHEQUE }]);
   });
 
   it("an edited plan's reminder says the amount it was edited to", async () => {

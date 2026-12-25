@@ -660,8 +660,6 @@ const ANDROID_ONLY: Record<string, string> = {
 const SAME_WORDS: Record<string, string> = {
   'به نظرت چند ریال می‌ارزه؟': 'homeSheets.tsx: `به نظرت چند ${…} می‌ارزه؟`',
   'به نظرت چند تومن می‌ارزه؟': 'homeSheets.tsx: `به نظرت چند ${…} می‌ارزه؟`',
-  'هر ماه چقدره، به': "budgetUi.tsx: {bill ? 'هر ماه چقدره' : …}، به {moneyUnit()}",
-  'هر قسط چقدره، به': "budgetUi.tsx: {… : 'هر قسط چقدره'}، به {moneyUnit()}",
 };
 
 /**

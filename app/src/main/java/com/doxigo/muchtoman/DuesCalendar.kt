@@ -2,7 +2,8 @@ package com.doxigo.muchtoman
 
 /**
  * تقویم سررسیدها — آینده's dues month by month: every payment of every plan and bill, and every
- * cheque she wrote, on the day it falls due.
+ * cheque, on the day it falls due. A cheque she was given has its day here like the rest and is in none
+ * of the counts and sums of what she pays: those are [DuesMonth.owed]'s, and it is said apart.
  *
  * Nothing new is stored. A month is read off what آینده already holds: a payment is paid when the
  * plan's links cover it — [InstallmentProgress.paidCount] settles the oldest first, as the payments
@@ -18,7 +19,7 @@ package com.doxigo.muchtoman
 enum class DueState { PAID, LATE, TODAY, SOON, LATER }
 
 /** What a due is, as a day cell counts it: «۲ قسط»، «۱ خرج ثابت»، «۱ چک». */
-enum class DueKind(val fa: String) { INSTALLMENT("قسط"), BILL("خرج ثابت"), CHEQUE("چک") }
+enum class DueKind(val fa: String) { INSTALLMENT("قسط"), BILL("خرج ثابت"), CHEQUE("چک"), CHEQUE_IN("چک دریافتی") }
 
 /** One thing falling due in the month: a payment of a plan or a bill, or a cheque. */
 data class MonthDue(
@@ -32,21 +33,28 @@ data class MonthDue(
     val state: DueState,
     /** A plan in another unit says its own amount too: «۲۰ دلار آمریکا». */
     val units: String? = null,
-    /** The bank a cheque draws on, for its logo and its line. */
+    /** The bank a cheque draws on or goes into, for its line. */
     val bank: String? = null,
-)
+) {
+    val isCheque: Boolean get() = kind == DueKind.CHEQUE || received
+    val received: Boolean get() = kind == DueKind.CHEQUE_IN
+}
 
 /** One month of the calendar. */
 data class DuesMonth(
     val month: ReportMonth,
     /** By day; on one day the cheques first, as [dueSoon] has them. */
     val dues: List<MonthDue>,
-    /** Every due with a Toman figure, paid or not; null when none has one. */
+    /** Every one of [owed] with a Toman figure, paid or not; null when none has one. */
     val totalRial: Long?,
     /** The plans in another unit with no rate today, by name — left out of [totalRial], never as zero. */
     val unpriced: List<String>,
+    /** How many of [owed] are paid. */
     val paid: Int,
-)
+) {
+    /** What she pays: every due but the cheques she was given. */
+    val owed: List<MonthDue> get() = dues.filter { !it.received }
+}
 
 /** Where a due falling on [day] stands on [today]: the calendar's one rule, and an installment card's. */
 fun dueState(day: Long, paid: Boolean, today: Long, soonDays: Int): DueState = when {
@@ -59,7 +67,7 @@ fun dueState(day: Long, paid: Boolean, today: Long, soonDays: Int): DueState = w
 
 /**
  * [month]'s dues. [installments] are every plan, paid off ones too, so a month gone by keeps what fell
- * due in it; [cheques] every cheque she wrote, passed ones too. [soonDays] is how far ahead a due is
+ * due in it; [cheques] every cheque, hers and received, passed ones too. [soonDays] is how far ahead a due is
  * near — خانه's own window — and said as a countdown rather than as merely «زمان‌بندی‌شده».
  */
 fun duesMonth(
@@ -70,30 +78,31 @@ fun duesMonth(
     soonDays: Int,
 ): DuesMonth {
     fun state(day: Long, paid: Boolean) = dueState(day, paid, today, soonDays)
-    val owed = cheques.filter { it.startsOn >= month.startDay && it.startsOn < month.endDay }.map {
+    val dated = cheques.filter { it.startsOn >= month.startDay && it.startsOn < month.endDay }.map {
         MonthDue(
-            it.id, DueKind.CHEQUE, chequeTitleFa(it), it.startsOn, it.targetRial,
+            it.id, if (it.received) DueKind.CHEQUE_IN else DueKind.CHEQUE, chequeTitleFa(it), it.startsOn, it.targetRial,
             state(it.startsOn, paid = it.endsOn != null), bank = it.categoryId.orEmpty(),
         )
     }
     val payments = installments.mapNotNull { p ->
-        val index = installmentIndexIn(p.plan, month.startDay)
+        val index = installmentIndexIn(p.plan, month.startDay) ?: return@mapNotNull null
         val count = p.count
-        if (index < 0 || (count != null && index >= count)) return@mapNotNull null
+        if (count != null && index >= count) return@mapNotNull null
         val day = installmentDueOn(p.plan, index)
         MonthDue(
             p.plan.id, if (count == null) DueKind.BILL else DueKind.INSTALLMENT, p.plan.nameFa, day, p.paymentRial,
             state(day, paid = p.paidCount > index), units = if (p.plan.inUnit) installmentUnitsFa(p.plan, 1) else null,
         )
     }
-    val dues = (owed + payments).sortedBy { it.day }
-    val priced = dues.mapNotNull { it.rial }
+    val dues = (dated + payments).sortedBy { it.day }
+    val owed = dues.filter { !it.received }
+    val priced = owed.mapNotNull { it.rial }
     return DuesMonth(
         month = month,
         dues = dues,
         totalRial = priced.takeIf { it.isNotEmpty() }?.sum(),
         unpriced = dues.filter { it.rial == null }.map { it.title },
-        paid = dues.count { it.state == DueState.PAID },
+        paid = owed.count { it.state == DueState.PAID },
     )
 }
 
@@ -126,7 +135,7 @@ fun duesBounds(installments: List<InstallmentProgress>, cheques: List<Goal>, tod
  * the countdown «امروز» / «فردا» / «۳ روز مونده» while it is near, and «زمان‌بندی‌شده» past that.
  */
 fun dueStateFa(due: MonthDue, today: Long): String = when (due.state) {
-    DueState.PAID -> if (due.kind == DueKind.CHEQUE) "پاس شده" else "پرداخت‌شده"
+    DueState.PAID -> if (due.isCheque) "پاس شده" else "پرداخت‌شده"
     DueState.LATE -> "عقب افتاده"
     DueState.TODAY, DueState.SOON -> chequeWhenFa(due.day, today)
     DueState.LATER -> "زمان‌بندی‌شده"
@@ -150,10 +159,21 @@ fun duesDayFa(day: Long, dues: List<MonthDue>, today: Long): String {
     return parts.joinToString("، ")
 }
 
+/**
+ * «۲ چک دریافتی، ۸۰ میلیون تومان.», with «تو جمع بالا نیست» when there is a sum above it to be missing
+ * from — or null in a month she was given none for.
+ */
+fun duesReceivedFa(month: DuesMonth): String? {
+    val received = month.dues.filter { it.received }
+    if (received.isEmpty()) return null
+    return "${faNumber(received.size.toDouble())} چک دریافتی، ${faCompact(tomanOf(received.sumOf { it.rial ?: 0L }))} $moneyUnit" +
+        if (month.totalRial != null) "؛ تو جمع بالا نیست." else "."
+}
+
 /** «۲ از ۵ تا پرداخت شده.» — and first «به نرخ امروز.» when a plan in another unit is in the total. */
 fun duesPaidFa(month: DuesMonth): String =
     (if (month.dues.any { it.units != null && it.rial != null }) "به نرخ امروز. " else "") +
-        "${faNumber(month.paid.toDouble())} از ${faNumber(month.dues.size.toDouble())} تا پرداخت شده."
+        "${faNumber(month.paid.toDouble())} از ${faNumber(month.owed.size.toDouble())} تا پرداخت شده."
 
 /**
  * The key under خانه's month: a word for each colour its grid draws, most pressing first, and only the
@@ -176,16 +196,30 @@ fun duesEmptyFa(month: ReportMonth): String = "${month.fa} سررسیدی ندا
 /** Said once, under a month still to come. */
 const val DUES_AHEAD_FA = "ماه‌های بعد رو از روی برنامه‌ی الان حساب کردیم."
 
-/** The door's line on آینده: «این ماه ۵ سررسید داری» or «این ماه سررسیدی نداری». */
-fun duesDoorFa(now: DuesMonth): String =
-    if (now.dues.isEmpty()) "این ماه سررسیدی نداری" else "این ماه ${faNumber(now.dues.size.toDouble())} سررسید داری"
+/** «۱ چک دریافتی», or null with none. */
+private fun receivedCountFa(now: DuesMonth): String? =
+    (now.dues.size - now.owed.size).takeIf { it > 0 }?.let { "${faNumber(it.toDouble())} چک دریافتی" }
+
+/** The door's line on آینده: «این ماه ۵ سررسید داری», «این ماه ۱ چک دریافتی داری» or «این ماه سررسیدی نداری». */
+fun duesDoorFa(now: DuesMonth): String {
+    val received = receivedCountFa(now)
+    return when {
+        now.owed.isNotEmpty() -> "این ماه ${faNumber(now.owed.size.toDouble())} سررسید داری"
+        received != null -> "این ماه $received داری"
+        else -> "این ماه سررسیدی نداری"
+    }
+}
 
 /**
  * The door's line on خانه, under what falls due soon: the month as a whole, which the rows above it —
- * only what is still to pay, four at most — never say. «این ماه ۷ سررسید داری، ۲ تا پرداخت شده».
+ * only what is still to come, four at most — never say. «این ماه ۷ سررسید داری، ۲ تا پرداخت شده، ۱ چک
+ * دریافتی».
  */
-fun duesHomeFa(now: DuesMonth): String =
-    duesDoorFa(now) + if (now.paid > 0) "، ${faNumber(now.paid.toDouble())} تا پرداخت شده" else ""
+fun duesHomeFa(now: DuesMonth): String = listOfNotNull(
+    duesDoorFa(now),
+    if (now.paid > 0) "${faNumber(now.paid.toDouble())} تا پرداخت شده" else null,
+    if (now.owed.isNotEmpty()) receivedCountFa(now) else null,
+).joinToString("، ")
 
 // ─────────────────────────── one plan's window ───────────────────────────
 

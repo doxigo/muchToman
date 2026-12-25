@@ -250,7 +250,9 @@ Radius scale: field 14 · card 18 · group 22 · sheet 28 · hero 34 · pill ∞
   quiet line under, the chevron. خانه's rows land where they point: a due at the head of the tab, a
   cap at «بودجه‌ها» (`FutureLanding`, `openFuture`).
 - **A row on آینده leads with what it is**: a budget with its category's disc, a cheque with
-  the logo of the bank it draws on (`BankLogo`, 36dp, the disc's slot). Goals and installments
+  the logo of the bank it draws on (`BankLogo`, 36dp, the disc's slot). One she was given has the bank
+  it goes into there, or the receipt glyph on a muted disc when she did not say (`DueMark`), and its
+  title starts «چک دریافتی», since a name alone reads as money she owes. Goals and installments
   have no such mark and lead with their name. A cheque's caution is the sentence in ink; the
   colour that confirms it sits on the countdown, which on آینده follows the date in the line under
   the name («از بانک سامان • ۱۶ آذر ۱۴۰۵، ۴ روز گذشته», as a calendar row says its state): amber
@@ -301,7 +303,8 @@ Radius scale: field 14 · card 18 · group 22 · sheet 28 · hero 34 · pill ∞
   at 40dp, so a row finds its cell: name, then its state in words in the tone (bold once late)
   with a cheque's bank after it, and the figure at the end; the heading carries the month, so
   the row says only the day. The month's total closes the rows as a statement does — a
-  hairline, «جمع آذر» and its figure in the rows' figure column.
+  hairline, «جمع آذر» and its figure in the rows' figure column. A cheque she was given has its day and
+  its row but is not in that total, and a line under it says so with its own sum.
 - **Choices, three tiers.** `SegmentedChoice` switches the screen (one in view at most);
   `ChipChoice` slices the data below it; `PillToggle` re-reads one figure (whose total, which
   unit) and sits on that figure's own line — the chosen word on a small pill, the others bare,
