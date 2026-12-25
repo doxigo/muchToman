@@ -119,6 +119,17 @@ class BalanceRepairTest {
         }
     }
 
+    @Test fun `an account holding a بن کارت's figure gets its own back, and the card its row`() {
+        val stored = listOf(
+            sepah("حساب : 1023300182031", "213,918,000", 1L),
+            RawSms("SEPAH BANK", "بانک سپه\nخريد با بن کارت\n6585\nمبلغ 8,300,000\nتاريخ 1405/10/3-8:36\nمانده 114,249,390", 2L),
+        )
+        val repaired = repairDeclinedBalances(listOf(saved("", "2031", 11_424_939.0, 2L)), stored, emptyMap())
+        assertEquals(mapOf("SEPAH" to 21_391_800.0, "SEPAH:card6585" to 11_424_939.0), repaired.associate { it.key to it.balance })
+        assertTrue(repaired.all { it.anchored })
+        assertEquals(repaired, repairDeclinedBalances(repaired, stored, emptyMap()))
+    }
+
     @Test fun `accounts never told apart at all are told apart`() {
         // Every message of the bank labelled its account in words the parser did not know: one row, no number.
         val stored = listOf(sepah("حساب شماره 1023300181111", "10,000,000", 1L), sepah("حساب شماره 1023300182222", "20,000,000", 2L))

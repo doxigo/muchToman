@@ -608,7 +608,8 @@ export function accountNoIn(text: string, moneyOut: boolean | null = null): stri
 /** Marks an account a bank names only by its card — Sms.kt `CARD_PREFIX`. */
 export const CARD_PREFIX = 'card';
 
-const CARD_NO = /کارت[^\S\n]*:?[^\S\n]*([0-9۰-۹٠-٩][0-9۰-۹٠-٩*\-]*)/gu;
+// A «بن کارت» alone may put its four digits on the line below — Sms.kt `CARD_NO` says why no other card may.
+const CARD_NO = /(?:کارت[^\S\n]*:?[^\S\n]*|بن\s?کارت[^\S\n]*:?[^\S\n]*\n[^\S\n]*(?=[0-9۰-۹٠-٩]{4}[^\S\n]*(?:\n|$)))([0-9۰-۹٠-٩][0-9۰-۹٠-٩*\-]*)/gu;
 /** «به کارت 9525», «از کارت 9295»: the other side of a transfer, someone else's card. */
 const OTHER_SIDE = /(?:^|\P{L})(?:به|از)\s*$/u;
 

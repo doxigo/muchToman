@@ -839,8 +839,15 @@ private fun couldBeOne(a: String, b: String): Boolean = a.endsWith(b) || b.endsW
 /** Marks an account a bank names only by its card, so card 5915 and an account ending 5915 stay two. */
 internal const val CARD_PREFIX = "card"
 
-/** A figure a bank labels «کارت»: the label, an optional colon, and digits or a starred mask on the same line. */
-private val CARD_NO = Regex("(?<!\\p{L})کارت[^\\S\\n]*:?[^\\S\\n]*([0-9۰-۹٠-٩][0-9۰-۹٠-٩*\\-]*)")
+/**
+ * A figure a bank labels «کارت»: the label, an optional colon, and digits or a starred mask on the
+ * same line. سپه's «خرید با بن کارت» puts its four digits on the line below, alone; that is read for
+ * a بن کارت only, whose money is its own — a card of an account shown already would count it twice.
+ */
+private val CARD_NO = Regex(
+    "(?<!\\p{L})(?:کارت[^\\S\\n]*:?[^\\S\\n]*|بن\\s?کارت[^\\S\\n]*:?[^\\S\\n]*\\n[^\\S\\n]*(?=[0-9۰-۹٠-٩]{4}[^\\S\\n]*(?:\\n|$)))" +
+        "([0-9۰-۹٠-٩][0-9۰-۹٠-٩*\\-]*)",
+)
 
 /** «به کارت 9525», «از کارت 9295»: the other side of a transfer, someone else's card. */
 private val OTHER_SIDE = Regex("(?<!\\p{L})(?:به|از)\\s*$")

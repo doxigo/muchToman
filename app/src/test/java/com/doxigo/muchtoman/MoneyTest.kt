@@ -971,6 +971,18 @@ class MoneyTest {
         assertEquals(listOf("حساب ۴۰۰۷", "کارت ۵۹۱۵"), listOf(accountLabel("4007"), accountLabel("card5915")))
     }
 
+    @Test
+    fun `a card's number is read from the line below for a بن کارت alone, and only four digits standing alone`() {
+        assertEquals("card6585", cardNoIn("خرید با بن کارت\n6585\nمبلغ 8,300,000"))
+        assertEquals("card6585", cardNoIn("خرید با بنکارت:\r\n ۶۵۸۵ \r\nمبلغ 8,300,000"))
+        assertEquals("card6585", cardNoIn("خرید با بن کارت 6585\nمبلغ 8,300,000"))
+        for (other in listOf(
+            "خرید با کارت\n6585\nمبلغ 8,300,000", // may be the card of an account shown already
+            "خرید با بن کارت\n8,300,000", "خرید با بن کارت\n8300000", "خرید با بن کارت\n1405/10/3-8:36",
+            "خرید با بن کارت\n5000 ریال", "انتقال به بن کارت\n6585",
+        )) assertEquals(other, "", cardNoIn(other))
+    }
+
     private fun sepah(no: String, mande: String, at: Long) =
         parseBankSms("SEPAH BANK", "برداشت: 1,000,000\n$no\nمانده: $mande", at)!!
 

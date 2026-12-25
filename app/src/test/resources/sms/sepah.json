@@ -1,0 +1,65 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "id": "sepah-bon-card-purchase-number-on-next-line",
+      "sender": "SEPAH BANK",
+      "at": 1,
+      "body": [
+        "بانک سپه",
+        "خريد با بن کارت",
+        "6585",
+        "مبلغ 8,300,000",
+        "تاريخ 1405/10/3-8:36",
+        "مانده 114,249,390"
+      ],
+      "why": "A بن کارت is an account of its own and prints no «حساب»: its four digits stand alone on the line under the label. Read as naming nothing, it went to whichever سپه account spoke last and overwrote that one's balance.",
+      "expect": {
+        "bank": "SEPAH",
+        "direction": "out",
+        "amountRial": 8300000,
+        "balanceRial": 114249390,
+        "feeRial": null,
+        "mask": "",
+        "instrument": "unknown",
+        "merchant": "",
+        "refNo": "",
+        "printedAt": "1405/10/3-8:36",
+        "channel": "pos",
+        "unitPrinted": "none",
+        "inferred": false,
+        "account": "card6585"
+      }
+    },
+    {
+      "id": "sepah-bill-payment-spaced-account-label",
+      "sender": "SEPAH BANK",
+      "at": 2,
+      "body": [
+        "بانک سپه",
+        "برداشت:720,000",
+        "حساب : 350111112031 ",
+        "مانده:213,918,000",
+        "10/2-14:07",
+        "پرداخت قبوض قبض تلفن همراه ش ق 202311111551 ش پ 1111"
+      ],
+      "why": "The label is «حساب :», with a space before the colon. The ش ق and ش پ are the bill's own IDs, neither an account nor a reference. The middle of the account number and both IDs are changed here; every other character is as it arrived.",
+      "expect": {
+        "bank": "SEPAH",
+        "direction": "out",
+        "amountRial": 720000,
+        "balanceRial": 213918000,
+        "feeRial": null,
+        "mask": "",
+        "instrument": "unknown",
+        "merchant": "",
+        "refNo": "",
+        "printedAt": "10/2-14:07",
+        "channel": "bill",
+        "unitPrinted": "none",
+        "inferred": false,
+        "account": "2031"
+      }
+    }
+  ]
+}

@@ -117,7 +117,10 @@ import kotlinx.coroutines.sync.withLock
 // named no account, so the row went to whichever the bank spoke about last; and two accounts ending
 // in the same four digits had been one ([couldBeOne]). The rows move; [returnMisplaced] moves the
 // balances they had been folded into.
-const val PARSER_VERSION = 27
+// 28: سپه's بن کارت is an account of its own. «خرید با بن کارت» prints the card's four digits on the
+// line below the label, so its rows had named no account and went to whichever سپه spoke about last,
+// taking that account's balance with them.
+const val PARSER_VERSION = 28
 
 private const val META_PARSER_VER = "parser_ver"
 private const val META_DERIVED_AT = "derived_at"

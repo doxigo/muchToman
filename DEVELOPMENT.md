@@ -816,7 +816,9 @@ printing only the four goes to whichever of them spoke last. A transfer naming b
 about the one the money left, or reached, when the message says which. A message labelling no «حساب» is kept on
 the card it labels «کارت» (`cardNoIn`, `card` and the last four digits), because a card is usually
 an account of its own: صادرات's «کارت:5915» alerts are one account and its «حساب:84007» messages
-another. Never the other side of a transfer («به کارت», «از کارت»). The bank's first account keeps
+another. Never the other side of a transfer («به کارت», «از کارت»). سپه's «خرید با بن کارت» puts the
+four digits on the line below; only a بن کارت is read that way, because its money is its own and
+another card's may be in an account shown already. The bank's first account keeps
 the bank's own name as its key, so a phone's typed figures, switches and cheques stay on it — which
 is also why Saman's card and its unlabelled transfers stay one account; each further number is
 `BANK:1234` or `BANK:card1234`, or `BANK:` and the whole number where a sibling holds those four. A message naming none goes to the account the bank last spoke about. The

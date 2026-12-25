@@ -163,7 +163,7 @@ private val EXPECT_KEYS = setOf(
  * a case goes in only when a real message arrives, and the bank comes off this list with it.
  */
 private val UNPINNED_BANKS = setOf(
-    "PARSIAN", "DEY", "TEJARAT", "SEPAH", "KESHAVARZI", "POST_BANK", "MASKAN", "MEHR_IRAN",
+    "PARSIAN", "DEY", "TEJARAT", "KESHAVARZI", "POST_BANK", "MASKAN", "MEHR_IRAN",
     "TOSEE_TAAVON",
 )
 

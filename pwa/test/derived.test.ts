@@ -15,7 +15,7 @@ import { autoFilePlan } from '../src/filing';
 import { jalaliDay, jalaliMonthStart, tehranDay, tehranDayStart } from '../src/jalali';
 import type { BalanceAnchor, Decision, FamilyTxn, LedgerEntry, ManualTxn, Source, Txn } from '../src/model';
 import { BUILTIN_CATEGORIES, BUILTIN_RULES, CAT_OTHER, CAT_SHOPPING_ID, CAT_UNCATEGORISED } from '../src/rules';
-import { accountLabel, readBundle } from '../src/paste';
+import { accountLabel, cardNoIn, readBundle } from '../src/paste';
 import { findDuplicates } from '../src/links';
 import { AT_FUTURE_SLACK_MS, assignAccounts, bankOf, parseToRows, pastedMoment, printedMoment, settleDirections, sha256Hex, sourceId } from '../src/sms';
 
@@ -351,6 +351,25 @@ describe('the accounts sheet', () => {
     expect(bankAccountsOf(rows, [], []).map((a) => [a.key, accountLabel(a.number), a.balanceRial])).toEqual([
       ['SADERAT', 'کارت ۵۹۱۵', 85_639_135], ['SADERAT:4007', 'حساب ۴۰۰۷', 300_347_667],
     ]);
+  });
+
+  it('keeps a بن کارت, whose number is on the line below its label, apart from the account spoken about before it', () => {
+    const sepah = (at: number, body: string): Txn => parseToRows(source('SEPAH', body, at), 1e12)[0];
+    const rows = assignAccounts([
+      sepah(1, 'بانک سپه\nبرداشت:720,000\nحساب : 1023300182031 \nمانده:213,918,000\n10/2-14:07'),
+      sepah(2, 'بانک سپه\nخريد با بن کارت\n6585\nمبلغ 8,300,000\nتاريخ 1405/10/3-8:36\nمانده 114,249,390'),
+    ]);
+    expect(bankAccountsOf(rows, [], []).map((a) => [a.key, accountLabel(a.number), a.balanceRial])).toEqual([
+      ['SEPAH', 'حساب ۲۰۳۱', 213_918_000], ['SEPAH:card6585', 'کارت ۶۵۸۵', 114_249_390],
+    ]);
+    // For a بن کارت alone, and only four digits standing alone — MoneyTest.kt pins the same.
+    for (const own of ['خرید با بن کارت\n6585\nمبلغ 8,300,000', 'خرید با بنکارت:\r\n ۶۵۸۵ \r\nمبلغ 8,300,000', 'خرید با بن کارت 6585\nمبلغ 8,300,000']) {
+      expect(cardNoIn(own), own).toBe('card6585');
+    }
+    for (const other of ['خرید با کارت\n6585\nمبلغ 8,300,000', 'خرید با بن کارت\n8,300,000', 'خرید با بن کارت\n8300000',
+      'خرید با بن کارت\n1405/10/3-8:36', 'خرید با بن کارت\n5000 ریال', 'انتقال به بن کارت\n6585']) {
+      expect(cardNoIn(other), other).toBe('');
+    }
   });
 
   const stated = (at: number, rial: number, account = 'SAMAN'): Txn => txn({ at, balance: rial, account });
