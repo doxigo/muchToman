@@ -11,11 +11,11 @@
     "check": "pnpm run typecheck && pnpm run test && cf deploy --dry-run"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^5.20261128.1",
-    "cf": "^1.0.0",
-    "typescript": "^7.0.2",
+    "@cloudflare/workers-types": "^5.20261225.1",
+    "cf": "^1.4.0",
+    "typescript": "^7.1.2",
     "vitest": "^5.1.2",
-    "wrangler": "^4.169.0"
+    "wrangler": "^4.177.0"
   },
   "packageManager": "pnpm@10.30.2"
 }
