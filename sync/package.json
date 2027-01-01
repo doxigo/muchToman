@@ -12,11 +12,11 @@
   },
   "devDependencies": {
     "@cloudflare/vitest-pool-workers": "^0.23.0",
-    "@types/node": "^26.6.11",
-    "cf": "^1.0.0",
-    "typescript": "^7.0.2",
+    "@types/node": "^26.6.12",
+    "cf": "^1.4.0",
+    "typescript": "^7.1.2",
     "vitest": "^4.1.12",
-    "wrangler": "^4.169.0"
+    "wrangler": "^4.177.0"
   },
   "packageManager": "pnpm@10.30.2"
 }
